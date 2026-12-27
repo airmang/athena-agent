@@ -4,6 +4,7 @@
 
 작은 폴더는 평가에 쓰는 네 파일, 큰 폴더는 거기에 상담 글 60개, 300줄 엑셀 5개, 한글 1,500문단을 더한 것이다.
 """
+
 import argparse
 import json
 from pathlib import Path
@@ -30,7 +31,9 @@ def grow(folder):
         book.save(folder / f"수행 {n}.xlsx")
     document = HwpxDocument.new()
     for i in range(1500):
-        document.add_paragraph(f"{i}. {PEOPLE[i % 20]['이름']} 학생은 모둠 활동에서 자료를 찾아 정리하고 발표를 맡았다.")
+        document.add_paragraph(
+            f"{i}. {PEOPLE[i % 20]['이름']} 학생은 모둠 활동에서 자료를 찾아 정리하고 발표를 맡았다."
+        )
     document.save(folder / "생활 기록.hwpx")
 
 
@@ -73,7 +76,11 @@ def main():
             timed("가리개 켜기", start)
             timed("처음 열기", lambda _: room.bring())
             timed("이름 없는 말", lambda n: ask("UserPromptSubmit", prompt=f"{n}번 표로 정리해 줘"), 5)
-            timed("이름 든 말", lambda n: ask("UserPromptSubmit", prompt=f"{PEOPLE[n]['이름']} 학생 {n}번째 기록을 정리해 줘"), 5)
+            timed(
+                "이름 든 말",
+                lambda n: ask("UserPromptSubmit", prompt=f"{PEOPLE[n]['이름']} 학생 {n}번째 기록을 정리해 줘"),
+                5,
+            )
             timed("도구 결과 2천 자", lambda n: tool(f"{n} " + "[학생1]은 과제를 잘 냄. " * 125), 5)
             timed("도구 결과 5만 자", lambda n: tool(f"{n} " + "[학생1]은 과제를 잘 냄. " * 3100), 3)
             timed("긴 대화 뒤의 말", lambda n: ask("UserPromptSubmit", prompt=f"{n}번 다시 해 줘"), 3)

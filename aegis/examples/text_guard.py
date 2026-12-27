@@ -20,9 +20,11 @@ EMAIL = re.compile(r"(?<![a-zA-Z0-9._%+-])[a-zA-Z0-9._%+-]+@(?:[a-zA-Z0-9-]+\.)+
 
 def find(text):
     """파이썬 문자열의 (시작, 끝 제외, 종류) 목록."""
-    return [(m.start(), m.end(), kind)
-            for pattern, kind in ((PHONE, "전화"), (EMAIL, "전자우편"))
-            for m in pattern.finditer(text)]
+    return [
+        (m.start(), m.end(), kind)
+        for pattern, kind in ((PHONE, "전화"), (EMAIL, "전자우편"))
+        for m in pattern.finditer(text)
+    ]
 
 
 FAKE = re.compile(r"\[([^\W\d_]+)[1-9][0-9]{0,5}\]")
@@ -35,16 +37,21 @@ def split(text):
     pos = 0
     for m in FAKE.finditer(text):
         if m[1].isalpha():
-            parts.extend((text[pos:m.start()], m[0]))
+            parts.extend((text[pos : m.start()], m[0]))
             pos = m.end()
     return parts + [text[pos:]]
 
 
 ERRORS = {
-    -32700: "Parse error", -32600: "Invalid Request",
-    -32601: "Method not found", -32602: "Invalid params",
-    -32001: "not_initialized", -32002: "unsupported_protocol",
-    -32003: "unknown_scope", -32007: "busy", -32008: "failed",
+    -32700: "Parse error",
+    -32600: "Invalid Request",
+    -32601: "Method not found",
+    -32602: "Invalid params",
+    -32001: "not_initialized",
+    -32002: "unsupported_protocol",
+    -32003: "unknown_scope",
+    -32007: "busy",
+    -32008: "failed",
     -32010: "unsupported_feature",
 }
 
@@ -191,6 +198,7 @@ def strings(seq):
 
 class Object(dict):
     """JSON 객체가 dict로 바뀔 때 사라지는 중복 키를 기억한다."""
+
     def __init__(self, items):
         super().__init__(items)
         self.duplicate = len(self) != len(items)
@@ -217,13 +225,21 @@ class Guard:
         require(p["protocol"] == "0.3", -32002)
         require(unique_keys(p) and p.keys() <= {"protocol", "host", "profiles"})
         host = p.get("host")
-        require(isinstance(host, dict) and unique_keys(host) and
-                all(isinstance(host.get(k), str) for k in ("name", "version")))
+        require(
+            isinstance(host, dict)
+            and unique_keys(host)
+            and all(isinstance(host.get(k), str) for k in ("name", "version"))
+        )
         require(strings(p.get("profiles", [])))
         self.ready = True
-        return {"protocol": "0.3", "guard": {"name": "text_guard", "version": "1.0"},
-                "profile": "basic", "kinds": self.kinds + [self.literal],
-                "literal_kind": self.literal, "features": []}
+        return {
+            "protocol": "0.3",
+            "guard": {"name": "text_guard", "version": "1.0"},
+            "profile": "basic",
+            "kinds": self.kinds + [self.literal],
+            "literal_kind": self.literal,
+            "features": [],
+        }
 
     def call(self, method, p):
         if method == "initialize":
@@ -276,8 +292,10 @@ class Guard:
             if method == "restore":
                 return book.restore(texts)
             result = book.mask(texts, hide, marked, self.finder, self.kinds, self.literal)
-            db.execute("UPDATE scopes SET pairs = ?, reserved = ? WHERE scope = ?",
-                       (json.dumps(book.pairs), json.dumps(sorted(book.reserved)), scope))
+            db.execute(
+                "UPDATE scopes SET pairs = ?, reserved = ? WHERE scope = ?",
+                (json.dumps(book.pairs), json.dumps(sorted(book.reserved)), scope),
+            )
             return result
 
 
@@ -290,14 +308,12 @@ def reply(guard, line):
     notify = False
     try:
         try:
-            req = json.loads(line.decode("utf-8"), object_pairs_hook=Object,
-                             parse_constant=invalid_constant)
+            req = json.loads(line.decode("utf-8"), object_pairs_hook=Object, parse_constant=invalid_constant)
         except (ValueError, RecursionError):
             raise Fault(-32700)
         require(isinstance(req, Object) and not req.duplicate, -32600)
         value = req.get("id")
-        require(value is None or type(value) in (str, int) or
-                (type(value) is float and math.isfinite(value)), -32600)
+        require(value is None or type(value) in (str, int) or (type(value) is float and math.isfinite(value)), -32600)
         rid = value
         method = req.get("method")
         require(req.get("jsonrpc") == "2.0" and isinstance(method, str), -32600)
@@ -315,8 +331,7 @@ def reply(guard, line):
     data = {"id": rid}
     if code == -32002:
         data["supported"] = ["0.3"]
-    return {"jsonrpc": "2.0", "id": rid,
-            "error": {"code": code, "message": ERRORS[code], "data": data}}
+    return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": ERRORS[code], "data": data}}
 
 
 def main(finder=None, kinds=None, literal_kind="표기"):
@@ -330,8 +345,7 @@ def main(finder=None, kinds=None, literal_kind="표기"):
     try:
         db.execute("PRAGMA secure_delete = ON")
         db.execute("CREATE TABLE IF NOT EXISTS scopes (scope TEXT PRIMARY KEY, pairs TEXT, reserved TEXT)")
-        guard = Guard(db, find if finder is None else finder,
-                      KINDS if kinds is None else kinds, literal_kind)
+        guard = Guard(db, find if finder is None else finder, KINDS if kinds is None else kinds, literal_kind)
         for line in sys.stdin.buffer:
             response = reply(guard, line)
             if response is not None:

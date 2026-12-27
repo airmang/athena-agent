@@ -1,4 +1,5 @@
 """vectors.json의 주고받기가 protocol.json의 꼴에 맞는지 본다. python validate.py"""
+
 import json
 import sys
 from pathlib import Path

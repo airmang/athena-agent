@@ -1,4 +1,5 @@
 """스킬을 파일 하나로 주고받는다. 글로 된 것만 다룬다."""
+
 import re
 import stat
 import zipfile
@@ -15,23 +16,27 @@ def _found(files: dict[str, str], roster: str = "") -> list[str]:
     """사람 이름이나 연락처로 보이는 말. 설명글에서는 흔한 말도 걸리므로 막지 않고 교사에게 보여 준다.
 
     AI는 스킬 안의 폴더와 파일 이름도 보므로 자리 전체를 글과 함께 살핀다."""
-    return privacy.check([re.sub(r"[/._-]+", " ", name) + "\n" + text for name, text in files.items()], roster=roster)["found"]
+    return privacy.check([re.sub(r"[/._-]+", " ", name) + "\n" + text for name, text in files.items()], roster=roster)[
+        "found"
+    ]
 
 
 def _head(text: str) -> tuple[dict, str, str]:
     """머리말의 값, 머리말 글, 본문. 엔진과 같은 방식(YAML)으로 읽는다."""
     import yaml
+
     text = text.lstrip("\ufeff").replace("\r", "")
     head = re.match(r"---[ \t]*\n(.*?\n)---[ \t]*(\n|$)", text, re.S)
     if not head:
         return {}, "", text
     try:
-        if any(isinstance(event, yaml.AliasEvent) for event in yaml.parse(head[1])):  # 겹쳐 적은 별명은 몇백 바이트로 PC의 메모리를 다 쓴다
+        # 겹쳐 적은 별명은 몇백 바이트로 PC의 메모리를 다 쓴다
+        if any(isinstance(event, yaml.AliasEvent) for event in yaml.parse(head[1])):
             raise yaml.YAMLError("별명")
         keys = yaml.safe_load(head[1])
     except yaml.YAMLError as error:  # 엔진은 이럴 때 줄마다 다시 읽는다. 무엇으로 읽힐지 알 수 없으니 받지 않는다
         raise EditError("스킬의 머리말을 읽지 못했습니다.") from error
-    return keys if isinstance(keys, dict) else {}, head[1], text[head.end():]
+    return keys if isinstance(keys, dict) else {}, head[1], text[head.end() :]
 
 
 def _installs(text: str) -> bool:
@@ -71,7 +76,8 @@ def _named(text: str) -> str:
     said, about = (" ".join(str(keys.get(key) or "").split()) for key in ("name", "description"))
     if not said or NAME.search(head):
         return text
-    about = (about if said in about else f"{said} - {about}" if about else said)[:1024].replace("'", "’")  # 헤르메스가 받는 설명의 길이
+    # 헤르메스가 받는 설명의 길이
+    about = (about if said in about else f"{said} - {about}" if about else said)[:1024].replace("'", "’")
     rest = re.sub(r"^[\"']?(?:name|description)[\"']?[ \t]*:.*\n(?:[ \t].*\n|\n)*", "", head, flags=re.M)
     return f"---\nname: shared-skill\ndescription: '{about}'\n{rest}---\n{body}"
 
@@ -79,9 +85,13 @@ def _named(text: str) -> str:
 def _check_path(name: str) -> None:
     """경로를 정리하기 전에 원래 조각을 검사한다. 윈도에서는 장치 이름과 끝의 점·공백도 쓸 수 없다."""
     for part in name.split("/"):
-        if (not part or part.startswith(".") or part.endswith((".", " "))
-                or re.search(r'[\\:*?"<>|\x00-\x1f]', part)
-                or re.match(r"^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(\.|$)", part, re.I)):
+        if (
+            not part
+            or part.startswith(".")
+            or part.endswith((".", " "))
+            or re.search(r'[\\:*?"<>|\x00-\x1f]', part)
+            or re.match(r"^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(\.|$)", part, re.I)
+        ):
             raise EditError("스킬에 쓸 수 없는 파일이나 폴더 이름이 있습니다.")
 
 
@@ -143,13 +153,15 @@ def _book(root: str, files: dict[str, bytes], roster: str) -> tuple[privacy.Book
     book, texts = privacy.Book(), []
     for name, data in files.items():
         lines, grids = privacy.extract(_as(name), data)
-        # 파일과 폴더 이름은 그대로(010-1234-5678)와 띄어 읽은 것(학번 1234) 둘 다 본다. 바꿀 때도 두 모양 모두 바꾼다(_path).
+        # 파일과 폴더 이름은 그대로(010-1234-5678)와 띄어 읽은 것(학번 1234) 둘 다 본다. 바꿀 때도 두 모양 모두
+        # 바꾼다(_path).
         parts = PurePosixPath(root, name).parts
         said = [*parts, *(_spaced(part) for part in parts), *lines]
         whole = "\n".join([*said, *(str(v) for grid in grids for row in grid for v in row)])
         names = privacy.find(book, said, grids)
         if roster:
             import roster as listed
+
             listed.apply(book, names, roster, whole, grids)
         texts.append(whole)
     found = privacy.check(texts)["found"] if texts else []
@@ -162,15 +174,22 @@ def _spaced(part: str) -> str:
 
 def _path(book: privacy.Book, name: str) -> str:
     """경로의 조각마다 그대로 한 번, 밑줄과 줄표를 띄어 읽은 모양으로 한 번 바꾼다. 이미 넣은 표시는 다시 바꾸지 않는다."""
+
     def one(part: str) -> str:
         part = book.mask(part)
-        return book.mask(part.replace("_", "\u0001 ").replace("-", "\u0002 ")).replace("\u0001 ", "_").replace("\u0002 ", "-")
+        return (
+            book.mask(part.replace("_", "\u0001 ").replace("-", "\u0002 "))
+            .replace("\u0001 ", "_")
+            .replace("\u0002 ", "-")
+        )
+
     return "/".join(map(one, name.split("/")))
 
 
 def _seal(files: dict[str, bytes], listed: bytes) -> str:
     """교사가 본 것의 지문. 무엇을 바꿀지는 명단에도 달렸으므로 명단도 넣는다."""
     import hashlib
+
     sum = hashlib.sha256(listed)
     for name, data in sorted(files.items()):
         sum.update(name.encode("utf-8") + b"\0" + data + b"\0")
@@ -191,6 +210,7 @@ def pack(folder: str, target: str = "", roster: str = "", seal: str = "") -> dic
     if target and seal != _seal(files, listed):
         raise EditError("확인한 뒤에 스킬이나 학생 명단이 바뀌었습니다. 다시 내보내 주세요.")
     import tempfile
+
     with tempfile.TemporaryDirectory() as room:
         kept = Path(room) / "명단.json"
         kept.write_bytes(listed)
@@ -198,7 +218,10 @@ def pack(folder: str, target: str = "", roster: str = "", seal: str = "") -> dic
     out = {}
     for name, data in files.items():
         lines, grids = privacy.extract(_as(name), data)
-        changed = any(book.mask(str(v)) != str(v) for v in [*lines, *(v for grid in grids for row in grid for v in row if v is not None)])
+        changed = any(
+            book.mask(str(v)) != str(v)
+            for v in [*lines, *(v for grid in grids for row in grid for v in row if v is not None)]
+        )
         # 받는 쪽은 UTF-8로 읽는다. 바꿀 것이 없어도 읽은 글을 UTF-8로 넘긴다.
         at = _path(book, name)
         if at in out:
@@ -210,11 +233,20 @@ def pack(folder: str, target: str = "", roster: str = "", seal: str = "") -> dic
     named = NAME.search(head)
     name = named[1] if named and mine and named[1] == mine[1] else "shared-skill"
     if "SKILL.md" in out and not (named and named[1] == name):
-        out["SKILL.md"] = (re.sub(r"^name:.*$", f"name: {name}", head, count=1, flags=re.M) if re.search(r"^name:", head, re.M) else head).encode("utf-8")
+        out["SKILL.md"] = (
+            re.sub(r"^name:.*$", f"name: {name}", head, count=1, flags=re.M)
+            if re.search(r"^name:", head, re.M)
+            else head
+        ).encode("utf-8")
     _check_files((at, len(data)) for at, data in out.items())
     name = _skill_name(out["SKILL.md"].decode("utf-8"))
     if not target:
-        return {"found": found, "pairs": [{"real": p["real"], "fake": privacy.shown_as(p)} for p in book.pairs if not p.get("given")], "name": name, "seal": _seal(files, listed)}
+        return {
+            "found": found,
+            "pairs": [{"real": p["real"], "fake": privacy.shown_as(p)} for p in book.pairs if not p.get("given")],
+            "name": name,
+            "seal": _seal(files, listed),
+        }
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as box:
         for at, data in out.items():
             box.writestr(f"{name}/{at}", data)

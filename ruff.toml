@@ -1,6 +1,10 @@
-# 시험이 놓치기 쉬운 잘못만 본다. 글의 모양은 보지 않는다.
+# 시험이 놓치기 쉬운 잘못을 보고, 코드의 모양을 맞춘다.
 target-version = "py312"
+line-length = 120
 extend-exclude = ["app/hermes/claude-subscription-directsdk-experimental"] # 바깥에서 가져온 플러그인
 
 [lint]
 select = ["E9", "F"]
+
+[format]
+exclude = ["aegis/package/**"] # 따로 공개하는 저장소에서 맞춘다

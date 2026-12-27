@@ -56,7 +56,23 @@ def samples(rows, extended):
                 words.add(
                     w
                     + rng.choice(
-                        ["해", "합니다", "하는", "할", "해줘", "해봐", "문", "서", "용", "중", "전", "후", "표", "시", "자"]
+                        [
+                            "해",
+                            "합니다",
+                            "하는",
+                            "할",
+                            "해줘",
+                            "해봐",
+                            "문",
+                            "서",
+                            "용",
+                            "중",
+                            "전",
+                            "후",
+                            "표",
+                            "시",
+                            "자",
+                        ]
                     )
                 )
     words -= names
@@ -246,7 +262,9 @@ def attach(model, t, params, stats):
     # 같은 임베딩을 두 학습 조건에서 평가한다. 아래의 토큰 통계도 동의해야 낮춘다.
     word = content("/m/electra/embeddings/word_embeddings/Gather_output_0")
     x = node("Concat", node("ReduceMean", word, axes=[1]), at(word, idx), at(word, minus), axis=2)
-    w, b, v, c = [node("Cast", const(key, arr.astype("float16")), to=1) for key, arr in zip(["w", "b", "v", "c"], params)]
+    w, b, v, c = [
+        node("Cast", const(key, arr.astype("float16")), to=1) for key, arr in zip(["w", "b", "v", "c"], params)
+    ]
     h = node("Relu", node("Add", node("MatMul", node("Mul", x, scalar("scale", 20)), w), b))
     score = node("ReduceMin", node("Add", node("MatMul", h, v), c), axes=[2])
     # 최대 세 토큰에서 첫 쌍과 끝 쌍을 본다. 한 토큰은 둘째 자리를 0으로 둔다.
@@ -330,7 +348,9 @@ def attach(model, t, params, stats):
     mask[31:33] = 1
     # 모든 토큰이 .3 이상이므로 이름 확률을 .15로 맞춘다.
     safe = node("Clip", p, scalar("eps", 0.15), scalar("almost", 0.999999))
-    change = node("Log", node("Div", node("Mul", safe, scalar("odds", 0.85 / 0.15)), node("Sub", scalar("one", 1), safe)))
+    change = node(
+        "Log", node("Div", node("Mul", safe, scalar("odds", 0.85 / 0.15)), node("Sub", scalar("one", 1), safe))
+    )
     penalty = node("Mul", node("Where", ok, change, z), const("mask", mask))
     g.node.append(H.make_node("Sub", [old, penalty], ["logits"]))
     onnx.checker.check_model(model)

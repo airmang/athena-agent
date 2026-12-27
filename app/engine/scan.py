@@ -1,4 +1,5 @@
 """스캔한 쪽과 사진의 글자를 이 PC에서 읽는다. 글자 찾기와 읽기는 공개 도구 RapidOCR(PP-OCR 모델)이 한다."""
+
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -18,10 +19,18 @@ def _reader():
 
     # 모델의 자리를 바로 적어야 파일이 없을 때 인터넷에서 받으려 하지 않는다.
     # 줄마다 위아래가 뒤집혔는지 보는 단계(cls)는 끈다. 바로 선 숫자 줄도 뒤집어 전화번호와 금액이 틀린다.
-    return RapidOCR(params={
-        "Global.use_cls": False, "Global.text_score": 0.3, "Global.log_level": "error",
-        "Det.model_path": str(MODELS / "PP-OCRv6_det_small.onnx"), "Rec.model_path": str(MODELS / "korean_PP-OCRv5_rec_mobile.onnx"),
-        "Rec.ocr_version": OCRVersion.PPOCRV5, "Rec.lang_type": LangRec.KOREAN, "Rec.model_type": ModelType.MOBILE})
+    return RapidOCR(
+        params={
+            "Global.use_cls": False,
+            "Global.text_score": 0.3,
+            "Global.log_level": "error",
+            "Det.model_path": str(MODELS / "PP-OCRv6_det_small.onnx"),
+            "Rec.model_path": str(MODELS / "korean_PP-OCRv5_rec_mobile.onnx"),
+            "Rec.ocr_version": OCRVersion.PPOCRV5,
+            "Rec.lang_type": LangRec.KOREAN,
+            "Rec.model_type": ModelType.MOBILE,
+        }
+    )
 
 
 def _words(reader, image) -> tuple[float, list]:
@@ -31,7 +40,10 @@ def _words(reader, image) -> tuple[float, list]:
     found = reader(np.asarray(image)[:, :, ::-1])
     if found.boxes is None or not len(found.txts):
         return 0, []
-    words = [(box[:, 1].mean(), box[:, 0].min(), box[:, 0].max(), box[:, 1].max() - box[:, 1].min(), text) for box, text in zip(found.boxes, found.txts)]
+    words = [
+        (box[:, 1].mean(), box[:, 0].min(), box[:, 0].max(), box[:, 1].max() - box[:, 1].min(), text)
+        for box, text in zip(found.boxes, found.txts)
+    ]
     lying = [right - left > high for _, left, right, high, text in words if len(text) > 2]
     return sum(found.scores) / len(found.scores) if sum(lying) * 2 >= len(lying) else 0, words
 
@@ -41,7 +53,10 @@ def _read(reader, image) -> str:
     image.thumbnail((LONG, LONG))
     sure, words = _words(reader, image)
     if words and sure < 0.8:  # 옆으로 눕거나 거꾸로 찍은 사진일 수 있다
-        sure, words = max([(sure, words), *(_words(reader, image.rotate(turn, expand=True)) for turn in (90, 180, 270))], key=lambda w: w[0])
+        sure, words = max(
+            [(sure, words), *(_words(reader, image.rotate(turn, expand=True)) for turn in (90, 180, 270))],
+            key=lambda w: w[0],
+        )
     # 같은 높이에 있는 글은 한 줄로 잇는다. 붙어 있으면 띄어쓰기로, 떨어져 있으면 표의 칸으로 본다.
     rows = []
     for word in sorted(words):
@@ -57,7 +72,8 @@ def _read(reader, image) -> str:
             line += (" " if right[1] - left[2] < right[3] else " | ") + right[4]
         lines.append(f"| {line} |" if " | " in line else line)
     text = re.sub(r"(?<=\d)[Oo]|[Oo](?=\d)", "0", "\n".join(lines))  # 숫자 옆의 O는 0이다
-    return re.sub(r"(?<!\d)(0\d{1,2})[ |]+(\d{3,4})[ |]+(\d{4})(?!\d)", r"\1-\2-\3", text)  # 칸마다 나눠 적은 전화번호를 이어야 가릴 수 있다
+    # 칸마다 나눠 적은 전화번호를 이어야 가릴 수 있다
+    return re.sub(r"(?<!\d)(0\d{1,2})[ |]+(\d{3,4})[ |]+(\d{4})(?!\d)", r"\1-\2-\3", text)
 
 
 def scan(path: str, pages: list[int] | None = None) -> dict[int, str]:
@@ -88,7 +104,8 @@ def scan(path: str, pages: list[int] | None = None) -> dict[int, str]:
     return out
 
 
-SIDE, HEAVY, FEW = 2000, 4 * 2**20, 3  # AI에게 보내는 그림의 긴 쪽, 한 장의 크기, 여러 쪽을 담은 tiff에서 보내는 앞 쪽의 수
+# AI에게 보내는 그림의 긴 쪽, 한 장의 크기, 여러 쪽을 담은 tiff에서 보내는 앞 쪽의 수
+SIDE, HEAVY, FEW = 2000, 4 * 2**20, 3
 
 
 def show(path: str, folder: str) -> dict:

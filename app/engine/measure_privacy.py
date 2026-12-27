@@ -2,6 +2,7 @@
 
 python measure_privacy.py <가상 글.txt ...> [--half 0|1]   짝수 번째(0)로 다듬고 홀수 번째(1)로 잰다.
 """
+
 import argparse
 import collections
 import re
@@ -25,7 +26,7 @@ for name in ask.files:
         text, spans = "", []
         last = 0
         for m in MARK.finditer(marked):
-            text += marked[last:m.start()]
+            text += marked[last : m.start()]
             spans.append((len(text), len(text) + len(m[2]), m[1], m[2]))
             text += m[2]
             last = m.end()
@@ -44,13 +45,15 @@ for name in ask.files:
         for a, b, kind, value in spans:
             total[kind] += 1
             covered = {p for x, y in hits for p in range(max(a, x), min(b, y))}
-            if any(p not in covered and (text[p].isdigit() if kind == "계좌" else text[p].isalnum()) for p in range(a, b)):
-                missed[kind].append(value + " ← " + text[max(0, a - 12):b + 12].replace("\n", "/"))
+            if any(
+                p not in covered and (text[p].isdigit() if kind == "계좌" else text[p].isalnum()) for p in range(a, b)
+            ):
+                missed[kind].append(value + " ← " + text[max(0, a - 12) : b + 12].replace("\n", "/"))
                 bad = True
         leaky += bad
         for x, y in hits:
             if not any(x < b and a < y for a, b, *_ in spans):
-                wrong.append(text[x:y] + " ← " + text[max(0, x - 12):y + 12].replace("\n", "/"))
+                wrong.append(text[x:y] + " ← " + text[max(0, x - 12) : y + 12].replace("\n", "/"))
         if re.sub(r"\s", "", book.unmask(book.mask(text))) != re.sub(r"\s", "", text):
             broken += 1
 print(f"글 {docs}편, 하나라도 놓친 글 {leaky}편, 되돌린 글이 원문과 다른 것 {broken}편")

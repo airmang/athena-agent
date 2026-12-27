@@ -3,6 +3,7 @@
 가로로 긴 그림은 세 자세(쉴 때, 일할 때, 다 했을 때)가 나란히 있다고 보고 셋으로 나누고, 아니면 한 자세로 모든 때에 쓴다.
 자세마다 192×192 칸을 옆으로 이은 WEBP 한 장으로 다시 그린다. 다시 그리면서 그림에 딸린 정보(찍은 곳, 기기)는 빠진다.
 """
+
 from pathlib import Path
 
 from PIL import Image, ImageFilter, ImageOps, ImageSequence
@@ -55,7 +56,8 @@ def _box(frames: list[Image.Image], left: int, right: int) -> tuple[int, int, in
                     continue
                 r, g, b = frame.getpixel((x, y))
                 if min(abs(r - e[0]) + abs(g - e[1]) + abs(b - e[2]) for e in ends) > 36:
-                    xs.append(x); ys.append(y)
+                    xs.append(x)
+                    ys.append(y)
     if not xs:
         x0, y0, x1, y1 = left, 0, right, height
     else:
@@ -80,7 +82,10 @@ def _square(frame: Image.Image, box: tuple[int, int, int, int]) -> Image.Image:
         canvas = Image.new("RGB", (side, side))
         at = (side - part.width) // 2
         canvas.paste(part.crop((0, 0, 1, side)).resize((at, side)), (0, 0)) if at else None
-        canvas.paste(part.crop((part.width - 1, 0, part.width, side)).resize((side - at - part.width, side)), (at + part.width, 0))
+        canvas.paste(
+            part.crop((part.width - 1, 0, part.width, side)).resize((side - at - part.width, side)),
+            (at + part.width, 0),
+        )
         canvas.paste(part, (at, 0))
         part = canvas
     return part.resize((SIZE, SIZE), Image.LANCZOS)
@@ -100,7 +105,7 @@ def cut(path: str, target: str, seat: str) -> dict:
         strip = Image.new("RGB", (SIZE * len(frames), SIZE))
         for i, frame in enumerate(frames):
             strip.paste(_square(frame, box), (SIZE * i, 0))
-        names = POSES[k:k + 1] if parts == 3 else POSES
+        names = POSES[k : k + 1] if parts == 3 else POSES
         for name in names:
             strip.save(Path(target) / f"{seat}.{name}.webp", quality=85, method=4)
             out[name] = {"n": len(frames), "ms": ms}

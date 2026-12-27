@@ -1,4 +1,5 @@
 """가리기 규격 0.3. 이름을 찾고 바꾸는 일은 privacy에 맡긴다."""
+
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -25,8 +26,10 @@ if not SPEC.exists():
     SPEC = HERE.parents[1] / "aegis/spec/0.3/protocol.json"
 PROTOCOL = json.loads(SPEC.read_text(encoding="utf-8"))
 VERSION = PROTOCOL["protocol"]
-PARAMS = {name: Draft202012Validator({"$defs": PROTOCOL["$defs"], **method["params"]})
-          for name, method in PROTOCOL["methods"].items()}
+PARAMS = {
+    name: Draft202012Validator({"$defs": PROTOCOL["$defs"], **method["params"]})
+    for name, method in PROTOCOL["methods"].items()
+}
 ERRORS = {e["code"]: e["name"] for e in PROTOCOL["errors"]}
 
 
@@ -158,9 +161,15 @@ class Guard:
     def dispatch(self, method, p):
         if method == "initialize":
             self.ready = True
-            return {"protocol": VERSION, "guard": {"name": "aegis", "version": VERSION},
-                    "features": list(PROTOCOL["features"]), "literal_kind": "표기",
-                    "profile": "ko-school", "kinds": privacy.KINDS, "formats": sorted(privacy.READABLE)}
+            return {
+                "protocol": VERSION,
+                "guard": {"name": "aegis", "version": VERSION},
+                "features": list(PROTOCOL["features"]),
+                "literal_kind": "표기",
+                "profile": "ko-school",
+                "kinds": privacy.KINDS,
+                "formats": sorted(privacy.READABLE),
+            }
         self.home.mkdir(parents=True, exist_ok=True)
         scope = p.get("scope")
         folder = self.folder(scope)
@@ -184,6 +193,8 @@ class Guard:
             self.opened.remove(scope)
             self.books.pop(scope, None)
             return {}
+        if method in ("mask", "teach"):
+            p = {**p, **{key: [privacy.compose(word) for word in p[key]] for key in ("hide", "free") if key in p}}
         if method == "teach":
             return self.teach(scope, p)
         if method == "scan":
@@ -208,8 +219,10 @@ class Guard:
                 return result
             result = {"pairs": draft.fresh}
             if p.get("preview"):
-                result["previews"] = {key: privacy._shown(*privacy.extract(source))
-                                      for key, (source, _) in zip(draft.file_ids, draft.copies)}
+                result["previews"] = {
+                    key: privacy._shown(*privacy.extract(source))
+                    for key, (source, _) in zip(draft.file_ids, draft.copies)
+                }
             return result
         if method == "review":
             return {"pairs": pairs(privacy.Book(self.book(scope)))}
@@ -233,7 +246,7 @@ class Guard:
         if method == "check":
             return self.check(scope, p)
         if method == "mask":
-            out = self.mask(scope, {**p, **{key: [privacy.compose(word) for word in p[key]] for key in ("hide", "free") if key in p}})
+            out = self.mask(scope, p)
         else:
             out = self.restore(scope, p)
         # 바뀐 것이 없는 글은 받은 그대로 돌려준다. 풀어 적힌 한글이 든 주소를 모아 적으면 다른 주소가 된다
@@ -243,7 +256,7 @@ class Guard:
     def roster(self, scope, room):
         """아테나가 정리한 명단과 교사가 직접 준 명단을 같은 꼴로 읽는다."""
         people, words = [], []
-        for name in ([None, scope] if scope else [None]):
+        for name in [None, scope] if scope else [None]:
             path = self.settings(name).get("roster")
             if not path:
                 continue
@@ -290,8 +303,9 @@ class Guard:
         if scope:
             # 명단에 있는 이름도 교사가 풀면 이 범위에서는 풀린다. 명단을 다시 넣으면 다시 가린다.
             book = privacy.Book(self.book(scope))
-            refused = privacy.choices(book, self.settings().get("hide", []) + settings["hide"],
-                                      p.get("free", []), [], ())
+            refused = privacy.choices(
+                book, self.settings().get("hide", []) + settings["hide"], p.get("free", []), [], ()
+            )
             book.save()
         return {"refused": [i for i, word in enumerate(p.get("free", [])) if word.strip() in refused]}
 
@@ -311,7 +325,11 @@ class Guard:
         return result
 
     def stage(self, file, n, room):
-        return {**file, "name": privacy.compose(file.get("name", Path(file["path"]).name)), "folder": str(room / str(n))}
+        return {
+            **file,
+            "name": privacy.compose(file.get("name", Path(file["path"]).name)),
+            "folder": str(room / str(n)),
+        }
 
     def masked(self, scope, out):
         """호스트별 부가 정보가 있으면 따로 보관한다."""
@@ -327,8 +345,13 @@ class Guard:
             book.add(word, "이름", explicit=True)
         if path:
             for file, (lines, tables) in zip(files, contents):
-                whole = "\n".join([privacy.parted(file["name"])[0].replace("_", " "), *lines,
-                                   *(str(v) for table in tables for row in table for v in row)])
+                whole = "\n".join(
+                    [
+                        privacy.parted(file["name"])[0].replace("_", " "),
+                        *lines,
+                        *(str(v) for table in tables for row in table for v in row),
+                    ]
+                )
                 roster.apply(book, privacy.ner.Names([whole]), path, whole, tables)
         book.save()
         made, copies = [], []
@@ -362,10 +385,21 @@ class Guard:
             if p.get("reapply"):
                 out = self.reapply(book, staged, hide + p.get("hide", []), path)
             else:
-                out = privacy._send(str(book), True, p.get("texts", {}), staged, [], [], hide + p.get("hide", []),
-                                    [self.known(s, stamps[self.book(s)]) for s in known], p.get("free", []),
-                                    ask_local=not p.get("draft"), roster=path, marked=p.get("marked", False),
-                                    hints=p.get("hints"))
+                out = privacy._send(
+                    str(book),
+                    True,
+                    p.get("texts", {}),
+                    staged,
+                    [],
+                    [],
+                    hide + p.get("hide", []),
+                    [self.known(s, stamps[self.book(s)]) for s in known],
+                    p.get("free", []),
+                    ask_local=not p.get("draft"),
+                    roster=path,
+                    marked=p.get("marked", False),
+                    hints=p.get("hints"),
+                )
             self.masked(scope, out)
             checked = privacy.Book(book)
             fresh = pairs(checked)[before:]
@@ -380,11 +414,14 @@ class Guard:
                     item["unread"] = unread
                 outputs.append(item)
                 copies.append((source, Path(item["path"])))
-            draft = Draft(uuid4().hex if p.get("draft") else "", room, stamps, copies, fresh,
-                          [f["id"] for f in files])
-            result = {"texts": out["texts"], "files": outputs, "sensitive": out["sensitive"],
-                      "added": [pair["fake"] for pair in fresh],
-                      "refused": [i for i, word in enumerate(p.get("free", [])) if word.strip() in out["refused"]]}
+            draft = Draft(uuid4().hex if p.get("draft") else "", room, stamps, copies, fresh, [f["id"] for f in files])
+            result = {
+                "texts": out["texts"],
+                "files": outputs,
+                "sensitive": out["sensitive"],
+                "added": [pair["fake"] for pair in fresh],
+                "refused": [i for i, word in enumerate(p.get("free", [])) if word.strip() in out["refused"]],
+            }
             if draft.token:
                 self.discard(scope)
                 self.drafts[scope] = draft
@@ -426,8 +463,12 @@ class Guard:
                 copies.append((target, Path(item["path"])))
             result = privacy.receive(str(self.book(scope)), texts, files)
             # RPP는 원문에서 예약한 표기도 이 범위에서 발급하지 않았다면 모두 알린다.
-            unknown = {m[0] for word in words for m in privacy.SHOWN.finditer(word)
-                       if m[0] not in book._fake and m[0][1:-1].rstrip("0123456789").isalpha()} | set(book.unknown("\n".join(words)))
+            unknown = {
+                m[0]
+                for word in words
+                for m in privacy.SHOWN.finditer(word)
+                if m[0] not in book._fake and m[0][1:-1].rstrip("0123456789").isalpha()
+            } | set(book.unknown("\n".join(words)))
             if self.stuck:
                 unknown |= set(result["unknown"])
             publish(copies, lambda: None)
@@ -442,6 +483,7 @@ def main():
     if args.athena_root:
         sys.modules["guard"] = sys.modules[__name__]
         from athena_guard import Athena
+
         guard = Athena(args.home, args.athena_root)
     else:
         guard = Guard(args.home)
@@ -473,7 +515,8 @@ def main():
             if "id" in req or error in (-32700, -32600):
                 print(json.dumps(message, ensure_ascii=False), file=reply, flush=True)
 
-    # 긴 자료를 가리는 동안에도 다른 범위의 짧은 요청에 답한다. 같은 범위에 겹친 요청은 busy로 답하고, 명단 변경은 다른 일이 없을 때 한다.
+    # 긴 자료를 가리는 동안에도 다른 범위의 짧은 요청에 답한다. 같은 범위에 겹친 요청은 busy로 답하고, 명단 변경은 다른
+    # 일이 없을 때 한다.
     with ThreadPoolExecutor(max_workers=4) as worker, ThreadPoolExecutor(max_workers=1) as underline:
         for line in sys.stdin.buffer:
             twice = []
@@ -483,18 +526,27 @@ def main():
                 if len(made) != len(items):
                     twice.append(True)
                 return made
+
             try:
                 req = json.loads(line.decode("utf-8"), object_pairs_hook=unique)
             except ValueError:
                 respond({}, error=-32700)
                 continue
-            if (not isinstance(req, dict) or req.get("jsonrpc") != "2.0" or not isinstance(req.get("method"), str)
-                    or type(req.get("id")) not in (str, int, float, type(None))):
+            if (
+                not isinstance(req, dict)
+                or req.get("jsonrpc") != "2.0"
+                or not isinstance(req.get("method"), str)
+                or type(req.get("id")) not in (str, int, float, type(None))
+            ):
                 respond({}, error=-32600)
                 continue
-            if twice:  # 같은 id를 두 번 적으면 앞의 글이 조용히 사라진다. 초기화 등 앞선 검사를 거쳐 -32602로 답하게 한다
+            # 같은 id를 두 번 적으면 앞의 글이 조용히 사라진다. 초기화 등 앞선 검사를 거쳐 -32602로 답하게 한다
+            if twice:
                 old = req.get("params")
-                req["params"] = {"twice": True, **({"protocol": old["protocol"]} if isinstance(old, dict) and "protocol" in old else {})}
+                req["params"] = {
+                    "twice": True,
+                    **({"protocol": old["protocol"]} if isinstance(old, dict) and "protocol" in old else {}),
+                }
             # 밑줄은 사본만 읽으므로 범위와 일꾼을 차지하거나 명단 변경을 기다리게 하지 않는다.
             if req["method"] == "athena/underline":
                 if guard.ready:

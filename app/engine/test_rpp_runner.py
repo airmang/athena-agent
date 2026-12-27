@@ -1,4 +1,5 @@
 """가리개 앞에서 규격을 한 가지씩 어긴다. 원본은 그대로 둔다."""
+
 import json
 from pathlib import Path
 import subprocess
@@ -10,13 +11,20 @@ PYTHON = [sys.executable, "-B", "-S", "-X", "utf8"]
 
 
 def wrap(fault, home):
-    command = ([sys.executable, "-B", "-X", "utf8", str(Path(__file__).with_name("guard.py"))]
-               if fault.startswith("json_") else [*PYTHON, str(AEGIS / "examples/text_guard.py")])
+    command = (
+        [sys.executable, "-B", "-X", "utf8", str(Path(__file__).with_name("guard.py"))]
+        if fault.startswith("json_")
+        else [*PYTHON, str(AEGIS / "examples/text_guard.py")]
+    )
     # 재시작 때마다 빈 저장소를 주면 확정한 짝을 잊는다(RPP.md 가리개가 지킬 것).
-    with tempfile.TemporaryDirectory() as empty, subprocess.Popen(
-        [*command, "--home", empty if fault == "forget" else home],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-    ) as guard:
+    with (
+        tempfile.TemporaryDirectory() as empty,
+        subprocess.Popen(
+            [*command, "--home", empty if fault == "forget" else home],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        ) as guard,
+    ):
         previous = {}
         for line in sys.stdin.buffer:
             request = json.loads(line)
@@ -77,19 +85,41 @@ else:
     import pytest
 
     # 같은 껍데기의 정상 대조군과 실패 이유를 함께 본다. 실행 자체가 깨져도 통과할 수 없다.
-    @pytest.mark.parametrize("fault,reason", [
-        ("none", None), ("leak", "실제 값"), ("reuse", "번호 다시 쓰기"), ("forget", "재시작"),
-        ("unknown", "미발급"), ("literal", "원래 적힌 표기"), ("ignore", "-32010"),
-        ("version", "data.supported"),
-        ("json_leak", "JSON 키에 실제 값이 남음"), ("json_mask", None), ("json_refuse", None),
-    ])
+    @pytest.mark.parametrize(
+        "fault,reason",
+        [
+            ("none", None),
+            ("leak", "실제 값"),
+            ("reuse", "번호 다시 쓰기"),
+            ("forget", "재시작"),
+            ("unknown", "미발급"),
+            ("literal", "원래 적힌 표기"),
+            ("ignore", "-32010"),
+            ("version", "data.supported"),
+            ("json_leak", "JSON 키에 실제 값이 남음"),
+            ("json_mask", None),
+            ("json_refuse", None),
+        ],
+    )
     def test_가리개_고장_검출(tmp_path, fault, reason):
-        run = subprocess.run([*PYTHON, str(AEGIS / "conformance/run.py"), "--", *PYTHON,
-                              str(Path(__file__).resolve()), fault, str(tmp_path)],
-                             stdout=subprocess.PIPE, encoding="utf-8", timeout=90)
+        run = subprocess.run(
+            [
+                *PYTHON,
+                str(AEGIS / "conformance/run.py"),
+                "--",
+                *PYTHON,
+                str(Path(__file__).resolve()),
+                fault,
+                str(tmp_path),
+            ],
+            stdout=subprocess.PIPE,
+            encoding="utf-8",
+            timeout=90,
+        )
         if reason:
-            assert run.returncode == 1 and any(reason in line for line in run.stdout.splitlines()
-                                               if line.startswith("실패")), run.stdout
+            assert run.returncode == 1 and any(
+                reason in line for line in run.stdout.splitlines() if line.startswith("실패")
+            ), run.stdout
         elif fault.startswith("json_"):
             assert run.returncode == 0 and "통과    .json 재적용" in run.stdout, run.stdout
         else:

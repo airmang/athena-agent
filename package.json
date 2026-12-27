@@ -1,6 +1,6 @@
 {
   "name": "school-agent",
-  "version": "0.3.2",
+  "version": "0.3.4",
   "private": true,
   "description": "아테나. 교사가 말로 학교 업무를 맡기는 데스크톱 에이전트",
   "license": "AGPL-3.0-or-later",
@@ -24,7 +24,8 @@
     "app": "npm start",
     "test": "node --test \"app/tests/*.test.*js\" && uv run --directory app/engine python -m pytest -q",
     "test:app": "npm test",
-    "lint": "eslint app && uvx ruff@0.16.9 check app aegis"
+    "format": "eslint app --fix && prettier --write . && uvx ruff@0.16.9 format app aegis",
+    "lint": "eslint app && prettier --check . && uvx ruff@0.16.9 check app aegis && uvx ruff@0.16.9 format --check app aegis"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -34,6 +35,7 @@
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
     "globals": "17.15.1",
-    "playwright": "1.65.2"
+    "playwright": "1.65.2",
+    "prettier": "3.10.3"
   }
 }

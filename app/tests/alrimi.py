@@ -1,4 +1,5 @@
 """컴시간알리미 파일과 같은 모양의 가상 시간표를 만든다. 쓰는 법: python alrimi.py <폴더> [첫 주의 월요일]"""
+
 import random
 import struct
 import sys
@@ -17,8 +18,10 @@ def make(folder: Path, first: date, weeks: int = 4, teachers: int = 24, seed: in
     for day in range(1, 6):
         for period in range(1, 8):
             for n, group in enumerate(rnd.sample(range(1, 31), teachers)):
-                if rnd.random() < .6:
-                    usual[n][day + 7 * period] = rnd.randint(1, 4) * 1000 + ((group - 1) // 10 + 1) * 100 + (group - 1) % 10 + 1
+                if rnd.random() < 0.6:
+                    usual[n][day + 7 * period] = (
+                        rnd.randint(1, 4) * 1000 + ((group - 1) // 10 + 1) * 100 + (group - 1) % 10 + 1
+                    )
     mine, classes, dates = [[0] * 63 for _ in range(weeks * 400)], [[0] * 63 for _ in range(weeks * 180)], b""
     for week in range(1, weeks + 1):
         monday, hours = first + timedelta(days=7 * (week - 1)), [0] * 721
@@ -32,10 +35,10 @@ def make(folder: Path, first: date, weeks: int = 4, teachers: int = 24, seed: in
             for day in range(1, 6):
                 for period in range(1, 8):
                     value = usual[n][day + 7 * period]
-                    if not value or period > hours[1 + 4 * day] or rnd.random() < .08:
+                    if not value or period > hours[1 + 4 * day] or rnd.random() < 0.08:
                         continue
                     when, at = monday + timedelta(days=day - 1), period
-                    if rnd.random() < .1:
+                    if rnd.random() < 0.1:
                         when, at = when + timedelta(days=rnd.randint(-3, 3)), rnd.randint(1, 7)
                     mine[(week - 1) * 400 + n * 2][day + 7 * period] = value
                     place = (((week - 1) * 3 + value % 1000 // 100 - 1) * 60) + (value % 100 - 1) * 2
@@ -48,4 +51,7 @@ def make(folder: Path, first: date, weeks: int = 4, teachers: int = 24, seed: in
 
 if __name__ == "__main__":
     today = date.today()
-    make(Path(sys.argv[1]), date.fromisoformat(sys.argv[2]) if len(sys.argv) > 2 else today - timedelta(days=today.weekday() + 7))
+    make(
+        Path(sys.argv[1]),
+        date.fromisoformat(sys.argv[2]) if len(sys.argv) > 2 else today - timedelta(days=today.weekday() + 7),
+    )

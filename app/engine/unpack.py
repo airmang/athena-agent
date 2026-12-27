@@ -1,4 +1,5 @@
 """앱이 바로 읽지 못하는 묶음과 옛 형식을 읽을 수 있는 짝으로 바꾼다. 원본은 건드리지 않는다."""
+
 import errno
 import io
 import re
@@ -34,7 +35,11 @@ def _bare(data: bytes, ext: str) -> bytes:
                 continue
             part = old.read(info)
             if info.filename == "[Content_Types].xml":
-                part = re.sub(rb'ContentType="[^"]*\.main\+xml"', f'ContentType="application/vnd.openxmlformats-officedocument.{MAIN[ext]}.main+xml"'.encode(), part)
+                part = re.sub(
+                    rb'ContentType="[^"]*\.main\+xml"',
+                    f'ContentType="application/vnd.openxmlformats-officedocument.{MAIN[ext]}.main+xml"'.encode(),
+                    part,
+                )
                 part = re.sub(rb'<Override [^>]*PartName="[^"]*/vba[^"/]*"[^>]*/>', b"", part, flags=re.I)
             elif info.filename.endswith(".rels"):
                 part = re.sub(rb'<Relationship [^>]*Target="(?:[^"]*/)?vba[^"/]*"[^>]*/>', b"", part, flags=re.I)
@@ -52,6 +57,7 @@ def _xls(data: bytes) -> bytes:
 
     def opened(**more):
         return xlrd.open_workbook(file_contents=data, logfile=io.StringIO(), **more)
+
     try:
         try:
             old = opened(formatting_info=True)
@@ -77,14 +83,27 @@ def _xls(data: bytes) -> bytes:
                     continue
                 spot, value = page.cell(r + 1, c + 1), cell.value
                 if cell.ctype == xlrd.XL_CELL_TEXT:
-                    spot.value, spot.data_type = ILLEGAL_CHARACTERS_RE.sub("", value), "s"  # '='로 시작하는 글이 수식이 되지 않게 한다
+                    # '='로 시작하는 글이 수식이 되지 않게 한다
+                    spot.value, spot.data_type = ILLEGAL_CHARACTERS_RE.sub("", value), "s"
                     continue
                 if cell.ctype == xlrd.XL_CELL_ERROR:
                     spot.value, spot.data_type = xlrd.error_text_from_code.get(value, "#N/A"), "e"
                     continue
-                spot.value = bool(value) if cell.ctype == xlrd.XL_CELL_BOOLEAN else int(value) if value.is_integer() else value
-                shape = old.format_map.get(old.xf_list[cell.xf_index].format_key) if cell.xf_index is not None and old.xf_list else None
-                spot.number_format = shape.format_str if shape and shape.format_str else "yyyy-mm-dd" if cell.ctype == xlrd.XL_CELL_DATE else "General"
+                spot.value = (
+                    bool(value) if cell.ctype == xlrd.XL_CELL_BOOLEAN else int(value) if value.is_integer() else value
+                )
+                shape = (
+                    old.format_map.get(old.xf_list[cell.xf_index].format_key)
+                    if cell.xf_index is not None and old.xf_list
+                    else None
+                )
+                spot.number_format = (
+                    shape.format_str
+                    if shape and shape.format_str
+                    else "yyyy-mm-dd"
+                    if cell.ctype == xlrd.XL_CELL_DATE
+                    else "General"
+                )
         for top, bottom, left, right in sheet.merged_cells:
             page.merge_cells(start_row=top + 1, end_row=bottom, start_column=left + 1, end_column=right)
         for (r, c), note in sheet.cell_note_map.items():
@@ -97,6 +116,7 @@ def _page(data: bytes) -> bytes:
     """나이스 같은 업무 화면이 이름만 xls로 내보낸 웹 표, 엑셀 2003 XML, 탭으로 나눈 글."""
     from lxml import html
     from openpyxl import Workbook
+
     if not privacy._plain(data):
         raise EditError("엑셀 파일이 아니라 읽지 못했습니다.")
     text = privacy._decode(data)
@@ -110,7 +130,8 @@ def _page(data: bytes) -> bytes:
     book = Workbook()
     book.remove(book.active)
     for name, rows in pages:
-        sheet, taken = book.create_sheet(re.sub(r"[\\/*?:\[\]]", " ", name) or None), set()  # taken: 위에서 내려온 합친 칸이 덮은 자리
+        # taken: 위에서 내려온 합친 칸이 덮은 자리
+        sheet, taken = book.create_sheet(re.sub(r"[\\/*?:\[\]]", " ", name) or None), set()
         for r, row in enumerate(rows, 1):
             c = 0
             for cell in row:
@@ -156,9 +177,22 @@ def _cells(sheet) -> list[list]:
         for cell in node.iter("cell"):
             at, right = _count(_mark(cell, "index")) or c + 1, _count(_mark(cell, "mergeacross")) + 1
             row += [None] * (at - 1 - c)
-            number = next((data for data in cell.iter("data") if _mark(data, "type") == "Number" and re.fullmatch(r"-?\d+(\.\d+)?(E[+-]?\d+)?", _line(data))), None)
+            number = next(
+                (
+                    data
+                    for data in cell.iter("data")
+                    if _mark(data, "type") == "Number" and re.fullmatch(r"-?\d+(\.\d+)?(E[+-]?\d+)?", _line(data))
+                ),
+                None,
+            )
             value = _line(cell) if number is None else float(_line(number))
-            row.append((int(value) if number is not None and value.is_integer() else value, _count(_mark(cell, "mergedown")) + 1, right))
+            row.append(
+                (
+                    int(value) if number is not None and value.is_integer() else value,
+                    _count(_mark(cell, "mergedown")) + 1,
+                    right,
+                )
+            )
             c = at + right - 1
         rows.append(row)
         rows += [[]] * _count(_mark(node, "span"))
@@ -171,7 +205,24 @@ def _down(cell) -> int:
     return min(most, 1 + sum(1 for _ in cell.getparent().itersiblings("tr"))) if most > 1 else 1
 
 
-INLINE = {"a", "abbr", "b", "big", "em", "font", "i", "label", "s", "small", "span", "strike", "strong", "sub", "sup", "u"}
+INLINE = {
+    "a",
+    "abbr",
+    "b",
+    "big",
+    "em",
+    "font",
+    "i",
+    "label",
+    "s",
+    "small",
+    "span",
+    "strike",
+    "strong",
+    "sub",
+    "sup",
+    "u",
+}
 
 
 def _flow(page) -> list[list[tuple[str, int, int]]]:
@@ -188,9 +239,16 @@ def _flow(page) -> list[list[tuple[str, int, int]]]:
         if block:
             flush()
         if node.tag == "tr" and node.find(".//tr") is None:  # 표를 품은 줄은 자리를 잡으려고 쓴 것이라 안으로 들어간다
-            loose = [text.strip() for text in (node.text, *(cell.tail for cell in node)) if text and text.strip()]  # 칸 밖에 적힌 글
-            rows.append([(_line(cell), _down(cell), _count(cell.get("colspan", "")) or 1) for cell in node if isinstance(cell.tag, str)]
-                        + [(text, 1, 1) for text in loose])
+            # 칸 밖에 적힌 글
+            loose = [text.strip() for text in (node.text, *(cell.tail for cell in node)) if text and text.strip()]
+            rows.append(
+                [
+                    (_line(cell), _down(cell), _count(cell.get("colspan", "")) or 1)
+                    for cell in node
+                    if isinstance(cell.tag, str)
+                ]
+                + [(text, 1, 1) for text in loose]
+            )
         elif isinstance(node.tag, str) and node.tag not in ("script", "style"):
             words.append(node.text or "")
             for child in node:
@@ -237,9 +295,16 @@ def unzip(source: Path, folder: Path, most: int, left: int, junk: list[str] = ()
             items = []
             for info in box.infolist():
                 # 폴더 밖을 가리키는 '..'과 드라이브 이름은 버린다
-                parts = [re.sub(r'[<>:"|?*\x00-\x1f]', "_", part).rstrip(". ") for part in _name(info).replace("\\", "/").split("/")]
+                parts = [
+                    re.sub(r'[<>:"|?*\x00-\x1f]', "_", part).rstrip(". ")
+                    for part in _name(info).replace("\\", "/").split("/")
+                ]
                 parts = [part for part in parts if part] or ["이름 없음"]
-                if not info.is_dir() and not stat.S_ISLNK(info.external_attr >> 16) and not any(test.search(part) for test in skip for part in parts):
+                if (
+                    not info.is_dir()
+                    and not stat.S_ISLNK(info.external_attr >> 16)
+                    and not any(test.search(part) for test in skip for part in parts)
+                ):
                     items.append((info, parts))
             if len(items) > most:
                 return {"over": len(items)}
@@ -258,7 +323,8 @@ def unzip(source: Path, folder: Path, most: int, left: int, junk: list[str] = ()
                         out.write(part)
                 files.append({"path": f"{n}/{name}", "folder": "/".join(above)})
     except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, OSError, zlib.error) as error:
-        if isinstance(error, OSError) and error.errno not in (None, errno.EINVAL):  # 디스크가 가득 찼거나 잠긴 것은 파일의 탓이 아니다
+        # 디스크가 가득 찼거나 잠긴 것은 파일의 탓이 아니다
+        if isinstance(error, OSError) and error.errno not in (None, errno.EINVAL):
             raise
         raise EditError("압축 파일을 풀지 못했습니다.") from error
     return {"files": files, "size": size}

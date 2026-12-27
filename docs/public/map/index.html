@@ -40,7 +40,8 @@ const G = window.GRAPH, $q = s => document.querySelector(s), view = $q('.view'),
 const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e }
 const svg = (tag, set) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in set) e.setAttribute(k, set[k]); return e }
 const part = Object.fromEntries(G.parts.map(p => [p.k, p])), partOf = {}; G.parts.forEach(p => p.f.forEach(f => partOf[f] = p.k))
-const base = f => f.includes('school-guard') ? 'school-guard' : f.split('/').pop()
+const tail = f => f.split('/').pop(), twice = f => Object.keys(partOf).some(x => x !== f && tail(x) === tail(f))
+const base = f => f.includes('school-guard') ? 'school-guard' : twice(f) ? f : tail(f) // 이름이 같은 파일이 둘이면 폴더까지 적는다
 G.fns.forEach((x, i) => Object.assign(x, {i, out: [], in: [], far: []}))
 for (const [a, b] of G.links) { G.fns[a].out.push(b); G.fns[b].in.push(a) }
 for (const [a, p, way] of G.far) G.fns[a].far.push([p, way])

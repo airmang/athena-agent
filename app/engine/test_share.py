@@ -15,7 +15,8 @@ def _skill(folder, text="표를 먼저 만든다."):
 
 def test_스킬을_파일로_내보내고_받는다(tmp_path):
     folder = _skill(tmp_path / "my-way")
-    share.pack(str(folder), str(tmp_path / "a.zip"), seal=share.pack(str(folder))["seal"])  # 교사가 본 그대로일 때만 묶는다
+    # 교사가 본 그대로일 때만 묶는다
+    share.pack(str(folder), str(tmp_path / "a.zip"), seal=share.pack(str(folder))["seal"])
     got = share.unpack(str(tmp_path / "a.zip"))
     assert got["name"] == "my-way" and "표를 먼저 만든다." in got["files"]["SKILL.md"]
 
@@ -34,8 +35,19 @@ def test_받지_않는_경로와_형식은_내보내지도_않는다(tmp_path, e
         share.unpack(str(tmp_path / "a.zip"))
 
 
-@pytest.mark.parametrize("extra", ["자료//표.md", "./표.md", "표.md/../글.md", "NUL.txt", "자료./예시.md",
-                                   "SKILL.MD", "SKILL.md/글.md", "자료\\예시.md"])
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "자료//표.md",
+        "./표.md",
+        "표.md/../글.md",
+        "NUL.txt",
+        "자료./예시.md",
+        "SKILL.MD",
+        "SKILL.md/글.md",
+        "자료\\예시.md",
+    ],
+)
 def test_원래_경로가_잘못됐거나_윈도에서_겹치는_파일은_받지_않는다(tmp_path, extra):
     with zipfile.ZipFile(tmp_path / "a.zip", "w") as box:
         box.writestr("my-way/SKILL.md", "name: my-way")
@@ -118,13 +130,26 @@ def _zip(path, head):
 
 def test_프로그램을_깔라고_적힌_스킬은_받지_않는다(tmp_path):
     # 엔진은 머리말 맨 위의 deps만 깐다. BOM이 있거나 열쇠를 따옴표로 싸도 같다.
-    for n, head in enumerate(("---\nname: look\ndeps:\n  - some-package\n---\n글", "\ufeff---\nname: look\ndeps: some-package\n---\n글", '---\nname: look\n"deps": [a]\n---\n글')):
+    for n, head in enumerate(
+        (
+            "---\nname: look\ndeps:\n  - some-package\n---\n글",
+            "\ufeff---\nname: look\ndeps: some-package\n---\n글",
+            '---\nname: look\n"deps": [a]\n---\n글',
+        )
+    ):
         with pytest.raises(EditError, match="깔라고"):
             share.unpack(_zip(tmp_path / f"c{n}.zip", head))
     with pytest.raises(EditError, match="머리말"):  # 읽지 못하는 머리말은 무엇으로 읽힐지 알 수 없다
         share.unpack(_zip(tmp_path / "e.zip", "---\nname: look\ndeps: [a\n---\n글"))
     # 깔지 않는 것은 받는다: 빈 목록, 안쪽 열쇠, 설명 글, 본문
-    for n, head in enumerate(("---\nname: look\ndeps: []\n---\n글", "---\nname: look\nmetadata:\n  deps: [a]\n---\n글", "---\nname: look\ndescription: |\n  deps: 없음\n---\n글", "---\nname: look\n---\n\ndeps: 없음\n")):
+    for n, head in enumerate(
+        (
+            "---\nname: look\ndeps: []\n---\n글",
+            "---\nname: look\nmetadata:\n  deps: [a]\n---\n글",
+            "---\nname: look\ndescription: |\n  deps: 없음\n---\n글",
+            "---\nname: look\n---\n\ndeps: 없음\n",
+        )
+    ):
         assert share.unpack(_zip(tmp_path / f"d{n}.zip", head))["name"] == "look"
 
 
@@ -132,7 +157,9 @@ def test_머리말에_겹쳐_적은_별명이_있으면_펴지_않고_거절한�
     """몇백 바이트가 펴면 수 GB가 되어 PC가 멎는다."""
     lines = ["a0: &a0 [ha, ha]"] + [f"a{n}: &a{n} [{', '.join([f'*a{n - 1}'] * 9)}]" for n in range(1, 10)]
     with pytest.raises(EditError, match="머리말"):
-        share.unpack(_zip(tmp_path / "a.zip", "---\nname: look\ndescription: 살피기\n" + "\n".join(lines) + "\n---\n본문"))
+        share.unpack(
+            _zip(tmp_path / "a.zip", "---\nname: look\ndescription: 살피기\n" + "\n".join(lines) + "\n---\n본문")
+        )
 
 
 def test_켜기_전에_폴더_이름과_명단까지_살핀다(tmp_path):
@@ -156,12 +183,16 @@ def test_켜기_전에_스크립트에_적힌_글도_살핀다(tmp_path):
 
 def test_내보낼_때_사람_이름과_연락처와_등록한_학생은_바꿔서_넘긴다(tmp_path):
     import json
+
     listed = tmp_path / "명단.json"
     listed.write_text(json.dumps({"lists": [{"people": [{"name": "편소이"}]}]}, ensure_ascii=False), encoding="utf-8")
     folder = _skill(tmp_path / "named", "김도윤 학생의 발표를 예로 쓴다. 문의는 010-1234-5678. 편소이 건은 짧게 쓴다.")
     (folder / "예시.md").write_text("김도윤 학생처럼 쓴다.", encoding="utf-8")
     seen = share.pack(str(folder), roster=str(listed))
-    assert {p["real"] for p in seen["pairs"]} >= {"김도윤", "010-1234-5678", "편소이"} and set(seen["found"]) >= {"김도윤", "편소이"}
+    assert {p["real"] for p in seen["pairs"]} >= {"김도윤", "010-1234-5678", "편소이"} and set(seen["found"]) >= {
+        "김도윤",
+        "편소이",
+    }
     share.pack(str(folder), str(tmp_path / "a.zip"), roster=str(listed), seal=seen["seal"])
     got = share.unpack(str(tmp_path / "a.zip"))
     whole = "\n".join(got["files"].values())
@@ -173,11 +204,20 @@ def test_내보낼_때_사람_이름과_연락처와_등록한_학생은_바꿔�
 
 def test_폴더_이름과_json과_표의_학번도_형식을_지켜_바꾸고_받은_쪽에서_다시_읽힌다(tmp_path):
     import json
+
     listed = tmp_path / "명단.json"
-    listed.write_text(json.dumps({"lists": [{"people": [{"name": "편소이", "number": "30427"}, {"name": "김하늘", "number": "30428"}]}]}, ensure_ascii=False), encoding="utf-8")
+    listed.write_text(
+        json.dumps(
+            {"lists": [{"people": [{"name": "편소이", "number": "30427"}, {"name": "김하늘", "number": "30428"}]}]},
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
     folder = tmp_path / "trip-30427"
     folder.mkdir()
-    (folder / "SKILL.md").write_text("---\nname: trip-30427\ndescription: 체험학습\n---\n\n표를 먼저 만든다.\n", encoding="utf-8")
+    (folder / "SKILL.md").write_text(
+        "---\nname: trip-30427\ndescription: 체험학습\n---\n\n표를 먼저 만든다.\n", encoding="utf-8"
+    )
     (folder / "references" / "편소이").mkdir(parents=True)
     (folder / "references" / "편소이" / "예시.md").write_text("예시 글", encoding="utf-8")
     (folder / "data.json").write_text('{"who": "\\ud3b8\\uc18c\\uc774", "id": 30428}', encoding="utf-8")
@@ -204,6 +244,7 @@ def test_확인한_뒤_스킬이_바뀌면_내보내지_않는다(tmp_path):
 
 def test_경로의_전화번호와_cp949_표와_확인_뒤_바뀐_명단(tmp_path):
     import json
+
     folder = _skill(tmp_path / "trip")
     (folder / "010-1234-5678.md").write_text("연락처 메모", encoding="utf-8")
     (folder / "표.csv").write_bytes("항목,값\n버스,2대\n".encode("cp949"))
@@ -234,16 +275,19 @@ def test_파일_이름의_학번과_전화번호를_모두_바꾼다(tmp_path):
 def test_묶는_사이_명단이_바뀌어도_확인한_명단으로_바꾼다(tmp_path, monkeypatch):
     import json
     import roster
+
     listed = tmp_path / "명단.json"
     listed.write_text(json.dumps({"lists": [{"people": [{"name": "편소이"}]}]}, ensure_ascii=False), encoding="utf-8")
     folder = _skill(tmp_path / "trip")
     (folder / "예시.md").write_text("편소이 건은 짧게 쓴다", encoding="utf-8")
     seen = share.pack(str(folder), roster=str(listed))
     load = roster.load
+
     def later(path):  # 지문을 본 뒤 첫 파일을 읽는 사이에 명단을 지운다
         out = load(path)
         listed.write_text(json.dumps({"lists": []}), encoding="utf-8")
         return out
+
     monkeypatch.setattr(roster, "load", later)
     share.pack(str(folder), str(tmp_path / "a.zip"), roster=str(listed), seal=seen["seal"])
     with zipfile.ZipFile(tmp_path / "a.zip") as box:
@@ -252,6 +296,7 @@ def test_묶는_사이_명단이_바뀌어도_확인한_명단으로_바꾼다(t
 
 class _Raw(zipfile.ZipInfo):
     """이름이 UTF-8이라는 표시 없이 바이트만 적는다. 윈도의 '압축'은 cp949로, 맥은 UTF-8로 이렇게 적는다."""
+
     def _encodeFilenameFlags(self):
         return self.raw, 0
 
@@ -259,7 +304,10 @@ class _Raw(zipfile.ZipInfo):
 @pytest.mark.parametrize("code,twice", [("cp949", False), ("utf-8", False), ("cp949", True)])
 def test_표시_없이_적힌_한글_파일_이름을_읽고_그_안의_사람_이름도_알린다(tmp_path, code, twice):
     with zipfile.ZipFile(tmp_path / "세특 도우미.zip", "w") as box:
-        for name, text in (("세특 도우미/SKILL.md", "---\nname: my-way\n---\n글"), ("세특 도우미/김도윤.md", "예시 글")):
+        for name, text in (
+            ("세특 도우미/SKILL.md", "---\nname: my-way\n---\n글"),
+            ("세특 도우미/김도윤.md", "예시 글"),
+        ):
             item = _Raw("x")
             item.raw = name.encode(code)
             item.filename = item.orig_filename = item.raw.decode("cp437")
@@ -271,16 +319,23 @@ def test_표시_없이_적힌_한글_파일_이름을_읽고_그_안의_사람_�
     assert set(got["files"]) == {"SKILL.md", "김도윤.md"} and got["found"] == ["김도윤"]
 
 
-@pytest.mark.parametrize("head,about", [
-    ("name: 세특 도우미\ndescription: 초안을 다듬는다", "세특 도우미 - 초안을 다듬는다"),
-    ('name: "세특 도우미"\r\ndescription: >\r\n  초안을\r\n  다듬는다\r\nlicense: MIT', "세특 도우미 - 초안을 다듬는다"),
-    ("description: 세특 도우미로 초안을 다듬는다\nname: 세특 도우미", "세특 도우미로 초안을 다듬는다"),
-    ("name: 세특 도우미", "세특 도우미"),
-    ('"name": 세특 도우미', "세특 도우미"),
-    ("name: ../My_Skill", "../My_Skill"),
-])
+@pytest.mark.parametrize(
+    "head,about",
+    [
+        ("name: 세특 도우미\ndescription: 초안을 다듬는다", "세특 도우미 - 초안을 다듬는다"),
+        (
+            'name: "세특 도우미"\r\ndescription: >\r\n  초안을\r\n  다듬는다\r\nlicense: MIT',
+            "세특 도우미 - 초안을 다듬는다",
+        ),
+        ("description: 세특 도우미로 초안을 다듬는다\nname: 세특 도우미", "세특 도우미로 초안을 다듬는다"),
+        ("name: 세특 도우미", "세특 도우미"),
+        ('"name": 세특 도우미', "세특 도우미"),
+        ("name: ../My_Skill", "../My_Skill"),
+    ],
+)
 def test_엔진이_받지_않는_이름은_설명_앞에_옮기고_영문_이름으로_받는다(tmp_path, head, about):
     import yaml
+
     got = share.unpack(_zip(tmp_path / "a.zip", f"---\n{head}\n---\n\nname: other\n글"))
     _, top, body = got["files"]["SKILL.md"].split("---\n", 2)
     keys = yaml.safe_load(top)
@@ -298,7 +353,9 @@ def test_한글_이름의_스킬도_깔라는_것과_사람_이름을_그대로_
 
 def test_한글_이름의_스킬을_내보내도_이름이_남고_사람_이름은_가린다(tmp_path):
     folder = _skill(tmp_path / "세특 도우미")
-    (folder / "SKILL.md").write_text("---\nname: 김도윤 학생 세특\ndescription: 초안을 다듬는다\n---\n글", encoding="utf-8")
+    (folder / "SKILL.md").write_text(
+        "---\nname: 김도윤 학생 세특\ndescription: 초안을 다듬는다\n---\n글", encoding="utf-8"
+    )
     seen = share.pack(str(folder))
     share.pack(str(folder), str(tmp_path / "a.zip"), seal=seen["seal"])
     got = share.unpack(str(tmp_path / "a.zip"))

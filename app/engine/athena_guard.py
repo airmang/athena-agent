@@ -1,4 +1,5 @@
 """아테나 전용 연결부. 규격에 없는 양식·표 작업도 같은 범위의 이름표로 처리한다."""
+
 import json
 from pathlib import Path
 import shutil
@@ -11,12 +12,24 @@ import roster
 from edit import EditError
 from guard import Fault, Guard, digest, save
 
-EXTENSIONS = ("athena/legacy", "athena/export", "athena/table", "athena/mask",
-              "athena/local-status", "athena/copy", "athena/underline", "athena/swap", "athena/free", "athena/text")  # text: 모르는 확장자도 내용이 글이면 가린다
+EXTENSIONS = (
+    "athena/legacy",
+    "athena/export",
+    "athena/table",
+    "athena/mask",
+    # text: 모르는 확장자도 내용이 글이면 가린다
+    "athena/local-status",
+    "athena/copy",
+    "athena/underline",
+    "athena/swap",
+    "athena/free",
+    "athena/text",
+)
 
 
 class Athena(Guard):
-    stuck = True  # 규격의 unknown은 내준 적 없는 표기만이다. 아테나는 AI가 새로 쓴 링크에 되돌리지 않고 남긴 표시도 교사에게 알린다
+    # 규격의 unknown은 내준 적 없는 표기만이다. 아테나는 AI가 새로 쓴 링크에 되돌리지 않고 남긴 표시도 교사에게 알린다
+    stuck = True
 
     def __init__(self, home, root):
         super().__init__(home)
@@ -40,7 +53,9 @@ class Athena(Guard):
         target = self.book(scope)
         try:
             data = json.loads(old.read_text(encoding="utf-8"))
-        except ValueError:  # 이름표가 있으면 여기에는 판 표시만 있었으므로 다시 만든다. 없으면 옮기지 않은 옛 이름표일 수 있어 멈춘다
+        except (
+            ValueError
+        ):  # 이름표가 있으면 여기에는 판 표시만 있었으므로 다시 만든다. 없으면 옮기지 않은 옛 이름표일 수 있어 멈춘다
             if not target.exists():
                 raise
             return self.mark(scope)
@@ -87,8 +102,11 @@ class Athena(Guard):
         return result
 
     def masked(self, scope, out):
-        self.status[scope] = {"local": out["local"], "unsure": out.get("unsure", []),
-                              "questions": out.get("questions", [])}
+        self.status[scope] = {
+            "local": out["local"],
+            "unsure": out.get("unsure", []),
+            "questions": out.get("questions", []),
+        }
 
     def underline(self, p):
         def read(name, book=privacy.Book):
@@ -113,8 +131,9 @@ class Athena(Guard):
             listed = set(roster.sweep([], str(path)))
             book.keep = [word for word in book.keep if word not in listed]
         spans = privacy.underline(book, p["text"], p["hide"], p["free"], others, str(path))
-        blocked = privacy.choices(read(p["id"]), p["hide"], [w for _, _, w in spans if w],
-                                  others[:len(p["known"])], ())
+        blocked = privacy.choices(
+            read(p["id"]), p["hide"], [w for _, _, w in spans if w], others[: len(p["known"])], ()
+        )
         return {"spans": [[a, b, None if w in blocked else w] for a, b, w in spans]}
 
     def call(self, method, p):
@@ -159,12 +178,17 @@ class Athena(Guard):
         if method == "athena/free":  # 교사가 묻는 상자에서 이 일에서만 풀겠다고 누른 이름
             book = privacy.Book(self.book(scope))
             marks = p["marks"]
-            book.keep = list(dict.fromkeys([*book.keep, *(p["real"] for p in book.pairs if p["fake"] in marks and p["kind"] in privacy.PERSON)]))
+            book.keep = list(
+                dict.fromkeys(
+                    [*book.keep, *(p["real"] for p in book.pairs if p["fake"] in marks and p["kind"] in privacy.PERSON)]
+                )
+            )
             book.save()
             self.mark(scope)
             return {}
         if method == "athena/swap":
             import timetable
+
             try:
                 text, names = timetable.swap(**p["ask"]).values()
             except EditError as exc:
@@ -175,7 +199,8 @@ class Athena(Guard):
             book.note(text)
             for name in names:
                 book.add(name, "이름", "교사")
-                if pair := book._real.get(name):  # 한 글자로 줄여 적은 이름은 글에서 따로 찾지 않으므로 이름의 자리에서 바로 바꾼다
+                # 한 글자로 줄여 적은 이름은 글에서 따로 찾지 않으므로 이름의 자리에서 바로 바꾼다
+                if pair := book._real.get(name):
                     text = text.replace(f"교사: {name} ", f"교사: {pair['fake']} ")
             text, added = book.mask(text), [pair["fake"] for pair in book.pairs[before:]]
             book.save()
@@ -183,6 +208,7 @@ class Athena(Guard):
             return {"text": text, "added": added}
         if method in ("athena/mask", "athena/table"):
             import cli
+
             path = str(self.book(scope))
             try:
                 return cli.answer({**p, "do": method.split("/")[1], "book": path, "known": [path], "protect": True})

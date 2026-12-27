@@ -14,6 +14,7 @@
 실행마다 state에 기록(<번호>.run)을 남겨, 실행기가 죽으면 다음 정리가 남은 권한과 프로필을 거둔다.
 표준 출력과 오류는 state의 <번호>.out, <번호>.err에 받는다. 읽고 지우는 것은 부른 쪽 몫이다.
 """
+
 import glob
 import json
 import os
@@ -27,7 +28,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # 실린 파이�
 MARK = "box.json"  # 준비를 마친 사본에만 있다
 PROFILE = "athena.box."
 EVERY_BOX = "S-1-15-2-1"  # 모든 AppContainer. Program Files처럼 사본을 읽고 실행만 하게 한다
-# 실린 파이썬은 ._pth 때문에 스크립트 옆 모듈을 찾지 못한다. 스크립트 폴더와 받아 둔 부품(첫 인수, 없으면 빈 글)을 찾는 자리 맨 앞에 넣고 돌린다.
+# 실린 파이썬은 ._pth 때문에 스크립트 옆 모듈을 찾지 못한다. 스크립트 폴더와 받아 둔 부품(첫 인수, 없으면 빈 글)을 찾는
+# 자리 맨 앞에 넣고 돌린다.
 # 계정 이름(교사의 이름일 때가 많다)을 묻는 os.getlogin에는 다른 이름으로 답한다.
 BOOT = "import os,runpy,sys;os.getlogin=lambda:'athena';parts=sys.argv[1];del sys.argv[:2];sys.path[:0]=[os.path.dirname(sys.argv[0])]+[parts]*bool(parts);runpy.run_path(sys.argv[0],run_name='__main__')"
 FLAGS = {"python": ["-s", "-B", "-X", "utf8", "-c", BOOT], "node": ["--preserve-symlinks", "--preserve-symlinks-main"]}
@@ -49,8 +51,24 @@ def prepare(q, cage):
         raise Fail("사본 자리에 다른 것이 있습니다")
     part = copy + ".part"  # 만들다 끊긴 것은 버리고 다시 만든다
     shutil.rmtree(part, ignore_errors=True)
-    copied = subprocess.run([os.path.join(cage.SYSTEM, "robocopy.exe"), source, part, "/E", "/MT:16", "/R:1", "/W:1", "/NFL", "/NDL", "/NJH", "/NJS", "/NP"],
-                            capture_output=True, creationflags=cage.NO_WINDOW)
+    copied = subprocess.run(
+        [
+            os.path.join(cage.SYSTEM, "robocopy.exe"),
+            source,
+            part,
+            "/E",
+            "/MT:16",
+            "/R:1",
+            "/W:1",
+            "/NFL",
+            "/NDL",
+            "/NJH",
+            "/NJS",
+            "/NP",
+        ],
+        capture_output=True,
+        creationflags=cage.NO_WINDOW,
+    )
     if copied.returncode >= 8:
         raise Fail(f"사본을 만들지 못했습니다({copied.returncode})")
     with open(os.path.join(part, MARK), "w", encoding="utf-8") as mark:
@@ -106,14 +124,38 @@ def boxed(q, cage, folders, out, command, internet=False, seconds=60, disk=200_0
             argv, more = command(temp)
             # 앱이나 헤르메스의 설정, 인증 값은 하나도 넘기지 않는다. 사용자 폴더 자리는 프로필의 일회용 자리로 돌린다.
             # LOCALAPPDATA는 윈도가 켜면서 프로필 자리로 바꿔 준다(여기서 바꿔 주면 두 번 바뀐다).
-            env = {"SystemRoot": root, "windir": root, "SystemDrive": os.path.splitdrive(root)[0], "ComSpec": os.path.join(cage.SYSTEM, "cmd.exe"),
-                   "PATH": cage.SYSTEM + ";" + root, "PATHEXT": ".COM;.EXE;.BAT;.CMD", "TEMP": temp, "TMP": temp,
-                   "USERPROFILE": home, "APPDATA": home, "LOCALAPPDATA": os.environ["LOCALAPPDATA"], **more}
+            env = {
+                "SystemRoot": root,
+                "windir": root,
+                "SystemDrive": os.path.splitdrive(root)[0],
+                "ComSpec": os.path.join(cage.SYSTEM, "cmd.exe"),
+                "PATH": cage.SYSTEM + ";" + root,
+                "PATHEXT": ".COM;.EXE;.BAT;.CMD",
+                "TEMP": temp,
+                "TMP": temp,
+                "USERPROFILE": home,
+                "APPDATA": home,
+                "LOCALAPPDATA": os.environ["LOCALAPPDATA"],
+                **more,
+            }
             if q["program"] == "node":
                 env["ELECTRON_RUN_AS_NODE"] = "1"
             cap = int(q.get("output", 1_000_000))
             with open(base + ".out", "wb") as output, open(base + ".err", "wb") as error:
-                result = cage.run(name, argv, env, out, output, error, float(q.get("seconds", seconds)), int(q.get("memory", 2 << 30)), int(q.get("processes", 16)), cap, int(q.get("disk", disk)), internet)
+                result = cage.run(
+                    name,
+                    argv,
+                    env,
+                    out,
+                    output,
+                    error,
+                    float(q.get("seconds", seconds)),
+                    int(q.get("memory", 2 << 30)),
+                    int(q.get("processes", 16)),
+                    cap,
+                    int(q.get("disk", disk)),
+                    internet,
+                )
             for end in (".out", ".err"):
                 os.truncate(base + end, min(cap, os.path.getsize(base + end)))
             result = {"ok": result["kind"] == "끝남" and result["exit"] == 0, **result}
@@ -140,7 +182,13 @@ def run(q, cage):
         env = {"ATHENA_IN": source, "ATHENA_OUT": out, "HWPX_NO_UPDATE_CHECK": "1"}
         if parts and q["program"] == "node":
             env["NODE_PATH"] = os.path.join(parts, "node_modules")
-        return [exe, *FLAGS[q["program"]], *([parts] if q["program"] == "python" else []), script, *map(str, q.get("args", []))], env
+        return [
+            exe,
+            *FLAGS[q["program"]],
+            *([parts] if q["program"] == "python" else []),
+            script,
+            *map(str, q.get("args", [])),
+        ], env
 
     return boxed(q, cage, {scripts: "RX", source: "RX", out: "M", **({parts: "RX"} if parts else {})}, out, command)
 
@@ -158,12 +206,27 @@ def fetch(q, cage):
     def command(temp):
         if program == "python":
             shutil.copyfile(manifest, os.path.join(temp, "requirements.txt"))
-            return [tool, "pip", "install", "--target", part, "--python", exe, "--only-binary", ":all:", "--link-mode", "copy", "-r", os.path.join(temp, "requirements.txt")], \
-                {"UV_CACHE_DIR": os.path.join(temp, "uv"), "UV_NO_CONFIG": "1"}
+            return [
+                tool,
+                "pip",
+                "install",
+                "--target",
+                part,
+                "--python",
+                exe,
+                "--only-binary",
+                ":all:",
+                "--link-mode",
+                "copy",
+                "-r",
+                os.path.join(temp, "requirements.txt"),
+            ], {"UV_CACHE_DIR": os.path.join(temp, "uv"), "UV_NO_CONFIG": "1"}
         for name in ("package.json", "package-lock.json"):
             if os.path.isfile(os.path.join(os.path.dirname(manifest), name)):
                 shutil.copyfile(os.path.join(os.path.dirname(manifest), name), os.path.join(part, name))
-        return [exe, *FLAGS["node"], tool, "install", "--ignore-scripts", "--no-audit", "--no-fund"], {"npm_config_cache": os.path.join(temp, "npm")}
+        return [exe, *FLAGS["node"], tool, "install", "--ignore-scripts", "--no-audit", "--no-fund"], {
+            "npm_config_cache": os.path.join(temp, "npm")
+        }
 
     result = boxed(q, cage, {part: "M"}, part, command, internet=True, seconds=300, disk=2_000_000_000)
     try:
@@ -203,7 +266,8 @@ def clean(q, cage):
             left += remain
         else:
             cleaned.append({"id": number, "folders": folders})
-    for path in glob.glob(os.path.join(state, "*.out")) + glob.glob(os.path.join(state, "*.err")):  # 앱이 꺼져 아무도 지우지 못한 출력
+    # 앱이 꺼져 아무도 지우지 못한 출력
+    for path in glob.glob(os.path.join(state, "*.out")) + glob.glob(os.path.join(state, "*.err")):
         if not any(os.path.exists(os.path.splitext(path)[0] + end) for end in (".run", ".clean")):
             os.remove(path)
     return {"ok": not left, "cleaned": cleaned, "running": running, "left": left}
@@ -213,6 +277,7 @@ def answer(q):
     if sys.platform != "win32":
         return {"ok": False, "kind": "지원 안 됨", "message": NOT_HERE}
     import cage
+
     try:
         return {"prepare": prepare, "fetch": fetch, "run": run, "clean": clean}[q["do"]](q, cage)
     except Fail as fail:

@@ -2,6 +2,7 @@
 
 - 가중치를 uint8에서 int8로 적는다. 값과 영점에서 똑같이 128을 빼므로 (가중치 - 영점)도, 정수 곱의 답도 그대로다. 요즘 CPU의 정수 곱 명령(VNNI)은 이 꼴에서 빠르다.
 - 빈자리를 가리는 계산을 뺀다. 앱은 토막을 하나씩 채워 넣어 가릴 빈자리가 없고, 그때 이 계산은 0을 더할 뿐이다. 그래서 attention_mask도 받지 않는다."""
+
 import sys
 import numpy as np
 import onnx
@@ -11,7 +12,12 @@ model = onnx.load(sys.argv[1])
 graph = model.graph
 
 values = {t.name: t for t in graph.initializer}
-signed = {name for node in graph.node if node.op_type == "MatMulInteger" and node.input[1] in values for name in (node.input[1], node.input[3])}
+signed = {
+    name
+    for node in graph.node
+    if node.op_type == "MatMulInteger" and node.input[1] in values
+    for name in (node.input[1], node.input[3])
+}
 assert not any(name in signed for node in graph.node if node.op_type != "MatMulInteger" for name in node.input)
 for name in signed:
     old = numpy_helper.to_array(values[name])
@@ -35,7 +41,11 @@ for node in reversed(graph.node):
     if need & {*node.output}:
         kept.append(node)
         need |= {*node.input}
-for field, items in ((graph.node, kept[::-1]), (graph.initializer, [t for t in graph.initializer if t.name in need]), (graph.input, [i for i in graph.input if i.name in need])):
+for field, items in (
+    (graph.node, kept[::-1]),
+    (graph.initializer, [t for t in graph.initializer if t.name in need]),
+    (graph.input, [i for i in graph.input if i.name in need]),
+):
     items = [type(item).FromString(item.SerializeToString()) for item in items]
     del field[:]
     field.extend(items)

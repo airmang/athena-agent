@@ -8,6 +8,7 @@ python slim.py <파이썬 자리>     예: runtime/docs
 - 개발할 때만 쓰는 것(형 정보, C 머리글, 시험)은 뺀다.
 헤르메스와 우리 코드는 .py를 스스로 찾아 읽는 곳이 있어 건드리지 않는다. 뺀 소스는 bundle.mjs가 소스 묶음에 넣는다.
 """
+
 import importlib.util
 import marshal
 import re
@@ -16,16 +17,41 @@ import sys
 import zipfile
 from pathlib import Path
 
-# 파일 자리(__file__)를 묻는 부품은 폴더에 둔다. 아래는 물어도 자료를 읽는 데 쓰지 않거나, zip에서도 읽는 것을 확인한 부품이다.
-ZIP = {"openai", "pydantic", "mcp", "fastapi", "anyio", "rich", "prompt_toolkit", "tzdata", "pygments", "markdown_it", "wcwidth", "tqdm", "huggingface_hub", "omegaconf", "click", "bs4"}
+# 파일 자리(__file__)를 묻는 부품은 폴더에 둔다. 아래는 물어도 자료를 읽는 데 쓰지 않거나, zip에서도 읽는 것을 확인한
+# 부품이다.
+ZIP = {
+    "openai",
+    "pydantic",
+    "mcp",
+    "fastapi",
+    "anyio",
+    "rich",
+    "prompt_toolkit",
+    "tzdata",
+    "pygments",
+    "markdown_it",
+    "wcwidth",
+    "tqdm",
+    "huggingface_hub",
+    "omegaconf",
+    "click",
+    "bs4",
+}
 WHOLE = {"cv2"}  # 켤 때 제 폴더의 config.py를 글로 읽는다
-PLACE = re.compile(rb"__file__|__path__|importlib.resources|importlib_resources|pkg_resources|iter_modules|walk_packages|get_data\(")
-EXTRA = {".pyi", ".h", ".hpp", ".c", ".cpp", ".pxd", ".pyx", ".lib", ".a", ".f90", ".f", ".chm"}  # 켜서 쓸 때는 읽지 않는다
+PLACE = re.compile(
+    rb"__file__|__path__|importlib.resources|importlib_resources|pkg_resources|iter_modules|walk_packages|get_data\("
+)
+# 켜서 쓸 때는 읽지 않는다
+EXTRA = {".pyi", ".h", ".hpp", ".c", ".cpp", ".pxd", ".pyx", ".lib", ".a", ".f90", ".f", ".chm"}
 CODE = {".py", ".typed", ".md", ".rst"}
 DROP = {  # 어느 기능도 부르지 않는 것
     "cv2": ["opencv_videoio_ffmpeg*.dll"],  # 동영상 읽기. 글자 읽기(rapidocr)는 그림만 쓴다
-    "win32com": ["demos", "test", "HTML"], "win32comext": ["*/demos", "*/test"], "win32": ["Demos", "test"],
-    "pymupdf": ["mupdf-devel"], "onnxruntime": ["transformers", "quantization", "tools", "datasets"],  # 모델을 만들고 고치는 도구
+    "win32com": ["demos", "test", "HTML"],
+    "win32comext": ["*/demos", "*/test"],
+    "win32": ["Demos", "test"],
+    # 모델을 만들고 고치는 도구
+    "pymupdf": ["mupdf-devel"],
+    "onnxruntime": ["transformers", "quantization", "tools", "datasets"],
 }
 
 
@@ -48,7 +74,11 @@ def pure(item: Path) -> bool:
     if item.name in ZIP:
         return not any(f.suffix in (".pyd", ".dll", ".exe") for f in inside)
     code = [f for f in inside if f.suffix == ".py"]
-    return bool(code) and all(f.suffix in CODE | EXTRA or not f.suffix for f in inside) and not any(PLACE.search(f.read_bytes()) for f in code)
+    return (
+        bool(code)
+        and all(f.suffix in CODE | EXTRA or not f.suffix for f in inside)
+        and not any(PLACE.search(f.read_bytes()) for f in code)
+    )
 
 
 def bare(root: Path, item: Path) -> None:
@@ -72,7 +102,8 @@ def gather(root: Path, items: list[Path], archive: Path, called=Path.as_posix) -
     with zipfile.ZipFile(archive, "w") as out:
         for item in items:
             for folder in [item, *sorted(d for d in item.rglob("*") if d.is_dir())] if item.is_dir() else []:
-                out.writestr(folder.relative_to(root).as_posix() + "/", b"")  # __init__.py가 없는 폴더(opentelemetry)는 폴더 이름이 적혀 있어야 찾는다
+                # __init__.py가 없는 폴더(opentelemetry)는 폴더 이름이 적혀 있어야 찾는다
+                out.writestr(folder.relative_to(root).as_posix() + "/", b"")
             for file in files(item):
                 name = file.relative_to(root)
                 if file.suffix == ".py":
@@ -91,7 +122,8 @@ def slim(home: Path) -> None:
             shutil.rmtree(found) if found.is_dir() else found.unlink()
     for folder in [d for name in ("tests", "__pycache__") for d in lib.rglob(name) if d.is_dir()]:
         shutil.rmtree(folder, ignore_errors=True)  # tests 안의 것은 앞에서 이미 지워졌을 수 있다
-    for info in site.glob("*.dist-info"):  # 부품의 판과 켜는 자리를 묻는 곳이 있어 그 둘만 남긴다. 라이선스 글은 NOTICES.txt에 있다
+    # 부품의 판과 켜는 자리를 묻는 곳이 있어 그 둘만 남긴다. 라이선스 글은 NOTICES.txt에 있다
+    for info in site.glob("*.dist-info"):
         for file in files(info):
             if file.name not in ("METADATA", "entry_points.txt"):
                 file.unlink()

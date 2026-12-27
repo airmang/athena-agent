@@ -1,4 +1,5 @@
 """앱 안 미리보기(app/peek.cjs)가 부르는 것. PDF의 쪽 그림과 글자 자리, 워드를 HTML로, 압축 파일의 목록. 파일은 읽기만 한다."""
+
 import base64
 import ctypes
 import io
@@ -16,7 +17,11 @@ def _open(path: str):
         return pypdfium2.PdfDocument(path)
     except pypdfium2.PdfiumError as error:
         locked = error.err_code == pypdfium2.raw.FPDF_ERR_PASSWORD
-        raise EditError("암호가 걸린 PDF라 여기서 볼 수 없습니다." if locked else "PDF를 열지 못했습니다. 파일이 손상됐을 수 있습니다.") from error
+        raise EditError(
+            "암호가 걸린 PDF라 여기서 볼 수 없습니다."
+            if locked
+            else "PDF를 열지 못했습니다. 파일이 손상됐을 수 있습니다."
+        ) from error
 
 
 def leaf(path: str, number: int, width: int) -> str:
@@ -37,7 +42,8 @@ def _lines(page) -> list[list]:
     text, (wide, high) = page.get_textpage(), page.get_size()
     x, y, box = ctypes.c_int(), ctypes.c_int(), [ctypes.c_double() for _ in range(4)]
 
-    def place(left: float, top: float) -> tuple[float, float]:  # 돌려 둔 쪽과 잘라 낸 가장자리를 PDFium이 셈한다. 0.1포인트까지 본다
+    # 돌려 둔 쪽과 잘라 낸 가장자리를 PDFium이 셈한다. 0.1포인트까지 본다
+    def place(left: float, top: float) -> tuple[float, float]:
         raw.FPDF_PageToDevice(page, 0, 0, round(wide * 10), round(high * 10), 0, left, top, x, y)
         return x.value / 10, y.value / 10
 
@@ -105,4 +111,5 @@ def answer(ask: dict) -> dict:
     if ask["as"] == "zip":
         return listed(path)
     import word
+
     return {"html": word.show(path)}

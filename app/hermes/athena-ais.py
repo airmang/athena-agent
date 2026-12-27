@@ -4,6 +4,7 @@
   list            연결할 수 있는 AI를 JSON 한 줄로 적는다
   models <id>     그 AI의 모델 이름들
 """
+
 import json
 import os
 import sys
@@ -13,7 +14,8 @@ from hermes_cli.env_loader import load_hermes_dotenv
 from hermes_cli.models import get_default_model_for_provider, list_available_providers, provider_model_ids
 
 OWN = "athena"  # 주소를 직접 넣는 AI의 자리. 앱이 주소마다 custom:athena-<주소 표시> 라는 이름으로 헤르메스에 넣는다
-SKIP = {"openai-codex", "moa"}  # ChatGPT 로그인은 앱이 따로 다루고, moa 는 연결할 곳이 아니라 여러 AI를 섞어 쓰는 방식이다
+# ChatGPT 로그인은 앱이 따로 다루고, moa 는 연결할 곳이 아니라 여러 AI를 섞어 쓰는 방식이다
+SKIP = {"openai-codex", "moa"}
 
 
 def local(address: str) -> bool:
@@ -28,19 +30,39 @@ def rows() -> list[dict]:
             continue
         seen.add(pid)
         if pid == "custom":
-            out.append({"id": f"custom:{OWN}", "name": "직접 넣는 주소", "kind": "address", "on": False, "model": "", "address": "", "ask": "need"})
+            out.append(
+                {
+                    "id": f"custom:{OWN}",
+                    "name": "직접 넣는 주소",
+                    "kind": "address",
+                    "on": False,
+                    "model": "",
+                    "address": "",
+                    "ask": "need",
+                }
+            )
             continue
         known = PROVIDER_REGISTRY.get(pid)
         how, base = getattr(known, "auth_type", "") or "", getattr(known, "inference_base_url", "") or ""
-        # AWS Bedrock 과 Google Vertex 는 이 PC의 클라우드 계정으로 일하는데, 그 부품(boto3, google-auth)이 설치본에 없어 연결되지 않는다
+        # AWS Bedrock 과 Google Vertex 는 이 PC의 클라우드 계정으로 일하는데, 그 부품(boto3, google-auth)이 설치본에
+        # 없어 연결되지 않는다
         if how in ("aws_sdk", "vertex"):
             continue
         env = getattr(known, "base_url_env_var", "") or ""
         kind = "login" if how.startswith("oauth") else "key"
         # 주소가 정해져 있지 않거나 이 PC를 가리키는 곳은 주소도 묻는다. 이 PC에서 도는 것은 키가 없어도 된다
         ask = "" if kind != "key" or not env else "need" if not base else "may" if local(base) else ""
-        out.append({"id": pid, "name": p["label"], "kind": kind, "on": bool(p["authenticated"]),
-                    "model": get_default_model_for_provider(pid), "address": (os.environ.get(env) or base) if ask else "", "ask": ask})
+        out.append(
+            {
+                "id": pid,
+                "name": p["label"],
+                "kind": kind,
+                "on": bool(p["authenticated"]),
+                "model": get_default_model_for_provider(pid),
+                "address": (os.environ.get(env) or base) if ask else "",
+                "ask": ask,
+            }
+        )
     return out
 
 

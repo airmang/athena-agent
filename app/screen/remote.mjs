@@ -1,0 +1,659 @@
+// 개발자 모드의 에이전트 자리와 설정(dev.cjs). 꺼져 있으면 메뉴와 설정에 아무것도 보이지 않는다.
+import {ui} from './state.mjs'
+import {$, el} from './dom.mjs'
+import {call, notice, quiet} from './base.mjs'
+import {leave} from './agents.mjs'
+import {dateText, showBoard} from './board.mjs'
+import {panes} from './keys.mjs'
+import {showPane} from './settings.mjs'
+import {showGiven} from './compare.mjs'
+import {paste} from './draft.mjs'
+import {rich} from '../rich.mjs'
+
+const TAPS = 7
+const TOOLS = {
+  terminal: '명령',
+  execute_code: '코드 실행',
+  read_file: '파일 읽기',
+  write_file: '파일 쓰기',
+  patch: '파일 고치기',
+  search_files: '파일 찾기',
+  web_search: '웹 검색',
+  vision_analyze: '그림 보기',
+  delegate_task: '나누어 맡기기',
+  subagent: '나누어 맡긴 일',
+  process_manage: '돌던 명령 살피기',
+  cronjob_manage: '예약한 일 정리',
+  session_search: '지난 대화 찾기',
+  skills_list: '스킬 목록 보기',
+  browser_exec: '브라우저 쓰기',
+  computer_use: '화면 조작',
+  image_generate: '그림 만들기',
+  video_generate: '동영상 만들기',
+  video_analyze: '동영상 보기',
+  text_to_speech: '소리로 읽기',
+  message_agent: '다른 에이전트에게 말하기',
+  tool_search: '도구 찾기',
+  tool_describe: '도구 살피기',
+  skill_manage: '스킬 고치기',
+  todo_list: '할 일 정리',
+  todo: '할 일 정리',
+  web_extract: '웹 읽기',
+  clarify: '되묻기',
+  memory: '기억',
+  skill_view: '스킬 읽기'
+}
+const SAID = {
+  off: '연결하지 않음',
+  joining: '연결하는 중',
+  on: '',
+  again: '연결이 끊겨 다시 잇는 중',
+  locked: '로그인이 끝났습니다. 연결 설정에서 다시 로그인해 주세요.'
+}
+const CHOICES = {once: '이번만 허락', session: '이 대화에서는 계속 허락', always: '늘 허락', deny: '거절'}
+let dev = {on: false}
+let view = null
+const NONE = {rows: [], lost: [], main: null, total: 0}
+let list = NONE
+let fresh = true // 이 에이전트의 화면을 아직 열지 않았다
+const drafts = new Map() // 대화마다 쓰다 만 글
+const who = () => dev.label || '에이전트' // 게이트웨이에 적힌 이름
+const seat = () => view?.key || ''
+
+const button = (text, onclick, props = {}) => el('button', text, {type: 'button', onclick, ...props})
+const when = at => {
+  const day = new Date(at)
+  if (!at || Number.isNaN(day.getTime())) return ''
+  return day.toDateString() === new Date().toDateString()
+    ? day.toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', hour12: false})
+    : dateText(day.toLocaleDateString('sv-SE'))
+}
+
+// 세션 목록
+// say: 스스로 새로 읽다 실패한 것은 알리지 않는다. 끊긴 것은 위에 이미 보인다
+async function load(offset = 0, say = agent.do) {
+  if (dev.state === 'off' || dev.state === 'locked') return
+  const got = await say('airList', {offset})
+  list = {total: got.total, lost: got.lost, main: got.main, rows: offset ? [...list.rows, ...got.rows] : got.rows}
+  drawList()
+  // 처음 열면 데스크톱에서 에이전트를 누른 것처럼 메인 대화를 보인다
+  if (fresh && view && !view.key && list.main && dev.state === 'on') quiet(call('airOpen', list.main))
+  if (dev.state === 'on') fresh = false
+}
+function drawList() {
+  const word = $('airfind').value.trim().toLowerCase()
+  const rows = [...list.lost, list.main, ...list.rows].filter(
+    row => row && (!word || row.title.toLowerCase().includes(word))
+  )
+  $('airlist').replaceChildren(
+    ...rows.map(row => {
+      const line = button('', () => go(() => call('airOpen', {key: row.key, title: row.title})))
+      line.append(
+        el('b', row.title),
+        el('small', [view?.busy.includes(row.key) ? '답하는 중' : when(row.at), row.from].filter(Boolean).join(' · '))
+      )
+      line.setAttribute('aria-current', row.key === view?.key)
+      if (row === list.main) line.className = 'main'
+      return line
+    }),
+    ...(rows.length ? [] : [el('p', word ? '찾은 대화가 없습니다.' : '아직 대화가 없습니다.')]),
+    ...(list.rows.length < list.total
+      ? [button('더 보기', () => quiet(load(list.rows.length, call)), {className: 'link'})]
+      : [])
+  )
+}
+// 다른 대화로 옮긴다
+async function go(job) {
+  await quiet(job())
+  $('airsay').focus()
+}
+
+// 에이전트가 준 파일. 그림은 여기서 보이고, 무엇이든 이 PC에 받을 수 있다
+const pictures = new Map() // 경로: {going: 그림 글자의 약속, src, width, height}
+const pictured = where => {
+  const key = `${dev.url} ${dev.profile} ${where}`
+  if (!pictures.has(key)) {
+    if (pictures.size > 40) pictures.delete(pictures.keys().next().value)
+    const kept = {}
+    kept.going = agent.do('airFile', {path: where}).then(src => (kept.src = src))
+    pictures.set(key, kept)
+  }
+  return pictures.get(key)
+}
+const IMAGE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i
+function fileBox(where, ready = true) {
+  const box = el('span', '', {className: 'given'})
+  const name = where.split(/[\\/]/).pop()
+  if (ready && IMAGE.test(name)) {
+    const kept = pictured(where)
+    const {width, height} = kept
+    // 다시 그릴 때는 알아 둔 크기로 자리를 먼저 잡는다. 글이 밀리지 않는다
+    const img = el('img', '', {alt: name, hidden: !kept.src, ...(width && {src: kept.src, width, height})})
+    if (!width) {
+      img.onload = () => {
+        Object.assign(kept, {width: img.naturalWidth, height: img.naturalHeight})
+        settle()
+      }
+      kept.going.then(
+        src => src && Object.assign(img, {src, hidden: false}),
+        () => {
+          box.append(el('small', '그림을 불러오지 못했습니다.'))
+          settle()
+        }
+      )
+    }
+    box.append(img)
+  }
+  box.append(
+    button(`${name} 보기`, () => showGiven(name, agent.do('airPeek', {path: where}), `${who()}의 파일`), {
+      title: where
+    }),
+    button('받기', () => quiet(call('airSave', {path: where}).then(got => got && notice(`받았습니다. ${got.file}`))), {
+      ariaLabel: `${name} 받기`
+    })
+  )
+  return box
+}
+// 답 속의 파일: MEDIA:경로, 그 컴퓨터의 경로로 건 그림과 링크. 코드 블록은 그대로 둔다
+const WHERE = String.raw`(?:~?/|[A-Za-z]:[\\/])`
+const FILES = new RegExp(
+  String.raw`[\x60"']?MEDIA:\s*(?:\x60([^\x60\n]+)\x60|"([^"\n]+)"|'([^'\n]+)'|(${WHERE}[^\n]*?\.[A-Za-z][A-Za-z\d]{1,4}(?=[\s\x60"'*_,;:)\]}가-힣]|\.(?:\s|$)|$)|[^\s\x60"]*[\\/.][^\s\x60"]*))[\x60"']?` +
+    String.raw`|!?\[[^\]\n]*\]\(<?(?:file://)?(${WHERE}(?:[^()\n]|\([^()\n]*\))+?)>?\)`,
+  'g'
+)
+function told(text, ready = true) {
+  const files = []
+  const kept = text
+    .split(/(^[ \t]*\x60{3}[^]*?(?:^[ \t]*\x60{3}|(?![^])))/m)
+    .map((part, k) =>
+      k % 2
+        ? part
+        : part.replace(FILES, (_, ...found) => {
+            const media = found.slice(0, 4).find(Boolean)
+            let where = media || found[4]
+            if (!media)
+              try {
+                where = decodeURI(where)
+              } catch {}
+            return `![](air-file-${files.push(where) - 1})`
+          })
+    )
+    .join('')
+  const box = el('div', '', {className: 'rich'})
+  box.append(
+    ...rich(kept, paste, name => {
+      const where = files[name.match(/^air-file-(\d+)$/)?.[1]]
+      return where ? fileBox(where, ready) : null
+    })
+  )
+  return box
+}
+// 접어 둔 것. 펼친 것은 다시 그려도 펼쳐 둔다
+const unfolded = new Set()
+function fold(key, title, ...inside) {
+  const more = el('details', '', {open: unfolded.has(key)})
+  more.ontoggle = () => {
+    if (more.open) unfolded.add(key)
+    else unfolded.delete(key)
+    if (more.isConnected) look() // 펴서 읽는 중이면 새 글이 와도 끌고 내려가지 않는다
+  }
+  const head = el('summary')
+  head.append(title)
+  more.append(head, ...inside)
+  return more
+}
+const stepsOf = (tools, key) => {
+  const steps = el('ul', '', {className: 'doing'})
+  steps.append(
+    ...tools.map((t, n) => {
+      const line = el('li')
+      const head = el('span')
+      head.append(t.think ? '생각' : TOOLS[t.name || t.tool] || t.name || t.tool)
+      if (t.about) head.append(' ', el('code', t.about))
+      if (t.failed) head.append(el('small', ' 실패'))
+      else if (t.tool && !t.done) head.append(el('small', ' 하는 중'))
+      const inside = t.think || t.result
+      line.append(inside ? fold(`${key} ${n}`, head, el('pre', inside)) : head)
+      return line
+    })
+  )
+  return steps
+}
+function said(row) {
+  const box = el('div', '', {className: `said ${row.who}`})
+  const key = `${view.key} ${row.at || row.n}` // 멈추면 서버가 줄의 번호를 새로 매긴다. 때는 그대로다
+  if (row.who === 'me') {
+    if (row.text) box.append(el('p', row.text))
+    box.append(...(row.files || []).map(where => fileBox(where)))
+  } else if (row.who === 'note') {
+    if (row.open) box.append(el('small', row.text), told(row.more))
+    else box.append(row.more ? fold(key, row.text, el('pre', row.more)) : el('small', row.text))
+  } else {
+    if (row.think && row.text.trim()) box.append(fold(`${key} 생각`, '생각', el('pre', row.think)))
+    if (row.text.trim()) box.append(told(row.text))
+    const steps = row.steps || []
+    const tools = steps.filter(t => !t.think).length
+    if (steps.length) box.append(fold(key, tools ? `한 일 ${tools}가지` : '생각', stepsOf(steps, key)))
+    if (row.stopped) box.append(el('small', '여기서 멈췄습니다.'))
+  }
+  return box
+}
+const MARKS = {completed: '☑', in_progress: '▶', cancelled: '–'}
+function todosOf(todos) {
+  const box = el('ul', '', {className: 'said doing', ariaLabel: '할 일 목록'})
+  box.append(...todos.map(t => el('li', `${MARKS[t.status] || '☐'} ${t.content || ''}`)))
+  return box
+}
+// 맨 아래를 보고 있으면 글이 늘어도 맨 아래에 둔다
+let low = true
+let top = 0
+const look = () => {
+  const box = $('airtalk')
+  low = box.scrollHeight - box.scrollTop - box.clientHeight < 80
+}
+// 스크롤 알림은 늦게 온다. 그새 글이 늘어 끝에서 멀어진 것은 위로 올려 읽는 것이 아니다
+const scrolled = () => {
+  const was = top
+  top = $('airtalk').scrollTop
+  if (!low || top < was) look()
+}
+const settle = () => {
+  if (!low) return
+  $('airtalk').scrollTop = $('airtalk').scrollHeight
+  top = $('airtalk').scrollTop
+}
+let drawnRows = null
+function drawTalk() {
+  const box = $('airtalk')
+  drawAsks()
+  const from = box.scrollHeight - box.scrollTop
+  // 기록은 바뀌었을 때만 다시 만든다. 글자가 올 때마다 다시 만들면 읽던 글의 선택이 풀린다
+  const key = JSON.stringify([
+    who(),
+    view.key,
+    view.loading,
+    view.more,
+    view.rows.length,
+    view.rows[0]?.n,
+    view.rows.filter(row => row.who === 'note').length,
+    view.rows.at(-1)
+  ])
+  const fresh = drawnRows?.key !== key
+  if (fresh) {
+    const kept = el('div')
+    // 도구와 생각만 있는 줄이 이어지면 하나로 모은다
+    const rows = []
+    for (const row of view.rows) {
+      const last = rows.at(-1)
+      const steps = [...(row.think && !row.text.trim() ? [{think: row.think}] : []), ...(row.tools || [])]
+      if (row.who === 'remote' && !row.text.trim() && last?.who === 'remote') {
+        last.steps.push(...steps)
+        last.stopped ||= row.stopped
+      } else rows.push({...row, steps})
+    }
+    if (view.more) kept.append(button('앞의 말 더 보기', () => quiet(call('airOlder')), {className: 'link'}))
+    kept.append(...rows.map(said))
+    if (view.loading) kept.append(el('p', '불러오는 중입니다.', {className: 'soft'}))
+    else if (!rows.length && !view.now && !view.waits.length)
+      kept.append(
+        el('p', `${who()}에게 할 말을 적어 주세요. 여기서 한 말은 헤르메스 데스크톱에서도 보입니다.`, {
+          className: 'soft'
+        })
+      )
+    const same = drawnRows?.seat === view.key
+    drawnRows = {key, seat: view.key, same}
+    box.replaceChildren(kept, el('div'))
+  }
+  const live = box.lastChild
+  live.replaceChildren(
+    ...(view.now ? [said({who: 'me', text: view.now.text})] : []),
+    ...view.live.map((b, k) => {
+      if (b.who === 'note') return said(b)
+      if (b.text !== undefined) {
+        const box = el('div', '', {className: 'said remote'})
+        box.append(told(b.text, false)) // 쓰는 중인 경로로는 그림을 부르지 않는다
+        return box
+      }
+      const steps = stepsOf([b], `live ${b.id ?? k}`)
+      steps.classList.add('said')
+      return steps
+    }),
+    ...(view.todos.length ? [todosOf(view.todos)] : []),
+    ...(view.running && !view.asks.length ? [el('p', view.doing || '일하는 중입니다.', {className: 'soft'})] : []),
+    ...(view.note ? [el('p', view.note, {className: 'soft'})] : []),
+    ...view.waits.map(w => {
+      const row = said({who: 'me', text: w.text})
+      row.classList.add('waiting')
+      row.append(el('small', '차례를 기다리는 중'))
+      return row
+    })
+  )
+  // 앞의 말을 더 불렀으면 읽던 자리에, 맨 아래를 보고 있었거나 다른 대화를 열었으면 맨 아래에 둔다
+  if (fresh && !drawnRows.same) low = true
+  if (low) settle()
+  else if (fresh) box.scrollTop = box.scrollHeight - from
+}
+let drawnAsks = ''
+function drawAsks() {
+  const key = JSON.stringify([view.asks, view.doubt, dev.state])
+  if (key === drawnAsks) return
+  drawnAsks = key
+  const boxes = view.asks.map(ask => {
+    const box = el('div', '', {className: 'ask'})
+    const send = value => {
+      for (const b of box.querySelectorAll('button')) b.disabled = true
+      call('airAnswer', {id: ask.id, value}).catch(() => {
+        for (const b of box.querySelectorAll('button')) b.disabled = false
+      })
+    }
+    const acts = el('div', '', {className: 'row'})
+    if (ask.kind === 'device') {
+      box.append(
+        el('h2', `${who()}에게 이 PC를 쓰게 할까요?`),
+        el(
+          'p',
+          '이 PC의 파일을 읽고 고치고, 명령을 돌리고, 교무수첩을 읽고 적습니다. 다음부터는 묻지 않습니다. 설정의 개발자 모드에서 언제든 끕니다.'
+        )
+      )
+      acts.append(
+        button('허락', () => send(true)),
+        button('거절', () => send(false))
+      )
+      box.append(acts)
+      return box
+    }
+    if (ask.kind === 'approval') {
+      box.append(el('h2', '이 명령을 해도 되는지 묻습니다'), el('pre', ask.text))
+      if (ask.about) box.append(el('p', ask.about))
+      acts.append(...ask.choices.map(c => button(CHOICES[c] || c, () => send(c))))
+      box.append(acts)
+      return box
+    }
+    box.append(el('h2', ask.text))
+    const own = el('input', '', {type: 'text', ariaLabel: '직접 적은 답', placeholder: '직접 적기'})
+    if (ask.many) {
+      const picks = ask.choices.map(c => {
+        const pick = el('label')
+        pick.append(el('input', '', {type: 'checkbox', value: c}), c)
+        return pick
+      })
+      box.append(...picks)
+      acts.append(
+        own,
+        button('답하기', () => {
+          const all = [
+            ...picks
+              .map(p => p.firstChild)
+              .filter(p => p.checked)
+              .map(p => p.value),
+            own.value.trim()
+          ].filter(Boolean)
+          if (all.length) send(all)
+        })
+      )
+    } else
+      acts.append(
+        ...ask.choices.map(c => button(c.replace(/ \(Recommended\)$/i, ' (권함)'), () => send(c))),
+        own,
+        button('답하기', () => own.value.trim() && send(own.value.trim()))
+      )
+    box.append(acts)
+    return box
+  })
+  const {doubt} = view
+  if (doubt) {
+    const box = el('div', '', {className: 'ask'})
+    const row = el('div', '', {className: 'row'})
+    row.append(
+      button('입력칸에 도로 넣기', () =>
+        quiet(
+          call('airSettle').then(text => {
+            $('airsay').value = [text, $('airsay').value].filter(Boolean).join('\n')
+            $('airsay').focus()
+          })
+        )
+      ),
+      button('그만두기', () => quiet(call('airSettle')))
+    )
+    box.append(
+      el('h2', doubt.sought ? '이 말을 서버의 기록에서 찾지 못했습니다' : '연결이 끊겨 이 말이 갔는지 모릅니다'),
+      el('pre', doubt.text),
+      el(
+        'p',
+        doubt.sought
+          ? '이미 갔을 수도 있습니다. 위 대화를 보고 다시 보낼지 정해 주세요.'
+          : '다시 이으면 서버의 기록에서 찾아봅니다.'
+      ),
+      row
+    )
+    boxes.push(box)
+  }
+  $('airasks').replaceChildren(...boxes)
+}
+function drawRemote() {
+  const {state} = dev
+  $('airstate').textContent =
+    dev.way !== 'remote'
+      ? '연결 설정에서 원격 게이트웨이를 골라 주세요.'
+      : [SAID[state], dev.why].filter(Boolean).join(' · ')
+  $('airagain').hidden = state !== 'again'
+  if (!view) return
+  $('remote').querySelector('h1').textContent = view.title || '새 대화'
+  $('airstop').hidden = !view.running
+  $('airgo').disabled = state !== 'on' || view.loading
+  drawTalk()
+}
+function take(next) {
+  // 다른 대화로 옮겼으면 쓰던 글은 그 대화에 두고 간다. 새 대화는 첫 말에 key만 생긴다
+  const moved = view?.n !== next.n
+  const listed = moved || view.key !== next.key || String(view.busy) !== String(next.busy)
+  if (moved && view) drafts.set(seat(), $('airsay').value)
+  if (view?.running && !next.running) pictures.clear() // 같은 이름으로 다시 만든 그림일 수 있다
+  view = next
+  if (moved) $('airsay').value = drafts.get(seat()) || ''
+  if (listed) drawList()
+  drawRemote()
+}
+
+// 연결 상태와 설정
+function know(next) {
+  const was = dev
+  dev = next
+  $('remotes').hidden = !dev.on
+  $('remotes').textContent = $('remotes').title = dev.label || '게이트웨이'
+  $('remote').ariaLabel = who()
+  $('airsay').ariaLabel = `${who()}에게 할 말`
+  $('airsay').placeholder = `${who()}에게 할 말. 파일을 끌어다 놓으면 이 PC의 경로가 적힙니다`
+  document.querySelector('[data-pane=dev]').hidden = !dev.on
+  if (!dev.on && ui.board === 'remote') showBoard(false)
+  if (!dev.on) {
+    view = null
+    if (was.on) $('find').dispatchEvent(new Event('input')) // 찾아 둔 목록에 남은 이 설정도 지운다
+    list = NONE
+    drafts.clear()
+    return
+  }
+  if (was.profile !== dev.profile) {
+    fresh = true
+    list = NONE
+    drawList()
+  }
+  if (!$('dev').hidden) drawDev()
+  drawRemote()
+}
+let picked = '' // 아직 연결하지 않고 고르기만 한 방식
+function drawDev() {
+  const way = picked || dev.way
+  const box = $('dev')
+  for (const pick of box.querySelectorAll('[name=devway]')) pick.checked = pick.value === way
+  box.querySelector('form').hidden = way !== 'remote'
+  if (document.activeElement !== $('devurl')) $('devurl').value ||= dev.url
+  box.querySelector('.token').hidden = dev.login !== false && !asking
+  box.querySelector('.who').hidden = dev.way !== 'remote' || dev.profiles.length < 2
+  $('devwho').replaceChildren(
+    ...dev.profiles.map(({name, label}) =>
+      el('option', label === name ? name : `${label} (${name})`, {value: name, selected: name === dev.profile})
+    )
+  )
+  box.querySelector('.out').hidden = dev.way !== 'remote'
+  box.querySelector('.hands').hidden = dev.way !== 'remote'
+  $('devhands').checked = dev.hands === true
+  $('devhands').indeterminate = dev.hands === null
+  box.querySelector('.now').textContent =
+    dev.way !== 'remote'
+      ? ''
+      : dev.state === 'on'
+        ? '연결되었습니다.'
+        : [SAID[dev.state], dev.why].filter(Boolean).join(' · ')
+  box.querySelector('pre').textContent = dev.guide
+}
+let asking = false // 토큰을 넣어야 하는 서버
+
+export function start() {
+  const box = $('dev')
+  panes.dev = async () => {
+    know(await call('dev'))
+    drawDev()
+  }
+  // 버전 글자를 이어서 일곱 번 누르면 켜진다
+  let taps = 0
+  let fading
+  $('version').onclick = () => {
+    clearTimeout(fading)
+    fading = setTimeout(() => (taps = 0), 2000)
+    if (dev.on || ++taps < TAPS) return
+    taps = 0
+    quiet(
+      call('devTurn', {on: true}).then(next => {
+        know(next)
+        showPane('dev')
+        notice('개발자 모드를 켰습니다.')
+      })
+    )
+  }
+  for (const pick of box.querySelectorAll('[name=devway]'))
+    pick.onchange = () => {
+      picked = pick.value
+      if (picked === 'here' && dev.way === 'remote') quiet(call('devHere').then(know))
+      drawDev()
+    }
+  box.querySelector('form').onsubmit = event => {
+    event.preventDefault()
+    const go = box.querySelector('form .row button')
+    const url = $('devurl').value.trim()
+    const token = $('devtoken').value
+    if (!url) return notice('게이트웨이 주소를 적어 주세요. 헤르메스 데스크톱에 넣은 주소와 같습니다.')
+    go.disabled = true
+    box.querySelector('.now').textContent = '서버에 물어보는 중입니다.'
+    quiet(
+      call('devLook', {url})
+        .then(found => {
+          asking = !found.login
+          drawDev()
+          if (asking && !token) {
+            $('devtoken').focus()
+            return notice('이 서버는 세션 토큰으로 연결합니다. 토큰을 넣고 다시 눌러 주세요.')
+          }
+          if (found.login) box.querySelector('.now').textContent = '열린 창에서 로그인해 주세요.'
+          return call('devJoin', {url, token}).then(next => {
+            $('devtoken').value = ''
+            picked = next.way === 'remote' ? '' : picked
+            know(next)
+          })
+        })
+        .finally(() => {
+          go.disabled = false
+          drawDev()
+        })
+    )
+  }
+  $('devwho').onchange = () => quiet(call('devProfile', {name: $('devwho').value}).then(know))
+  $('devhands').onchange = () =>
+    quiet(
+      call('devHands', {on: $('devhands').checked})
+        .then(know)
+        .finally(drawDev)
+    )
+  box.querySelector('.out').onclick = () => quiet(call('devLogout').then(know))
+  box.querySelector('.copy').onclick = () =>
+    quiet(call('copy', {text: dev.guide}).then(() => notice(`복사했습니다. ${who()}에게 보내 주세요.`)))
+  box.querySelector('.off').onclick = () =>
+    quiet(
+      call('devTurn', {on: false}).then(next => {
+        picked = ''
+        $('devurl').value = $('devtoken').value = ''
+        know(next)
+        showPane('about')
+        notice('개발자 모드를 껐습니다.')
+      })
+    )
+
+  $('remotes').onclick = () => {
+    showBoard(true, 'remote')
+    quiet(
+      call('air').then(now => {
+        know(now)
+        take(now.view)
+        return load()
+      })
+    )
+  }
+  $('airnew').onclick = () => go(() => call('airNew'))
+  $('airfind').oninput = drawList
+  $('airagain').onclick = () => quiet(call('airAgain'))
+  $('airset').onclick = () => {
+    leave()
+    $('prefs').click()
+    showPane('dev')
+  }
+  $('airtalk').onscroll = scrolled
+  new ResizeObserver(settle).observe($('airtalk')) // 창의 크기를 바꿔도 보던 끝에 둔다
+  const say = $('airsay')
+  const send = () => {
+    const text = say.value.trim()
+    const from = seat()
+    const n = view?.n
+    if (!view || !text || $('airgo').disabled || $('airgo').dataset.busy) return
+    $('airgo').dataset.busy = 1
+    say.value = ''
+    low = true
+    // 받지 않은 것이 분명하면 쓰던 자리에 글을 되돌린다. 갔는지 모르면 앱이 따로 묻는다(doubt)
+    call('airSend', {n, text})
+      .catch(() => {
+        const back = old => [text, old].filter(Boolean).join('\n')
+        if (view?.n === n || (from && seat() === from)) say.value = back(say.value)
+        else drafts.set(from, back(drafts.get(from)))
+      })
+      .finally(() => delete $('airgo').dataset.busy)
+  }
+  $('remote').querySelector('form').onsubmit = event => {
+    event.preventDefault()
+    send()
+  }
+  say.onkeydown = event => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
+    event.preventDefault()
+    send()
+  }
+  $('airstop').onclick = () => quiet(call('airStop'))
+  // 파일을 놓으면 올리지 않고 이 PC의 경로를 적는다. 에이전트가 이 PC에서 직접 연다
+  const room = $('remote')
+  room.ondragover = event => {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  room.ondrop = event => {
+    event.preventDefault()
+    event.stopPropagation()
+    const paths = [...event.dataTransfer.files].map(file => agent.pathOf(file)).filter(Boolean)
+    if (!paths.length) return
+    say.value = [say.value.trimEnd(), ...paths.map(p => `이 PC의 파일: ${p}`)].filter(Boolean).join('\n')
+    say.focus()
+  }
+  agent.onDev?.(know)
+  agent.onRemote?.(next => {
+    if (next) take(next)
+    else if (ui.board === 'remote') quiet(load())
+  })
+  quiet(call('dev').then(know))
+}

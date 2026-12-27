@@ -181,7 +181,7 @@ textarea { flex: 1; min-width: 0; min-height: 40px; max-height: 208px; field-siz
 
 /* 영역 사이 경계. 끌어서 넓이를 바꾼다. 평소에는 보이지 않고, 올리거나 초점이 오면 선이 초록으로 나온다. */
 .grip { position: absolute; grid-area: 1 / 2 / -1 / 3; inset: 0 auto 0 calc(var(--gap) / -2 - 6px); z-index: 1; width: 12px; margin: 0; border: 0; background: linear-gradient(var(--green), var(--green)) center / 2px 100% no-repeat; opacity: 0; cursor: col-resize; touch-action: none; } .grip:is(:hover, :focus-visible, .held) { opacity: 1; } .grip:focus-visible { outline: 0; }
-#side + .grip { position: relative; grid-area: 1 / 2 / 3 / 3; inset: 0 auto 0 -6px; } #side[hidden] + .grip, body:not(.result) #work > .grip, .joining > .grip { display: none; } body:has(.room[open]) > .grip { visibility: hidden; }
+#side + .grip { position: relative; grid-area: 1 / 2 / 3 / 3; inset: 0 auto 0 -6px; } #side[hidden] + .grip, body:not(.result) #work > .grip, .joining > .grip { display: none; } body:has(.room[open]) > .grip { visibility: hidden; } .room:has(> #padhead) > .grip { grid-row: 2 / -1; }
 
 #notice { position: fixed; z-index: 2; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; gap: 16px; align-items: baseline; max-width: 560px; padding: 12px 16px; border: 1px solid var(--ink); border-radius: 2px; background: var(--sheet); color: var(--ink); } #notice button { flex: none; min-height: 0; padding: 0; border: 0; text-decoration: underline; text-underline-offset: .3em; } #notice button:hover { background: none; color: var(--green); }
 dialog { width: min(760px, 90vw); max-height: 80vh; padding: 24px; border: 1px solid var(--soft); border-radius: 2px; background: var(--bg); color: var(--ink); } dialog::backdrop { background: rgba(24,22,20,.35); } dialog header { display: flex; justify-content: space-between; align-items: center; } dialog h3 { margin: 16px 0 8px; font-size: 16px; }
@@ -199,10 +199,10 @@ dialog { width: min(760px, 90vw); max-height: 80vh; padding: 24px; border: 1px s
 :is(#forms, #docs) .list > .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 0; gap: 4px; } :is(#forms, #docs) .list > .row button { border: 0; overflow-wrap: anywhere; }
 .room > :is(article, iframe) { width: 100%; height: 100%; min-height: 0; overflow: auto; border: 1px solid var(--line); } .room article { padding: 40px 64px; background: var(--sheet); white-space: pre-wrap; } .room article small { margin-top: 8px; }
 .room > iframe { background: #fff; } /* 글로만 된 자료는 제 바탕이 없어 어두운 화면에서 검게 비친다 */
-.room:not(#duties) > #notice { grid-column: 1; align-self: end; } /* 오른쪽이 비어 있어도 누른 단추가 있는 왼쪽 아래에 뜬다 */
+.room > #notice { grid-column: 1; align-self: end; } /* 오른쪽이 비어 있어도 누른 단추가 있는 왼쪽 아래에 뜬다 */
 .room > div { overflow: auto; } .room table { width: 100%; border-collapse: collapse; table-layout: fixed; background: var(--sheet); text-align: center; } .room :is(td, th) { height: 72px; padding: 4px; border: 1px solid var(--line); line-height: 1.35; } #timetable td { font-weight: 600; } .room td small { font-weight: 400; } .room thead th { height: 44px; font-weight: 600; } #timetable th:first-child { width: 48px; color: var(--soft); font-weight: 400; }
 .room .today { background: var(--tint); } #timetable .moved { box-shadow: inset 0 0 0 2px var(--green); } #timetable .moved small + small { color: var(--green); } #timetable .gone { color: var(--soft); text-decoration: line-through; } #timetable .gone small + small { display: inline-block; color: var(--ink); text-decoration: none; } .room .closed { background: var(--panel); } #calendar .today { background: var(--tint); }
-#calendar td { height: 104px; padding: 0; vertical-align: top; } #calendar td button { display: flex; flex-direction: column; align-items: stretch; width: 100%; min-height: 104px; padding: 8px; border: 0; border-radius: 0; color: var(--ink); font-size: 14px; line-height: 1.35; text-align: left; white-space: normal; } #calendar td button:hover { background: none; } #calendar td button:hover b { text-decoration: underline; text-underline-offset: .25em; } #calendar td button:focus-visible { outline-offset: -6px; } #calendar [aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--green); } #calendar td button > span { display: flex; justify-content: space-between; } #calendar td b { margin-top: 4px; }
+#calendar td { height: 104px; padding: 0; vertical-align: top; } #calendar td button { display: flex; flex-direction: column; align-items: stretch; width: 100%; min-height: 104px; padding: 8px; border: 0; border-radius: 0; color: var(--ink); font-size: 14px; line-height: 1.35; text-align: left; white-space: normal; } #calendar td button:hover { background: none; } #calendar td button:hover b { text-decoration: underline; text-underline-offset: .25em; } #calendar td button:focus-visible { outline-offset: -6px; } #calendar [aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--green); } #calendar td button > span { display: flex; justify-content: space-between; } #calendar td b { margin-top: 4px; } #calendar td i { display: -webkit-box; overflow: hidden; margin-top: 4px; background: radial-gradient(circle, var(--green) 2px, transparent 2.5px) 0 7px / 5px 5px no-repeat; padding-left: 10px; color: var(--soft); font-size: 13px; font-style: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 1; } #calendar > div > .list > .due { min-height: 40px; width: 100%; padding: 0; border: 0; border-bottom: 1px solid var(--line); color: var(--ink); text-align: left; white-space: normal; }
 #calendar > div > .list > button { outline-offset: -2px; } #calendar form { margin-top: 24px; } #calendar form > a { display: inline-block; margin-top: 8px; color: var(--ink); font-size: 14px; text-decoration: underline; text-underline-offset: .3em; } #calendar label { display: block; margin-top: 24px; font-weight: 600; } #calendar input { width: 100%; min-height: 40px; margin: 8px 0; padding: 0 12px; border: 1px solid var(--soft); border-radius: 4px; background: var(--sheet); } #calendar form .row { flex-wrap: nowrap; gap: 8px; } .trouble { margin-top: 40px; } .trouble h2 { margin: 0; font-size: 19px; } .trouble p { margin: 8px 0 16px; } #calendar .list:empty { display: none; } #calendar > div .list { margin: 8px 0 0; } #calendar > div .list button { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 64px; padding-inline: 0; }
 
 #settings section > p { margin-top: 24px; color: var(--soft); font-size: 14px; } #settings .head + p { margin: 8px 0 24px; color: inherit; font-size: inherit; } #settings .head { position: sticky; top: -24px; z-index: 1; margin-top: -24px; padding-top: 24px; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; background: var(--bg); } #settings > section > .list { margin-top: 0; } #settings > section { scroll-padding-top: 72px; } #settings #campus { margin: 4px 0 0; font-size: 14px; } #settings > .panes > section:not([hidden]) ~ section:not([hidden]) { margin-top: 48px; padding-top: 40px; border-top: 1px solid var(--line); } #wipe { margin-top: 8px; border-color: var(--ink); font-weight: 600; } #settings > .panes { grid-row: 1 / 3; grid-column: 2; padding: 56px 8px 24px 4px; } #settings > .panes h2 { margin: 0; font-size: 23px; line-height: 1.4; } #settings > .panes .list { margin-top: 16px; } #settings > .panes h2 + p { margin-top: 8px; color: inherit; font-size: inherit; } #settings h3 { margin-top: 32px; font-size: 16px; } #settings h3 + p { margin: 4px 0 8px; } #tools { margin-top: 32px; } #tools summary { color: var(--soft); font-size: 14px; cursor: pointer; }
@@ -253,9 +253,9 @@ dialog { width: min(760px, 90vw); max-height: 80vh; padding: 24px; border: 1px s
 ::highlight(found) { background-color: var(--beam-soft); } ::highlight(here), ::highlight(landed) { background-color: var(--brand); color: var(--on-brand); }
 .did { margin-top: 12px; color: var(--soft); font-size: 14px; white-space: normal; } .message .did summary { display: list-item; width: fit-content; min-height: 0; list-style: inside disclosure-closed; cursor: pointer; } .message .did[open] > summary { list-style-type: disclosure-open; } .did summary:hover { color: var(--ink); }
 .next { margin-top: 24px; max-width: 560px; white-space: normal; } .next p { color: var(--soft); font-size: 14px; } .next button { display: block; width: 100%; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; color: var(--ink); text-align: left; white-space: normal; } .next p + button { margin-top: 8px; border-top: 1px solid var(--line); } .next button:hover:enabled { background: none; color: var(--green); text-decoration: underline; text-underline-offset: .25em; }
-:is(#duties, #timed) form { margin-top: 24px; } :is(#duties, #timed) form label { display: block; margin-top: 24px; font-weight: 600; } :is(#duties, #timed) form :is(input, textarea, select) { width: 100%; min-height: 40px; margin: 8px 0; padding: 0 12px; border: 1px solid var(--soft); border-radius: 4px; background: var(--sheet); color: var(--ink); font: inherit; } :is(#duties, #timed) form .row { margin-top: 16px; } :is(#duties, #timed) form .folder { margin-top: 0; } :is(#duties, #timed) > div .list { margin-top: 0; } :is(#duties, #timed) > div h2:first-child { margin-top: 0; }
-:is(#duties, #timed) .list div { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 2px 16px; align-items: baseline; } :is(#duties, #timed) .list label { display: flex; gap: 12px; align-items: baseline; } :is(#duties, #timed) .list label:hover b { text-decoration: underline; text-underline-offset: .25em; } :is(#duties, #timed) .list input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--green); translate: 0 2px; } :is(#duties, #timed) .list div button { display: inline; width: auto; min-height: 0; padding: 0; border: 0; color: var(--soft); font-size: 14px; text-decoration: underline; text-underline-offset: .3em; } :is(#duties, #timed) .list div button:hover { color: var(--green); } :is(#duties, #timed) .list small { grid-column: 1 / -1; padding-left: 28px; }
-:is(#duties, #timed) details { margin-top: 40px; } :is(#duties, #timed) summary { padding: 10px 0; border-bottom: 1px solid var(--line); color: var(--soft); cursor: pointer; } :is(#duties, #timed) details b { color: var(--soft); font-weight: 400; text-decoration: line-through; }
+#timed form { margin-top: 24px; } #timed form label { display: block; margin-top: 24px; font-weight: 600; } #timed form :is(input, textarea, select) { width: 100%; min-height: 40px; margin: 8px 0; padding: 0 12px; border: 1px solid var(--soft); border-radius: 4px; background: var(--sheet); color: var(--ink); font: inherit; } #timed form .row { margin-top: 16px; } #timed form .folder { margin-top: 0; } #timed > div .list { margin-top: 0; } #timed > div h2:first-child { margin-top: 0; }
+#timed .list div { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 2px 16px; align-items: baseline; } #timed .list label { display: flex; gap: 12px; align-items: baseline; } #timed .list label:hover b { text-decoration: underline; text-underline-offset: .25em; } #timed .list input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--green); translate: 0 2px; } #timed .list div button { display: inline; width: auto; min-height: 0; padding: 0; border: 0; color: var(--soft); font-size: 14px; text-decoration: underline; text-underline-offset: .3em; } #timed .list div button:hover { color: var(--green); } #timed .list small { grid-column: 1 / -1; padding-left: 28px; }
+#timed details { margin-top: 40px; } #timed summary { padding: 10px 0; border-bottom: 1px solid var(--line); color: var(--soft); cursor: pointer; } #timed details b { color: var(--soft); font-weight: 400; text-decoration: line-through; }
 #timed form textarea { padding-block: 8px; resize: vertical; } #timed form .end { position: sticky; bottom: 0; padding-block: 8px; border-top: 1px solid var(--hairline); background: var(--bg); } #timed .when { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 12px; } #timed .when :is(select, input) { min-width: 0; padding: 0 8px; } @media (max-height: 62rem) { #timed form, #timed form :is(label, fieldset) { margin-top: 10px; } #timed form :is(input, select, textarea) { margin-block: 4px; } #timed fieldset { gap: 2px 12px; } #timed legend { position: absolute; clip-path: inset(50%); } } #timed > section { padding-bottom: 0; scroll-padding-bottom: 64px; } #timed form :is(.pick, fieldset label) { display: flex; gap: 8px; align-items: baseline; font-weight: 400; } #timed form :is(.pick, fieldset) input { flex: none; width: 16px; min-height: 0; height: 16px; margin: 0; padding: 0; accent-color: var(--green); translate: 0 2px; } #timed fieldset { position: relative; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 24px 0 0; padding: 0; border: 0; } #timed fieldset[hidden] { display: none; } #timed legend { padding: 0 0 8px; font-weight: 600; } #timed fieldset label { margin-top: 0; } #timed form small { margin-top: 4px; } #timed fieldset :is(ul, small) { flex-basis: 100%; } #timed #tpaths { margin: 0; padding: 0; list-style: none; } #timed #tpaths:empty { display: none; } #timed #tpaths li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } #timed #tpaths button { flex: none; min-height: 0; padding: 0; border: 0; color: var(--soft); font-size: 14px; text-decoration: underline; text-underline-offset: .3em; } #tgap { display: flex; gap: 12px; } #tgap[hidden] { display: none; } #timed .gone { color: var(--ink); } .lack { white-space: pre-line; }
 #docs .find { margin-top: 24px; } #docs .list > button + p { margin-top: 16px; } #docs > div .list { margin-top: 0; } #docs > div h2:first-child { margin-top: 0; }
 #usage p { margin-top: 4px; } #usage small { margin-top: 8px; }
@@ -318,7 +318,7 @@ dialog { width: min(760px, 90vw); max-height: 80vh; padding: 24px; border: 1px s
 .paged :is(#talk, #paper, #board, #work > .grip) { display: none !important; } .paged.result #work { grid-template: minmax(0, 1fr) auto / minmax(0, 1120px); column-gap: 0; } .paged.result #form { grid-area: auto; padding-right: 0; }
 #pageview { display: flex; flex-direction: column; min-height: 0; padding-bottom: 16px; } #pageview[hidden] { display: none; }
 /* 대화, 오늘, 내 페이지를 보는 동안 알림은 입력칸 위에 제 자리를 차지한다. 위에 겹치지 않아 도구 창 밑에 깔리거나 글을 덮지 않는다. */
-#notice span { margin-right: auto; white-space: pre-line; } #form > #notice { flex-wrap: wrap; } #form > #notice span { flex: 1 1 15em; max-height: 30vh; overflow: auto; } /* 칸이 좁으면 단추를 아랫줄로 내려 글이 눌리지 않게 한다 */ #form > #notice, dialog > #notice { position: static; transform: none; justify-content: space-between; max-width: none; margin-bottom: 8px; padding: 8px 12px; font-size: 14px; } dialog > #notice { margin: 8px 0 0; } #duties > #notice { position: sticky; left: auto; bottom: 0; max-width: 760px; padding: 8px 12px; } /* 맡은 일은 창 전체가 넘겨져서 맨 끝에 붙으면 보이지 않는다 */
+#notice span { margin-right: auto; white-space: pre-line; } #form > #notice { flex-wrap: wrap; } #form > #notice span { flex: 1 1 15em; max-height: 30vh; overflow: auto; } /* 칸이 좁으면 단추를 아랫줄로 내려 글이 눌리지 않게 한다 */ #form > #notice, dialog > #notice { position: static; transform: none; justify-content: space-between; max-width: none; margin-bottom: 8px; padding: 8px 12px; font-size: 14px; } dialog > #notice { margin: 8px 0 0; }
 /* 설정과 개인정보 보호는 목록이 넘쳐도 아래에 붙어 늘 보인다. */
 #history { scroll-padding-bottom: 72px; }
 @media (max-height: 62rem) { #side > header { margin-bottom: 8px; } #history > #find { min-height: 36px; } #works > h3:first-child { margin-top: 8px; } #side #works button { min-height: 32px; } #side #works button:has(small) { padding: 4px 0; } #history > h3 { margin-top: 8px; padding-top: 8px; } }
@@ -814,7 +814,7 @@ body.setuk-open :is(#pages, #media, #draftbox, #empty, #sides, #hold, #size) { d
 .grade-card .again { margin-top: 12px; font-size: 13.5px; font-weight: 600; color: var(--beam); } .grade-foot { padding: 10px 20px; border-top: 1px solid var(--hairline); font-size: 12.5px; color: var(--muted); }
 .ask select { display: block; max-width: 100%; margin: 16px 0 12px; background: var(--surface); } .students [aria-current=true] b { text-decoration: underline; text-underline-offset: .3em; } .students .done { font-weight: 600; }
 
-/* 9. 모든 .room 통일 헤더 & 수첩형 1열 맡은 일(#duties) */
+/* 9. 모든 .room 통일 헤더 */
 .room .head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .room .head + p { margin: 8px 0 20px; color: var(--soft); }
 .room > section { padding-top: 24px; }
@@ -836,52 +836,7 @@ body.setuk-open :is(#pages, #media, #draftbox, #empty, #sides, #hold, #size) { d
 #links .list .row { display: flex; flex-wrap: wrap; gap: 4px; width: auto; min-height: 0; margin: 4px 0 0 -8px; padding: 0; border: 0; } #links .list .row button { width: auto; min-height: 32px; padding: 0 8px; border: 0; border-radius: 7px; color: var(--soft); font-size: 13px; } #links .list .row button:hover:enabled { background: var(--hover); color: var(--ink); }
 #links .tools { margin: 4px 0 8px; } #links .tools .opt { display: flex; margin: 0; padding: 6px 0; font-weight: 400; } #links .tools .opt span { min-width: 0; } #links .tools small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 맡은 일(#duties) — 웹 폼 제거, 가운데 760px 집중 1열 수첩 + 상단 플로팅 인라인 입력 */
-#duties[open] {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: start; /* 업무분장을 펴고 접어도 위치가 움직이지 않게 위에서부터 놓는다 */
-  overflow: auto;
-  padding: 24px 32px 40px;
-}
-#duties > .grip { display: none; }
-#duties > section, #duties > header, #duties > div { width: 100%; max-width: 760px; overflow: visible; padding: 0; }
-#duties > section { flex: none; margin-bottom: 16px; }
-#duties > section > p { margin: 6px 0 16px; font-size: 13.5px; color: var(--soft); }
-#duties form.quick-duty {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 0;
-  padding: 8px 12px;
-  background: var(--surface);
-  border-radius: 12px;
-  box-shadow: 0 2px 10px rgba(24,22,20,0.05), 0 0 0 1px var(--hairline);
-}
-#duties form.quick-duty #duty {
-  flex: 1 1 240px;
-  min-height: 36px;
-  margin: 0;
-  padding: 0 6px;
-  border: 0;
-  background: transparent;
-}
-#duties form.quick-duty #due {
-  flex: none;
-  width: 152px;
-  min-height: 34px;
-  margin: 0;
-  padding: 0 8px;
-  border: 1px solid var(--hairline);
-  border-radius: 8px;
-  background: var(--subtle);
-  font-size: 13px;
-}
-#duties form.quick-duty .row { margin: 0; gap: 6px; }
-#roster > header button.main,
-#duties form.quick-duty .row button:first-child {
+#roster > header button.main {
   min-height: 34px;
   padding: 0 14px;
   background: var(--brand);
@@ -890,35 +845,6 @@ body.setuk-open :is(#pages, #media, #draftbox, #empty, #sides, #hold, #size) { d
   font-size: 13px;
   font-weight: 500;
 }
-#duties .charge { margin-bottom: 24px; }
-#duties .charge > header { display: flex; align-items: baseline; justify-content: space-between; padding: 0 0 8px; border-bottom: 1px solid var(--hairline); }
-#duties .charge h2 { margin: 0; font-size: 15px; }
-#duties .charge > p { max-height: 220px; margin: 10px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-#duties .charge form { margin-top: 10px; }
-#duties .charge form input { margin: 10px 0 8px; }
-#duties .charge .rows { max-height: 280px; margin-bottom: 10px; overflow: auto; border: 1px solid var(--hairline); border-radius: 8px; }
-#duties .charge .rows button { display: block; width: 100%; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--hairline); border-radius: 0; text-align: left; }
-#duties .charge .rows button[hidden] { display: none; }
-#duties .charge .rows button:hover:enabled { background: var(--hover); }
-#duties .charge .rows small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#duties .charge .table { margin-bottom: 8px; }
-#duties .charge textarea { min-height: 120px; margin: 0 0 8px; padding: 10px 12px; border-radius: 8px; resize: vertical; }
-#duties > header { display: none; }
-#duties .list div {
-  padding: 10px 8px;
-  border-radius: 10px;
-  border-bottom: 1px solid var(--hairline);
-}
-#duties .list div:hover { background: var(--hover); }
-#duties .list div button {
-  min-height: 30px;
-  padding: 0 9px;
-  border-radius: 7px;
-  text-decoration: none;
-  font-size: 12.5px;
-}
-#duties .list div button:hover:enabled { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(24,22,20,0.06); }
-#duties .list div button:first-of-type { background: var(--subtle); color: var(--brand); font-weight: 500; }
 
 /* 10. 팝오버·모달·알림 현대화 & 호버 결함 해소 */
 #plan, #brains, #ways, #permissions, #shelfmenu, #foldermenu, #form .say > #picks { border-radius: 12px; border-color: var(--hairline); box-shadow: 0 8px 24px var(--shadow-md); }

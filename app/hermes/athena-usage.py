@@ -5,6 +5,7 @@
 hermes insights 는 대화를 연 날로만 묶어, 며칠씩 이어지는 메인 대화가 통째로 연 날에 들어간다. 그래서 같은 표를 쓴 때로 읽는다.
 대화의 제목과 글, 번호는 주지 않는다.
 """
+
 import json
 import os
 import pathlib
@@ -30,10 +31,20 @@ WHERE part > 0 GROUP BY 1, 2 ORDER BY 4 DESC
 
 
 def row(provider, address, calls, tokens, cost, unknown):
-    # 로그인으로 쓰는 AI는 구독이거나 요금을 따로 정해, 여기 적힌 값(정가로 친 값)이 내는 돈과 다르다. 값은 API 키나 주소로 쓰는 AI만 준다
-    paid = not provider.startswith("claude-subscription") and getattr(PROVIDER_REGISTRY.get(provider), "auth_type", "api_key") == "api_key"
-    return {"id": provider, "address": address, "name": provider_label(provider) if provider else "알 수 없는 AI", "calls": max(1, round(calls)), "tokens": round(tokens),
-            **({"cost": cost, "unknown": bool(unknown)} if paid else {})}
+    # 로그인으로 쓰는 AI는 구독이거나 요금을 따로 정해, 여기 적힌 값(정가로 친 값)이 내는 돈과 다르다. 값은 API 키나
+    # 주소로 쓰는 AI만 준다
+    paid = (
+        not provider.startswith("claude-subscription")
+        and getattr(PROVIDER_REGISTRY.get(provider), "auth_type", "api_key") == "api_key"
+    )
+    return {
+        "id": provider,
+        "address": address,
+        "name": provider_label(provider) if provider else "알 수 없는 AI",
+        "calls": max(1, round(calls)),
+        "tokens": round(tokens),
+        **({"cost": cost, "unknown": bool(unknown)} if paid else {}),
+    }
 
 
 home = pathlib.Path(os.environ["HERMES_HOME"])

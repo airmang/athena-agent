@@ -3,6 +3,7 @@
 python paper.py sample <만들 폴더>   [[서식의 값, 견본의 종류], …](JSON)을 표준 입력으로 받아 0.hwpx, 1.hwpx, …를 만든다
 python paper.py read <문서>          문서에서 읽은 값과 읽지 못한 것의 이름을 JSON으로 적는다. 문서의 글은 내보내지 않는다
 """
+
 import json
 import re
 import sys
@@ -11,12 +12,14 @@ from collections import Counter
 from pathlib import Path
 from xml.etree import ElementTree
 
-SAMPLES = json.loads((Path(__file__).parent / "samples.json").read_text(encoding="utf-8"))  # 종류마다 화면에 보일 이름과 지어낸 문서의 계획
+# 종류마다 화면에 보일 이름과 지어낸 문서의 계획
+SAMPLES = json.loads((Path(__file__).parent / "samples.json").read_text(encoding="utf-8"))
 
 
 def sample(look, target, kind="rubric"):
     import school_look
     from hwpx_automation.office.authoring import create_document_from_plan
+
     with school_look.using(look):
         create_document_from_plan(SAMPLES[kind]["plan"]).save(str(target))
 
@@ -48,18 +51,45 @@ def read(path):
     with zipfile.ZipFile(path) as file:
         if sum(one.file_size for one in file.infolist() if one.filename.endswith(".xml")) > 60_000_000:
             raise ValueError("글이 너무 크다")  # 작은 파일이 풀리며 메모리를 다 쓰지 않게 한다
-        parts = sorted((name for name in file.namelist() if re.fullmatch(r"Contents/section\d+\.xml", name)), key=lambda name: int(re.search(r"\d+", name)[0]))
+        parts = sorted(
+            (name for name in file.namelist() if re.fullmatch(r"Contents/section\d+\.xml", name)),
+            key=lambda name: int(re.search(r"\d+", name)[0]),
+        )
         head = ElementTree.fromstring(file.read("Contents/header.xml"))
         roots = [ElementTree.fromstring(file.read(name)) for name in parts[:3]]
-    faces = {one.get("id"): one.get("face") for group in kids(head, "fontface") if group.get("lang") == "HANGUL" for one in kids(group, "font")}
+    faces = {
+        one.get("id"): one.get("face")
+        for group in kids(head, "fontface")
+        if group.get("lang") == "HANGUL"
+        for one in kids(group, "font")
+    }
     chars = {}
     for one in kids(head, "charPr"):
         font = next(iter(kids(one, "fontRef")), None)
-        chars[one.get("id")] = (int(one.get("height", 1000)) / 100, color(one.get("textColor")) or "#000000", faces.get(font.get("hangul")) if font is not None else None)
-    aligns = {one.get("id"): next((a.get("horizontal") for a in kids(one, "align")), None) for one in kids(head, "paraPr")}
+        chars[one.get("id")] = (
+            int(one.get("height", 1000)) / 100,
+            color(one.get("textColor")) or "#000000",
+            faces.get(font.get("hangul")) if font is not None else None,
+        )
+    aligns = {
+        one.get("id"): next((a.get("horizontal") for a in kids(one, "align")), None) for one in kids(head, "paraPr")
+    }
     fills = {}
     for one in kids(head, "borderFill"):
-        sides = {side: next(((b.get("type"), float(re.sub(r"[^\d.]", "", b.get("width", "")) or 0.12), color(b.get("color")) or "#000000") for b in kids(one, f"{side}Border")), ("NONE", 0.12, "#000000")) for side in ("left", "right", "top", "bottom")}
+        sides = {
+            side: next(
+                (
+                    (
+                        b.get("type"),
+                        float(re.sub(r"[^\d.]", "", b.get("width", "")) or 0.12),
+                        color(b.get("color")) or "#000000",
+                    )
+                    for b in kids(one, f"{side}Border")
+                ),
+                ("NONE", 0.12, "#000000"),
+            )
+            for side in ("left", "right", "top", "bottom")
+        }
         fills[one.get("id")] = (sides, next((color(b.get("faceColor")) for b in kids(one, "winBrush")), None))
 
     rows, tables, rules = [], [], []  # rules: 가로줄 도형 앞에 있던 글의 수
@@ -78,9 +108,19 @@ def read(path):
             for run in (one for one in element if tag(one) == "run"):
                 for t in (one for one in run if tag(one) == "t"):
                     said[run.get("charPrIDRef")] += len("".join(t.itertext()).strip())
-            text = "".join("".join(t.itertext()) for run in element if tag(run) == "run" for t in run if tag(t) == "t").strip()
+            text = "".join(
+                "".join(t.itertext()) for run in element if tag(run) == "run" for t in run if tag(t) == "t"
+            ).strip()
             if text:
-                rows.append((text, chars.get(most(said), (10, "#000000", None)), aligns.get(element.get("paraPrIDRef")), cell, table))
+                rows.append(
+                    (
+                        text,
+                        chars.get(most(said), (10, "#000000", None)),
+                        aligns.get(element.get("paraPrIDRef")),
+                        cell,
+                        table,
+                    )
+                )
         for one in element:
             walk(one, cell, table)
 
@@ -105,7 +145,17 @@ def read(path):
             elif across == 3 and titled.get("rowCnt") == "1":
                 look["head"] = "letter" if sides.get("left") else "exam"
             else:
-                look["head"] = "plain" if across != 1 else "box" if sides.get("left") else "rails" if sides.get("top") and sides.get("bottom") else "line" if sides.get("bottom") else "plain"
+                look["head"] = (
+                    "plain"
+                    if across != 1
+                    else "box"
+                    if sides.get("left")
+                    else "rails"
+                    if sides.get("top") and sides.get("bottom")
+                    else "line"
+                    if sides.get("bottom")
+                    else "plain"
+                )
             if light(ink) < 0.6:
                 look["ink"] = ink
         if titled is not None and len(kids(titled, "tc")) > 4:  # 제목이 큰 양식 표의 한 칸이면 그 표도 살핀다
@@ -143,7 +193,10 @@ def read(path):
         painted = Counter({key: count for key, count in shades.items() if key})
         look["shade"] = most(painted) if sum(painted.values()) * 4 >= sum(shades.values()) else None
         look["open"] = open_sides[True] > open_sides[False]
-        stacked = any(table.get("colCnt") == "1" and [bool(fill(cell)[1]) for cell in kids(table, "tc")] == [True, False] for table in tables)
+        stacked = any(
+            table.get("colCnt") == "1" and [bool(fill(cell)[1]) for cell in kids(table, "tc")] == [True, False]
+            for table in tables
+        )
         look["note"] = "open" if look["open"] else "stack" if stacked else "side"
     else:
         missed.append("표")
@@ -157,7 +210,13 @@ def read(path):
         colors[ink] += len(text)
         if cell is None and (found := re.match(r"(■|□|○|1\.|가\.)\s*\S", text)):
             marks[found[1]] += 1
-    look.update({key: value for key, value in (("body", most(body)), ("label", most(label) or most(body)), ("text", most(colors))) if value})
+    look.update(
+        {
+            key: value
+            for key, value in (("body", most(body)), ("label", most(label) or most(body)), ("text", most(colors)))
+            if value
+        }
+    )
     if marks:
         look["mark"] = next(mark for mark in ("1.", "■", "□", "가.", "○") if marks[mark])
     return {"look": look, "missed": missed}

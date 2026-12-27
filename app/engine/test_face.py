@@ -1,4 +1,5 @@
 """아바타 그림 자르기. 가로로 긴 움직이는 그림은 세 모습으로, 아니면 한 모습으로 나눈다."""
+
 from pathlib import Path
 
 import pytest
@@ -29,7 +30,9 @@ def test_three_poses(tmp_path):
 
 def test_one_pose_and_bad_file(tmp_path):
     Image.new("RGB", (300, 300), (200, 10, 10)).save(tmp_path / "b.png")
-    assert face.cut(str(tmp_path / "b.png"), str(tmp_path), "docs") == {name: {"n": 1, "ms": 100} for name in face.POSES}
+    assert face.cut(str(tmp_path / "b.png"), str(tmp_path), "docs") == {
+        name: {"n": 1, "ms": 100} for name in face.POSES
+    }
     (tmp_path / "c.png").write_text("그림 아님", encoding="utf-8")
     with pytest.raises(face.FaceError):
         face.cut(str(tmp_path / "c.png"), str(tmp_path), "docs")
@@ -41,7 +44,8 @@ def test_wide_pose_and_long_gif(tmp_path):
     image.save(tmp_path / "w.png")
     face.cut(str(tmp_path / "w.png"), str(tmp_path), "data")
     cut = Image.open(tmp_path / "data.rest.webp")
-    assert cut.getpixel((30, 96))[2] < 190 and cut.getpixel((4, 96))[0] > 200 and cut.getpixel((96, 10))[0] > 200  # 양 끝까지 들어오고 둘레에 바탕이 남는다
+    # 양 끝까지 들어오고 둘레에 바탕이 남는다
+    assert cut.getpixel((30, 96))[2] < 190 and cut.getpixel((4, 96))[0] > 200 and cut.getpixel((96, 10))[0] > 200
     _gif(tmp_path / "long.gif", (1500, 500), frames=60)  # 풀면 4천만 픽셀을 넘는다
     with pytest.raises(face.FaceError):
         face.cut(str(tmp_path / "long.gif"), str(tmp_path), "data")

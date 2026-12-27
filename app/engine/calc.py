@@ -18,19 +18,31 @@ class Error(str):
 
 ERRORS = {"Div": "#DIV/0!", "Na": "#N/A", "Value": "#VALUE!", "Ref": "#REF!", "Num": "#NUM!"}
 # 실제 엑셀과 답을 맞춰 본 함수만 계산한다. 새 함수는 excel_answers.json에 엑셀의 답을 더한 뒤에 넣는다.
-# 여러 칸을 받는 함수와, 범위를 넣어도 되는 자리(0이 첫째). 다른 자리에 범위를 넣으면 엑셀은 한 칸만 골라 계산해 값이 달라진다.
-MANY = {name: places for places, names in {
-    "0123456789": """SUM AVERAGE COUNT COUNTA COUNTBLANK PRODUCT MIN MAX MEDIAN STDEV STDEVP STDEV.P STDEV.S VAR VAR.P MODE MODE.SNGL
+# 여러 칸을 받는 함수와, 범위를 넣어도 되는 자리(0이 첫째). 다른 자리에 범위를 넣으면 엑셀은 한 칸만 골라 계산해 값이
+# 달라진다.
+MANY = {
+    name: places
+    for places, names in {
+        "0123456789": """SUM AVERAGE COUNT COUNTA COUNTBLANK PRODUCT MIN MAX MEDIAN STDEV STDEVP STDEV.P STDEV.S VAR VAR.P MODE MODE.SNGL
         AVERAGEA CORREL SUMSQ AND OR CONCAT ROWS COLUMNS""",
-    "0": "COUNTIF LARGE SMALL PERCENTILE PERCENTILE.INC PERCENTRANK PERCENTRANK.INC QUARTILE QUARTILE.INC TRIMMEAN INDEX",
-    "1": "RANK RANK.EQ RANK.AVG VLOOKUP HLOOKUP MATCH XMATCH", "12": "XLOOKUP", "123456789": "SUBTOTAL", "23456789": "TEXTJOIN",
-    "02": "SUMIF AVERAGEIF", "02468": "COUNTIFS", "013579": "SUMIFS AVERAGEIFS MAXIFS MINIFS",
-}.items() for name in names.split()}
+        "0": "COUNTIF LARGE SMALL PERCENTILE PERCENTILE.INC PERCENTRANK PERCENTRANK.INC QUARTILE QUARTILE.INC TRIMMEAN INDEX",
+        "1": "RANK RANK.EQ RANK.AVG VLOOKUP HLOOKUP MATCH XMATCH",
+        "12": "XLOOKUP",
+        "123456789": "SUBTOTAL",
+        "23456789": "TEXTJOIN",
+        "02": "SUMIF AVERAGEIF",
+        "02468": "COUNTIFS",
+        "013579": "SUMIFS AVERAGEIFS MAXIFS MINIFS",
+    }.items()
+    for name in names.split()
+}
 # SUMPRODUCT 안에서는 범위끼리 곱하거나 견줄 수 있고, 그때 함께 써도 되는 함수
 ARRAY = {"SUMPRODUCT", "COUNTIF", "SUMIF", "ROUND", "LEFT", "MONTH", "MAX"}
-ONE = set("""ROUND ROUNDUP ROUNDDOWN INT TRUNC MOD QUOTIENT ABS SIGN POWER SQRT MROUND IF IFS IFERROR IFNA SWITCH CHOOSE NOT
+ONE = set(
+    """ROUND ROUNDUP ROUNDDOWN INT TRUNC MOD QUOTIENT ABS SIGN POWER SQRT MROUND IF IFS IFERROR IFNA SWITCH CHOOSE NOT
 ISBLANK ISNUMBER ISTEXT ISERROR TEXT LEFT RIGHT MID LEN CONCATENATE SUBSTITUTE REPLACE TRIM FIND SEARCH VALUE REPT EXACT UPPER
-DATE YEAR MONTH DAY WEEKDAY TODAY DATEDIF EDATE EOMONTH NETWORKDAYS WORKDAY WEEKNUM DAYS TIME HOUR MINUTE ROW COLUMN""".split())
+DATE YEAR MONTH DAY WEEKDAY TODAY DATEDIF EDATE EOMONTH NETWORKDAYS WORKDAY WEEKNUM DAYS TIME HOUR MINUTE ROW COLUMN""".split()
+)
 KNOWN = ONE | ARRAY | MANY.keys()
 
 
@@ -66,9 +78,7 @@ def _round(x, n, mode=ROUND_HALF_UP):
     _need(-308 <= n <= 308)
     with localcontext() as ctx:
         ctx.prec = 640
-        return Decimal(format(x, ".15g")).quantize(
-            Decimal(1).scaleb(-n), rounding=mode
-        )
+        return Decimal(format(x, ".15g")).quantize(Decimal(1).scaleb(-n), rounding=mode)
 
 
 def _parts(x):
@@ -90,7 +100,8 @@ def _used(src, home, sheets, hidden):
         if t.type in ("FUNC", "PAREN"):
             if t.subtype == "OPEN":
                 name = t.value[:-1].upper().removeprefix("_XLFN.")
-                _need(not name or name in KNOWN and not (hidden and name == "SUBTOTAL"))  # 엔진은 필터로 숨긴 줄까지 더한다.
+                # 엔진은 필터로 숨긴 줄까지 더한다.
+                _need(not name or name in KNOWN and not (hidden and name == "SUBTOTAL"))
                 inside.append([name, len(found), 0])
                 continue
             name, first, commas = inside.pop()
@@ -115,7 +126,14 @@ def _used(src, home, sheets, hidden):
             area, around = ((tab or home).casefold(), left, top, right, bottom), [name for name, _, _ in inside if name]
             _need(area[0] in sheets)
             alone = all(n is None or n.type in ("FUNC", "SEP") for n in (before, after))
-            _need(area[1:3] == area[3:] or "SUMPRODUCT" in around and ARRAY.issuperset(around) or alone and inside and str(inside[-1][2]) in MANY.get(inside[-1][0], ""))
+            _need(
+                area[1:3] == area[3:]
+                or "SUMPRODUCT" in around
+                and ARRAY.issuperset(around)
+                or alone
+                and inside
+                and str(inside[-1][2]) in MANY.get(inside[-1][0], "")
+            )
             found.append(area)
     return found
 
@@ -157,7 +175,8 @@ def values(book) -> dict[str, dict[str, object]]:
                 continue
             here = sheet.title, cell.coordinate, (home, column, row)
             try:
-                if not isinstance(cell.value, str):  # 배열 수식의 결과는 옆 칸에 값으로 적혀 있다. 그 값은 낡았을 수 있다.
+                # 배열 수식의 결과는 옆 칸에 값으로 적혀 있다. 그 값은 낡았을 수 있다.
+                if not isinstance(cell.value, str):
                     left, top, right, bottom = range_boundaries(cell.value.ref)
                     for r in range(top, min(bottom, top + 99_999) + 1):
                         for c in range(left, right + 1):
@@ -179,8 +198,15 @@ def values(book) -> dict[str, dict[str, object]]:
         return out
     try:
         import formualizer  # 표시 형식만 쓰는 한글 도구의 파이썬에는 없다
+
         made = formualizer.Workbook()
-        made.register_function("TEXT", lambda x, shape: _shown(read(x, "TEXT("), shape), min_args=2, max_args=2, allow_override_builtin=True)
+        made.register_function(
+            "TEXT",
+            lambda x, shape: _shown(read(x, "TEXT("), shape),
+            min_args=2,
+            max_args=2,
+            allow_override_builtin=True,
+        )
         made.register_function("INT", integer, min_args=1, max_args=1, allow_override_builtin=True)
         for sheet in book.worksheets:
             made.add_sheet(sheet.title)
@@ -196,7 +222,11 @@ def values(book) -> dict[str, dict[str, object]]:
             made.set_formula(title, row, column, book[title][ref].value)
         made.evaluate_all()
         for title, ref, (_, column, row) in trusted:
-            out[title][ref] = None if any(name in book[title][ref].value.upper() for name in strange) else _value(made.get_value(title, row, column))
+            out[title][ref] = (
+                None
+                if any(name in book[title][ref].value.upper() for name in strange)
+                else _value(made.get_value(title, row, column))
+            )
     except BaseException as error:  # 엔진이 멈추면 Exception이 아닌 오류가 온다.
         if isinstance(error, (KeyboardInterrupt, SystemExit)):
             raise
@@ -217,7 +247,7 @@ def values(book) -> dict[str, dict[str, object]]:
 
 _FMT = re.compile(
     r'"[^"]*"|\\.|_.|\*.|\[[^]]*\]|AM/PM|오전/오후|General|'
-    r'y+|m+|d+|a+|h+|s+|[#0][#0,]*(?:\.[#0]+)?,*|.',
+    r"y+|m+|d+|a+|h+|s+|[#0][#0,]*(?:\.[#0]+)?,*|.",
     re.I | re.S,
 )
 
@@ -249,9 +279,7 @@ def _sections(fmt):
             korean = t.endswith(("-412]", "-ko-kr]"))
             kind, s = "lit", s[2:-1].split("-")[0]
         elif s.startswith("["):
-            _need(re.fullmatch(
-                r"\[(black|blue|cyan|green|magenta|red|white|yellow|color\d+)\]", t
-            ))
+            _need(re.fullmatch(r"\[(black|blue|cyan|green|magenta|red|white|yellow|color\d+)\]", t))
             continue
         elif t == "general" or s in ("@", "%"):
             kind = t
@@ -279,12 +307,19 @@ def _clock(x, items):
     en = "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()[(day - 2) % 7]
     ko = "월화수목금토일"[(day - 2) % 7]
     names = {
-        "yyyy": f"{y:04}", "yy": f"{y % 100:02}",
-        "d": str(d), "dd": f"{d:02}",
-        "ddd": en[:3], "dddd": en, "aaa": ko, "aaaa": ko + "요일",
+        "yyyy": f"{y:04}",
+        "yy": f"{y % 100:02}",
+        "d": str(d),
+        "dd": f"{d:02}",
+        "ddd": en[:3],
+        "dddd": en,
+        "aaa": ko,
+        "aaaa": ko + "요일",
         "am/pm": "PM" if h >= 12 else "AM",
         "오전/오후": "오후" if h >= 12 else "오전",
-        "[h]": str(sec // 3600), "s": str(second), "ss": f"{second:02}",
+        "[h]": str(sec // 3600),
+        "s": str(second),
+        "ss": f"{second:02}",
     }
     if am:
         h = h % 12 or 12
@@ -296,10 +331,10 @@ def _clock(x, items):
         if kind == "date":
             if s in ("m", "mm"):
                 prev = codes[i - 1] if i else ""
-                mins = prev in ("h", "hh", "[h]") or codes[i + 1:i + 2] in (["s"], ["ss"])
+                mins = prev in ("h", "hh", "[h]") or codes[i + 1 : i + 2] in (["s"], ["ss"])
                 s = str(minute if mins else m).zfill(len(s))
             elif s in ("mmm", "mmmm"):
-                s = calendar.month_name[m][:3 if len(s) == 3 else None]
+                s = calendar.month_name[m][: 3 if len(s) == 3 else None]
             else:
                 s = names[s]
             i += 1

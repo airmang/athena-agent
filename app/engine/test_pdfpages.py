@@ -1,4 +1,5 @@
 """파일 화면의 PDF 미리보기: 앞쪽만 그림으로 그리고, 열지 못하면 까닭을 말한다."""
+
 import pypdfium2
 import pytest
 

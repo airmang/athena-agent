@@ -1,4 +1,5 @@
 """RPP.md 표, 배포 사본, 실제 initialize 답을 서로 견준다."""
+
 import json
 from pathlib import Path
 import re
@@ -37,28 +38,51 @@ def test_핵심과_선택_메서드와_인자():
         for method in re.findall(r"`([^`]+)`", rest):
             methods[method] = feature
     assert methods == {name: spec.get("feature") for name, spec in RPP["methods"].items()}
-    assert fields == {(name, arg): field["feature"] for name, spec in RPP["methods"].items()
-                      for arg, field in spec["params"]["properties"].items() if "feature" in field}
+    assert fields == {
+        (name, arg): field["feature"]
+        for name, spec in RPP["methods"].items()
+        for arg, field in spec["params"]["properties"].items()
+        if "feature" in field
+    }
 
 
 def test_오류_코드와_이름():
     assert sorted((int(code), name.strip("`")) for code, name, _ in table("코드")) == sorted(
-        (error["code"], error["name"]) for error in RPP["errors"])
+        (error["code"], error["name"]) for error in RPP["errors"]
+    )
 
 
 def test_공개_사본():
     public = ROOT / "docs/public/spec/0.3"
-    assert {p.name: p.read_bytes() for p in public.glob("*.json")} == {p.name: p.read_bytes() for p in SPEC.glob("*.json")}
+    assert {p.name: p.read_bytes() for p in public.glob("*.json")} == {
+        p.name: p.read_bytes() for p in SPEC.glob("*.json")
+    }
 
 
 def test_아테나가_알리는_확장과_기능(tmp_path):
     # RPP.md '아테나의 구현'은 모든 선택 기능과 표에 든 확장을 알린다.
-    request = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-               "params": {"protocol": RPP["protocol"], "host": {"name": "test", "version": "1"}}}
-    reply = subprocess.run([sys.executable, "-B", str(ROOT / "app/engine/guard.py"),
-                            "--home", str(tmp_path / "home"), "--athena-root", str(tmp_path / "works")],
-                           input=(json.dumps(request) + "\n").encode(), stdout=subprocess.PIPE,
-                           stderr=subprocess.DEVNULL, check=True, timeout=90)
+    request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {"protocol": RPP["protocol"], "host": {"name": "test", "version": "1"}},
+    }
+    reply = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(ROOT / "app/engine/guard.py"),
+            "--home",
+            str(tmp_path / "home"),
+            "--athena-root",
+            str(tmp_path / "works"),
+        ],
+        input=(json.dumps(request) + "\n").encode(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        check=True,
+        timeout=90,
+    )
     response = json.loads(reply.stdout)
     assert "result" in response, response.get("error", {}).get("code")
     result = response["result"]

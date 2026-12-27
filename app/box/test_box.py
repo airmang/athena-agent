@@ -6,6 +6,7 @@
 Node 시험은 저장소의 node_modules/electron/dist(또는 BOX_NODE_SOURCE가 가리키는 폴더)가 있을 때만 돈다.
 부품 받기 시험은 이 PC의 uv와 npm을 쓰고, pypi.org와 registry.npmjs.org에 닿을 때만 돈다.
 """
+
 import ctypes
 import http.server
 import json
@@ -28,8 +29,12 @@ HERE = Path(__file__).parent
 COPIES = Path(tempfile.gettempdir(), "athena-box-시험")
 NODE = Path(os.environ.get("BOX_NODE_SOURCE") or HERE.parents[1] / "node_modules/electron/dist")
 EXE = os.environ.get("BOX_NODE_EXE", "electron.exe")
-SOURCES = {"python": (Path(sys.base_prefix), "python.exe"), "node": (NODE, EXE), "uv": (Path(os.path.realpath(shutil.which("uv") or "없음")).parent, "uv.exe"),
-           "npm": (Path(shutil.which("node") or "없음").parent / "node_modules/npm", "bin/npm-cli.js")}
+SOURCES = {
+    "python": (Path(sys.base_prefix), "python.exe"),
+    "node": (NODE, EXE),
+    "uv": (Path(os.path.realpath(shutil.which("uv") or "없음")).parent, "uv.exe"),
+    "npm": (Path(shutil.which("node") or "없음").parent / "node_modules/npm", "bin/npm-cli.js"),
+}
 
 # 두 스크립트는 같은 일을 한다: in을 읽어 out에 쓰고, 막혀야 할 것을 해 보고 그 결과를 out/probe.json에 적는다.
 PY = """
@@ -75,12 +80,43 @@ connect('local', '127.0.0.1', want.port).then(() => connect('outside', '1.1.1.1'
   console.log('끝')
 }))
 """
-BLOCKED = {"python": {"secret": "막힘:PermissionError:13", "profile": "막힘:PermissionError:5", "in에 쓰기": "막힘:PermissionError:13",
-                      "local": "막힘:TimeoutError:None", "outside": "막힘:PermissionError:10013", "name": "막힘:gaierror:11001", "login": "athena"},
-           "node": {"secret": "막힘:EPERM", "profile": "막힘:EPERM", "in에 쓰기": "막힘:EPERM", "local": "막힘:ETIMEDOUT", "outside": "막힘:EACCES", "name": "막힘:ENOTFOUND"}}
+BLOCKED = {
+    "python": {
+        "secret": "막힘:PermissionError:13",
+        "profile": "막힘:PermissionError:5",
+        "in에 쓰기": "막힘:PermissionError:13",
+        "local": "막힘:TimeoutError:None",
+        "outside": "막힘:PermissionError:10013",
+        "name": "막힘:gaierror:11001",
+        "login": "athena",
+    },
+    "node": {
+        "secret": "막힘:EPERM",
+        "profile": "막힘:EPERM",
+        "in에 쓰기": "막힘:EPERM",
+        "local": "막힘:ETIMEDOUT",
+        "outside": "막힘:EACCES",
+        "name": "막힘:ENOTFOUND",
+    },
+}
 # 실행기가 준 것과 윈도가 프로필에 맞춰 넣는 것. 이 밖의 이름이 보이면 새어 든 것이다.
-ENV = {"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATH", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
-       "ATHENA_IN", "ATHENA_OUT", "HWPX_NO_UPDATE_CHECK", "ELECTRON_RUN_AS_NODE"}
+ENV = {
+    "SYSTEMROOT",
+    "WINDIR",
+    "SYSTEMDRIVE",
+    "COMSPEC",
+    "PATH",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "ATHENA_IN",
+    "ATHENA_OUT",
+    "HWPX_NO_UPDATE_CHECK",
+    "ELECTRON_RUN_AS_NODE",
+}
 # 자식을 하나 띄우고 둘 다 오래 잔다. 번호를 out/pids.json에 적는다.
 SLEEP = """
 import json, os, subprocess, sys, time
@@ -91,7 +127,13 @@ time.sleep(120)
 
 
 def ask(q, **more):  # -I: 실린 파이썬(._pth)처럼 옆 폴더를 저절로 찾지 않게 켠다
-    done = subprocess.run([sys.executable, "-I", str(HERE / "box.py")], input=json.dumps(q).encode(), capture_output=True, timeout=600, **more)
+    done = subprocess.run(
+        [sys.executable, "-I", str(HERE / "box.py")],
+        input=json.dumps(q).encode(),
+        capture_output=True,
+        timeout=600,
+        **more,
+    )
     return json.loads(done.stdout)
 
 
@@ -139,8 +181,17 @@ def seat(tmp_path):
         (tmp_path / name).mkdir()
     (tmp_path / "in/a.csv").write_text("이름,점수\n가짜학생,90\n", encoding="utf-8")
     (tmp_path / "secret.txt").write_text("가짜 비밀", encoding="utf-8")
-    for name, text in (("helper.py", ""), ("probe.py", PY), ("probe.js", JS), ("sleep.py", SLEEP), ("loud.py", "while True: print('x' * 1000)\n"),
-                       ("fill.py", "import os\nwith open(os.path.join(os.environ['ATHENA_OUT'], 'big.bin'), 'wb') as f:\n    while True: f.write(b'x' * 1_000_000); f.flush()\n")):
+    for name, text in (
+        ("helper.py", ""),
+        ("probe.py", PY),
+        ("probe.js", JS),
+        ("sleep.py", SLEEP),
+        ("loud.py", "while True: print('x' * 1000)\n"),
+        (
+            "fill.py",
+            "import os\nwith open(os.path.join(os.environ['ATHENA_OUT'], 'big.bin'), 'wb') as f:\n    while True: f.write(b'x' * 1_000_000); f.flush()\n",
+        ),
+    ):
         (tmp_path / "scripts" / name).write_text(text, encoding="utf-8")
     hits = []
 
@@ -157,11 +208,36 @@ def seat(tmp_path):
     before = profiles()
 
     def run(program, script, *args, **more):
-        return {"do": "run", "program": program, "copy": copy(program), "scripts": str(tmp_path / "scripts"), "script": script, "args": list(args),
-                "in": str(tmp_path / "in"), "out": str(tmp_path / "out"), "state": str(tmp_path / "state"), **more}
+        return {
+            "do": "run",
+            "program": program,
+            "copy": copy(program),
+            "scripts": str(tmp_path / "scripts"),
+            "script": script,
+            "args": list(args),
+            "in": str(tmp_path / "in"),
+            "out": str(tmp_path / "out"),
+            "state": str(tmp_path / "state"),
+            **more,
+        }
 
-    yield type("Seat", (), {"path": tmp_path, "run": staticmethod(run), "hits": hits, "before": before,
-                            "want": json.dumps({"secret": str(tmp_path / "secret.txt"), "profile": os.environ["USERPROFILE"], "port": server.server_address[1]})})
+    yield type(
+        "Seat",
+        (),
+        {
+            "path": tmp_path,
+            "run": staticmethod(run),
+            "hits": hits,
+            "before": before,
+            "want": json.dumps(
+                {
+                    "secret": str(tmp_path / "secret.txt"),
+                    "profile": os.environ["USERPROFILE"],
+                    "port": server.server_address[1],
+                }
+            ),
+        },
+    )
     server.shutdown()
 
 
@@ -186,7 +262,10 @@ def test_in은_읽고_out에_쓰며_자리_밖과_인터넷은_막힌다(seat, p
     began = time.monotonic()
     result = ask(seat.run(program, script, seat.want))
     print(f"\n{program} 한 번 {time.monotonic() - began:.2f}초(안에서 {result.get('ms')}ms)")
-    assert result["ok"] and result["kind"] == "끝남" and result["left"] == [], (result, Path(result["stderr"]).read_text("utf-8", "replace"))
+    assert result["ok"] and result["kind"] == "끝남" and result["left"] == [], (
+        result,
+        Path(result["stderr"]).read_text("utf-8", "replace"),
+    )
     assert Path(result["stdout"]).read_text("utf-8").strip() == "끝"
     found = json.loads((seat.path / "out/probe.json").read_text("utf-8"))
     assert "가짜학생" in found.pop("in")
@@ -245,17 +324,30 @@ def test_실행기가_죽어도_정리하면_남는_것이_없다(seat):
     assert not any(alive(pid) for pid in pids)  # Job이 닫히며 함께 죽는다
     assert boxes(seat.path / "out") and list((seat.path / "state").glob("*.run"))  # 권한과 기록은 남아 있다
     cleaned = ask({"do": "clean", "state": str(seat.path / "state")})
-    assert ask({"do": "clean", "state": str(seat.path / "state")}) == {"ok": True, "cleaned": [], "running": [], "left": []}  # 두 번 해도 같다
+    # 두 번 해도 같다
+    assert ask({"do": "clean", "state": str(seat.path / "state")}) == {
+        "ok": True,
+        "cleaned": [],
+        "running": [],
+        "left": [],
+    }
     assert cleaned["ok"] and len(cleaned["cleaned"]) == 1 and not list((seat.path / "state").iterdir()), cleaned
     nothing_left(seat)
 
 
 @windows
 def test_가두지_못하면_돌리지_않는다(seat, tmp_path):
-    (seat.path / "scripts/mark.py").write_text("import os; open(os.path.join(os.environ.get('ATHENA_OUT', '.'), 'ran.txt'), 'w').write('x')\n", encoding="utf-8")
+    (seat.path / "scripts/mark.py").write_text(
+        "import os; open(os.path.join(os.environ.get('ATHENA_OUT', '.'), 'ran.txt'), 'w').write('x')\n",
+        encoding="utf-8",
+    )
     bare = tmp_path / "bare"  # 준비를 거치지 않은 사본
     bare.mkdir()
-    for q in (dict(seat.run("python", "mark.py"), copy=str(bare)), seat.run("python", "../secret.txt"), seat.run("python", "mark.py") | {"program": "node"}):
+    for q in (
+        dict(seat.run("python", "mark.py"), copy=str(bare)),
+        seat.run("python", "../secret.txt"),
+        seat.run("python", "mark.py") | {"program": "node"},
+    ):
         result = ask(q)
         assert not result["ok"] and result["kind"] == "거절", result
     # 사본에 실행 파일이 없어 켜지 못하는 경우: 실패로 답하고 준 권한은 거둔다
@@ -266,7 +358,8 @@ def test_가두지_못하면_돌리지_않는다(seat, tmp_path):
     nothing_left(seat)
 
 
-# 받는 도구 자리에 대신 넣는 합성 스크립트. 받는 자리에서 무엇이 되고 막히는지 처음 자리(out)에 적는다. 물을 것은 부품 목록에 담아 준다.
+# 받는 도구 자리에 대신 넣는 합성 스크립트. 받는 자리에서 무엇이 되고 막히는지 처음 자리(out)에 적는다. 물을 것은 부품
+# 목록에 담아 준다.
 PEEK = """
 const fs = require('fs'), net = require('net'), path = require('path')
 const want = JSON.parse(fs.readFileSync('package.json', 'utf8')), found = {env: Object.keys(process.env).map(key => key.toUpperCase())}
@@ -295,17 +388,39 @@ def fetching(seat, program, listed, **more):
     """부품 목록을 적고, 그 목록으로 받으라는 물음을 만든다."""
     manifest = seat.path / "scripts" / {"python": "requirements.txt", "node": "package.json"}[program]
     manifest.write_text(listed, encoding="utf-8")
-    return {"do": "fetch", "program": program, "copy": copy(program), "tool": more.pop("tool", None) or copy(box.TOOLS[program]), "manifest": str(manifest),
-            "out": str(seat.path / "parts"), "state": str(seat.path / "state"), **more}
+    return {
+        "do": "fetch",
+        "program": program,
+        "copy": copy(program),
+        "tool": more.pop("tool", None) or copy(box.TOOLS[program]),
+        "manifest": str(manifest),
+        "out": str(seat.path / "parts"),
+        "state": str(seat.path / "state"),
+        **more,
+    }
 
 
 @windows
-@pytest.mark.parametrize("program,listed,name,script", [
-    ("python", "six==1.16.0\n", "use.py", "import json, os, six, sys\nparts = os.path.dirname(six.__file__)\ntry: open(os.path.join(parts, 'x'), 'w'); wrote = True\nexcept OSError: wrote = False\n"
-     "json.dump([six.__version__, parts, wrote, sys.argv[1:]], open(os.path.join(os.environ['ATHENA_OUT'], 'a.json'), 'w'))\n"),
-    ("node", '{"dependencies": {"ms": "2.1.3"}}', "use.js", "const fs = require('fs'), path = require('path'), parts = path.resolve(require.resolve('ms'), '../../..')\nlet wrote = true\n"
-     "try { fs.writeFileSync(path.join(parts, 'x'), 'x') } catch { wrote = false }\n"
-     "fs.writeFileSync(path.join(process.env.ATHENA_OUT, 'a.json'), JSON.stringify([require('ms/package.json').version, parts, wrote, process.argv.slice(2)]))\n")])
+@pytest.mark.parametrize(
+    "program,listed,name,script",
+    [
+        (
+            "python",
+            "six==1.16.0\n",
+            "use.py",
+            "import json, os, six, sys\nparts = os.path.dirname(six.__file__)\ntry: open(os.path.join(parts, 'x'), 'w'); wrote = True\nexcept OSError: wrote = False\n"
+            "json.dump([six.__version__, parts, wrote, sys.argv[1:]], open(os.path.join(os.environ['ATHENA_OUT'], 'a.json'), 'w'))\n",
+        ),
+        (
+            "node",
+            '{"dependencies": {"ms": "2.1.3"}}',
+            "use.js",
+            "const fs = require('fs'), path = require('path'), parts = path.resolve(require.resolve('ms'), '../../..')\nlet wrote = true\n"
+            "try { fs.writeFileSync(path.join(parts, 'x'), 'x') } catch { wrote = false }\n"
+            "fs.writeFileSync(path.join(process.env.ATHENA_OUT, 'a.json'), JSON.stringify([require('ms/package.json').version, parts, wrote, process.argv.slice(2)]))\n",
+        ),
+    ],
+)
 def test_받은_부품을_인터넷_없이_읽기만_하며_쓴다(seat, program, listed, name, script):
     online()
     (seat.path / "scripts" / name).write_text(script, encoding="utf-8")
@@ -332,18 +447,39 @@ def test_부품을_받는_자리에서도_자리_밖과_이_PC의_서버는_막�
     monkeypatch.setenv("UV_INDEX_URL", "http://127.0.0.1:1")
     (tmp_path / "source").mkdir()
     (tmp_path / "source/peek.js").write_text(PEEK, encoding="utf-8")
-    assert ask({"do": "prepare", "program": "npm", "source": str(tmp_path / "source"), "exe": "peek.js", "copy": str(tmp_path / "tool")})["ok"]
+    assert ask(
+        {
+            "do": "prepare",
+            "program": "npm",
+            "source": str(tmp_path / "source"),
+            "exe": "peek.js",
+            "copy": str(tmp_path / "tool"),
+        }
+    )["ok"]
     want = json.loads(seat.want) | {"scripts": str(seat.path / "scripts")}
     got = ask(fetching(seat, "node", json.dumps(want), tool=str(tmp_path / "tool")))
     assert got["ok"], (got, Path(got["stderr"]).read_text("utf-8", "replace"))
     found = json.loads((seat.path / "parts/probe.json").read_text("utf-8"))
     assert set(found.pop("env")) <= ENV | {"NPM_CONFIG_CACHE"}
-    assert found == {"secret": "막힘:EPERM", "profile": "막힘:EPERM", "목록 옆": "막힘:EPERM", "사본에 쓰기": "막힘:EPERM", "local": "막힘:ETIMEDOUT", "outside": "닿음"} and seat.hits == [], found
+    assert (
+        found
+        == {
+            "secret": "막힘:EPERM",
+            "profile": "막힘:EPERM",
+            "목록 옆": "막힘:EPERM",
+            "사본에 쓰기": "막힘:EPERM",
+            "local": "막힘:ETIMEDOUT",
+            "outside": "닿음",
+        }
+        and seat.hits == []
+    ), found
     nothing_left(seat)
 
 
 @windows
-@pytest.mark.parametrize("program,listed", [("python", "six==0.0.0\n"), ("node", '{"dependencies": {"ms": "0.0.0-none"}}')])
+@pytest.mark.parametrize(
+    "program,listed", [("python", "six==0.0.0\n"), ("node", '{"dependencies": {"ms": "0.0.0-none"}}')]
+)
 def test_받지_못하면_부품_자리를_남기지_않는다(seat, program, listed):
     online()
     for more in ({}, {"seconds": 0.1}):

@@ -24,8 +24,7 @@ def main():
     kinds = {name: name.replace("_", "") for name in analyzer.get_supported_entities("en")}
 
     def find(text):
-        return [(r.start, r.end, kinds[r.entity_type])
-                for r in analyzer.analyze(text=text, language="en")]
+        return [(r.start, r.end, kinds[r.entity_type]) for r in analyzer.analyze(text=text, language="en")]
 
     # 따로 지정한 값(hide)의 기본 종류는 PERSON이다.
     text_guard.main(find, sorted(kinds.values(), key=lambda k: (k != "PERSON", k)))

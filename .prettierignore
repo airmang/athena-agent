@@ -1,0 +1,23 @@
+# 바깥에서 가져온 것
+app/marked/
+app/xterm/
+app/dev/gateway/
+app/hermes/claude-subscription-directsdk-experimental/
+# 교사에게 주는 견본과, 시험이 내용을 지키는 파일
+app/samples/
+app/papers/
+app/pdf/read.cjs
+# 만들어진 것과 지난 기록
+docs/public/
+보관/
+design/
+rpp-public/
+aegis/package/
+# 글과 설정은 손으로 맞춘다
+*.md
+*.html
+*.css
+*.json
+*.yml
+*.yaml
+*.jsonc

@@ -1,4 +1,5 @@
 """두 시험기가 쓰는 RPP 0.3의 꼴 검사. protocol.json에 쓰인 스키마 어휘만 다룬다."""
+
 import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
@@ -15,8 +16,10 @@ def valid(schema, value):
         types = schema["type"]
         if not isinstance(types, list):
             types = [types]
-        if not any(type(value) is TYPES[t] or
-                   (t == "integer" and isinstance(value, float) and value.is_integer()) for t in types):
+        if not any(
+            type(value) is TYPES[t] or (t == "integer" and isinstance(value, float) and value.is_integer())
+            for t in types
+        ):
             return False
     if "const" in schema and (type(value) is not type(schema["const"]) or value != schema["const"]):
         return False

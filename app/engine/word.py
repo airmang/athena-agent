@@ -1,4 +1,5 @@
 """워드 문서(docx). 첨부를 글로 바꾸고(read), 모양을 지키며 글만 바꾼다(change). 미리보기(show)는 그림까지 보인다."""
+
 import base64
 import re
 import zipfile
@@ -20,6 +21,7 @@ p { margin: 0 0 8px; min-height: 1em; } table { border-collapse: collapse; margi
 def _page(path: str, picture) -> tuple[str, bool]:
     """본문을 마크다운으로. 표는 표로 남기고, 그림과 수식, 머리말은 읽지 않는다."""
     import mammoth
+
     try:
         with open(path, "rb") as file:
             page = mammoth.convert_to_html(file, convert_image=picture).value
@@ -32,10 +34,19 @@ def _page(path: str, picture) -> tuple[str, bool]:
 def _picture(image) -> list:
     """문서 안에 든 그림만 보인다. 바깥에 이어 둔 그림은 mammoth가 열지 않고, 브라우저가 그리지 못하는 형식(emf 등)은 자리만 알린다."""
     import mammoth
+
     if image.content_type in ("image/png", "image/jpeg", "image/gif", "image/bmp", "image/webp"):
         try:
             with image.open() as file:
-                return [mammoth.html.element("img", {"alt": image.alt_text or "", "src": f"data:{image.content_type};base64,{base64.b64encode(file.read()).decode('ascii')}"})]
+                return [
+                    mammoth.html.element(
+                        "img",
+                        {
+                            "alt": image.alt_text or "",
+                            "src": f"data:{image.content_type};base64,{base64.b64encode(file.read()).decode('ascii')}",
+                        },
+                    )
+                ]
         except (mammoth.docx.files.InvalidFileReferenceError, KeyError):
             pass
     return [mammoth.html.text("(여기서 보일 수 없는 그림)")]
@@ -44,7 +55,9 @@ def _picture(image) -> list:
 def show(path: str) -> str:
     """미리보기로 보일 HTML. mammoth가 글을 모두 이스케이프하고 정해진 태그만 낸다. 문서에 적힌 주소만 걷어 낸다."""
     page, math = _page(path, _picture)
-    note = "머리말과 쪽 나눔은 보이지 않고, 모양은 워드와 다를 수 있습니다." + (" 수식은 보이지 않습니다." if math else "")
+    note = "머리말과 쪽 나눔은 보이지 않고, 모양은 워드와 다를 수 있습니다." + (
+        " 수식은 보이지 않습니다." if math else ""
+    )
     page = re.sub(r'(<a\b[^>]*?) href="(?!#)[^"]*"', r"\1", page)
     return f'<!doctype html><html lang="ko"><meta charset="utf-8"><style>{CSS}</style><body><p class="note">{note}</p><main>{page}</main></body></html>'
 
@@ -52,13 +65,16 @@ def show(path: str) -> str:
 def _square(page: str) -> str:
     """합친 칸에 덮인 자리를 hwpx_tables처럼 "↑"와 "←"로 채운다. 마크다운에는 합친 칸이 없어 그대로 옮기면 아랫줄의 값이 옆 열로 밀린다. 칸 안의 표는 글로 편다."""
     from bs4 import BeautifulSoup
+
     soup = BeautifulSoup(page, "html.parser")
     cells = lambda row: row.find_all(["td", "th"], recursive=False)
     for table in reversed(soup.find_all("table")):  # 안쪽 표부터
         if table.find_parent("table"):
             for block in table.find_all(re.compile("^(?:p|li|h[1-6])$")):  # 글자 모양이 갈린 말 사이는 띄우지 않는다
                 block.append(" ")
-            table.replace_with(" / ".join(", ".join(cell.get_text().strip() for cell in cells(row)) for row in table.find_all("tr")))
+            table.replace_with(
+                " / ".join(", ".join(cell.get_text().strip() for cell in cells(row)) for row in table.find_all("tr"))
+            )
             continue
         covered = {}
         for r, row in enumerate(table.find_all("tr")):
@@ -78,9 +94,17 @@ def _square(page: str) -> str:
 def read(path: str) -> str:
     import mammoth
     from markdownify import markdownify
+
     page, math = _page(path, lambda _: [mammoth.html.text(PICTURE)])
     # 굵은 글씨 표시가 이름이나 번호에 붙으면 가리지 못한다.
-    text = markdownify(_square(page), strip=["strong", "em", "s", "a"], heading_style="ATX", table_infer_header=True, escape_underscores=False, escape_asterisks=False).strip()
+    text = markdownify(
+        _square(page),
+        strip=["strong", "em", "s", "a"],
+        heading_style="ATX",
+        table_infer_header=True,
+        escape_underscores=False,
+        escape_asterisks=False,
+    ).strip()
     if not re.search(r"\w", text.replace(PICTURE, "")):
         raise EditError("읽을 수 있는 글자를 찾지 못했습니다.")
     return (MATH if math else "") + text + "\n"
@@ -96,15 +120,29 @@ def given(path: str) -> str:
         return text
     rest, old = [line.strip() for line in dict.fromkeys(lines) if line.strip() and line.strip() not in text], _old(path)
     listed = lambda title, lines: f"\n{title}\n\n" + "".join(f"- {line}\n" for line in lines) if lines else ""
-    return (text + listed("본문 밖의 글(머리말, 꼬리말, 각주, 메모, 그림 설명)", [line for line in rest if line not in old])
-            + listed("변경 추적에 남은, 지우거나 고치기 전의 글(지금 문서의 내용이 아니다)", [line for line in rest if line in old]))
+    return (
+        text
+        + listed("본문 밖의 글(머리말, 꼬리말, 각주, 메모, 그림 설명)", [line for line in rest if line not in old])
+        + listed(
+            "변경 추적에 남은, 지우거나 고치기 전의 글(지금 문서의 내용이 아니다)",
+            [line for line in rest if line in old],
+        )
+    )
 
 
 def _old(path: str) -> set[str]:
     """변경 추적에만 남고 지금 문서에는 없는 문단의 글."""
     with open(path, "rb") as file:
-        nodes = [node for name, part in xlsx._parts(file.read()).items() if BODY.match(name) and name.lower().endswith(".xml") for node in xlsx._xml(part).iter(W + "p")]
-    now, before = ({_text(pieces).strip() for node in nodes for pieces in _views(node, [skip])} for skip in (("지움", "필드"), ("넣음", "필드")))
+        nodes = [
+            node
+            for name, part in xlsx._parts(file.read()).items()
+            if BODY.match(name) and name.lower().endswith(".xml")
+            for node in xlsx._xml(part).iter(W + "p")
+        ]
+    now, before = (
+        {_text(pieces).strip() for node in nodes for pieces in _views(node, [skip])}
+        for skip in (("지움", "필드"), ("넣음", "필드"))
+    )
     return before - now
 
 
@@ -112,7 +150,8 @@ def _old(path: str) -> set[str]:
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 BODY = re.compile(r"(?:word|customXml)/.+\.(?:xml|rels)$", re.I)
-SETTINGS = re.compile(r"word/(?:styles\w*|fontTable|numbering|webSettings|theme/[^/]+)\.xml$", re.I)  # 글꼴과 모양 이름뿐이라 여기서 이름을 새로 찾지 않는다. 아는 이름은 여기서도 바뀐다(_zip_texts)
+# 글꼴과 모양 이름뿐이라 여기서 이름을 새로 찾지 않는다. 아는 이름은 여기서도 바뀐다(_zip_texts)
+SETTINGS = re.compile(r"word/(?:styles\w*|fontTable|numbering|webSettings|theme/[^/]+)\.xml$", re.I)
 WORDS, FIELDS = (W + "t", xlsx.DRAW + "t"), (W + "instrText", W + "delInstrText")
 BREAKS = {W + "tab", W + "br", W + "cr", W + "ptab", xlsx.DRAW + "br"}
 GONE, NEW = {W + "del", W + "moveFrom"}, {W + "ins", W + "moveTo"}
@@ -139,9 +178,12 @@ def _views(paragraph, skips=None) -> list[list]:
                 found.append((None, ""))
             else:
                 walk(child, now)
+
     walk(paragraph, "")
     states = {state for _, state in found}
-    skips = skips or [("지움", "필드")] + [("넣음", "필드")] * bool(states & {"지움", "넣음"}) + [("", "지움", "넣음")] * ("필드" in states)
+    skips = skips or [("지움", "필드")] + [("넣음", "필드")] * bool(states & {"지움", "넣음"}) + [
+        ("", "지움", "넣음")
+    ] * ("필드" in states)
     out = []
     for skip in skips:
         out.append([])
@@ -187,7 +229,10 @@ def _row(row) -> list[str]:
     for cell in row.iter(W + "tc"):
         if next(cell.iterancestors(W + "tr")) is not row:
             continue
-        texts = ["".join(t.text or "" for t in p.iter(*WORDS) if not any(up.tag in GONE for up in t.iterancestors())) for p in cell.iterchildren(W + "p")]
+        texts = [
+            "".join(t.text or "" for t in p.iter(*WORDS) if not any(up.tag in GONE for up in t.iterancestors()))
+            for p in cell.iterchildren(W + "p")
+        ]
         wide = cell.find(f"{W}tcPr/{W}gridSpan")
         cells += ["\n".join(texts).strip()] + [""] * (int(wide.get(W + "val")) - 1 if wide is not None else 0)
     return cells
@@ -214,7 +259,9 @@ def extract(data: bytes) -> tuple[list[str], list[list[list]]]:
                     more.append("작성자: " + value)
                 elif kind in ("listItem", "listEntry") and re.search(r"\d{4}", value):  # 고르기 목록에 적힌 학번
                     more.append(value)
-                elif kind != "rFonts" and re.search(r"[가-힣@]|\d-\d{3,4}-\d{4}(?![\w-])|^tel:", shown := unquote(unescape(value))):  # 주소는 퍼센트로 적힌 글자를 풀어 읽는다
+                elif kind != "rFonts" and re.search(
+                    r"[가-힣@]|\d-\d{3,4}-\d{4}(?![\w-])|^tel:", shown := unquote(unescape(value))
+                ):  # 주소는 퍼센트로 적힌 글자를 풀어 읽는다
                     more.append(shown)
     if not found:  # 다른 이름 공간으로 적은 문서(엄격한 OOXML)는 글을 놓친 채 지나가면 안 된다
         raise EditError("워드 문서를 읽지 못했습니다. 워드에서 docx로 다시 저장해 주세요.")

@@ -1,4 +1,5 @@
 """글의 자리마다 사람 이름일 확률을 PC 안에서 잰다. 모델은 names/README.md에 적었다."""
+
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property, lru_cache
@@ -12,29 +13,37 @@ import numpy
 HERE = Path(__file__).parent / "names"
 BEGIN, INSIDE = 31, 32  # B-NAME, I-NAME
 BLIND = 0.5  # 모델이 읽지 못한 글자는 이름인지 모른다
-LOOSE = re.compile("(?<![가-힣])[가-힣](?:[ \u00a0]{1,3}[가-힣]){2,11}(?![ \u00a0]{0,3}[가-힣])")  # '결 석 신 고 서'처럼 한 글자씩 띄어 쓴 짧은 말
+# '결 석 신 고 서'처럼 한 글자씩 띄어 쓴 짧은 말
+LOOSE = re.compile("(?<![가-힣])[가-힣](?:[ \u00a0]{1,3}[가-힣]){2,11}(?![ \u00a0]{0,3}[가-힣])")
 SIZE, STEP = 256, 192  # 한 번에 보는 토큰 수와 옮겨 가는 폭. 겹친 만큼 두 번 재므로 앞뒤 문맥이 될 만큼만 겹친다
 
 
 # 255 넷과 127 넷을 곱해 더하는 아주 작은 모델. _model이 정수 곱의 답을 맞춰 보는 데 쓴다
-_PROBE = (b'\x08\x08:X\n\x18\n\x01x\n\x01w\x12\x01y"\rMatMulInteger\x12\x01g*\x0f\x08\x04\x08\x01\x10\x03B\x01wJ\x04\x7f\x7f\x7f\x7fZ\x13\n\x01x\x12\x0e'
-          b'\n\x0c\x08\x02\x12\x08\n\x02\x08\x01\n\x02\x08\x04b\x13\n\x01y\x12\x0e\n\x0c\x08\x06\x12\x08\n\x02\x08\x01\n\x02\x08\x01B\x04\n\x00\x10\r')
+_PROBE = (
+    b'\x08\x08:X\n\x18\n\x01x\n\x01w\x12\x01y"\rMatMulInteger\x12\x01g*\x0f\x08\x04\x08\x01\x10\x03B\x01wJ\x04\x7f\x7f\x7f\x7fZ\x13\n\x01x\x12\x0e'
+    b"\n\x0c\x08\x02\x12\x08\n\x02\x08\x01\n\x02\x08\x04b\x13\n\x01y\x12\x0e\n\x0c\x08\x06\x12\x08\n\x02\x08\x01\n\x02\x08\x01B\x04\n\x00\x10\r"
+)
 
 
 @lru_cache(1)
 def _model():
     import onnxruntime
     from tokenizers import Tokenizer
+
     onnxruntime.disable_telemetry_events()  # 윈도에서는 사용 기록을 윈도의 진단 기록에 남긴다
     tokenizer = Tokenizer.from_file(str(HERE / "tokenizer.json"))
     tokenizer.no_truncation()
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = 1  # 작은 모델이라 한 토막을 여럿이 나누기보다 토막마다 하나씩 맡기는 쪽이 빠르다
-    options.add_session_config_entry("mlas.disable_kleidiai", "1")  # 새 ARM CPU(애플 M4 등)에서만 타는 길. 입력을 다르게 양자화해 답이 달라진다
+    # 새 ARM CPU(애플 M4 등)에서만 타는 길. 입력을 다르게 양자화해 답이 달라진다
+    options.add_session_config_entry("mlas.disable_kleidiai", "1")
     probe = onnxruntime.InferenceSession(_PROBE, options, providers=["CPUExecutionProvider"])
     if probe.run(None, {"x": numpy.full((1, 4), 255, numpy.uint8)})[0].item() != 4 * 255 * 127:
-        options.add_session_config_entry("session.x64quantprecision", "1")  # VNNI가 없는 CPU의 빠른 곱은 큰 값에서 답이 잘린다. 조금 느려도 답이 정확한 곱을 쓰게 한다
-    return tokenizer, onnxruntime.InferenceSession(str(HERE / "model.onnx"), options, providers=["CPUExecutionProvider"])
+        # VNNI가 없는 CPU의 빠른 곱은 큰 값에서 답이 잘린다. 조금 느려도 답이 정확한 곱을 쓰게 한다
+        options.add_session_config_entry("session.x64quantprecision", "1")
+    return tokenizer, onnxruntime.InferenceSession(
+        str(HERE / "model.onnx"), options, providers=["CPUExecutionProvider"]
+    )
 
 
 @lru_cache(None)
@@ -78,12 +87,19 @@ def _looks(parts: list[tuple[int, ...]]):
 def _joined(word: str) -> tuple[float, ...] | None:
     """한 글자씩 띄어 쓴 말을 붙여 읽힌 확률. 어떻게 읽어도 이름이 없는 제목이면 None이다."""
     from privacy import SPACED_SURE, _looks_name
+
     whole = Names([word]).chances
     if whole.max() > 0.05:
         return tuple(whole)
     # '상장김민준'처럼 제목에 붙은 이름은 묻힐 때가 있어, 성으로 시작하는 석 자마다 떼어 읽혀 본다
     for a in range(len(word) - 2 if len(word) > 3 else 0):
-        if _looks_name(word[a:a + 3]) and Names([" ".join(filter(None, (word[:a], word[a:a + 3], word[a + 3:])))]).chances[a + bool(a):][:3].min() >= SPACED_SURE:
+        if (
+            _looks_name(word[a : a + 3])
+            and Names([" ".join(filter(None, (word[:a], word[a : a + 3], word[a + 3 :])))])
+            .chances[a + bool(a) :][:3]
+            .min()
+            >= SPACED_SURE
+        ):
             return tuple(whole)
     return None
 
@@ -102,12 +118,14 @@ class Names:
         self.place = numpy.zeros(len(self.text) + 1, int)  # 자리마다 몇째 자료인지
         for text, source in zip(texts, sources or [None] * len(texts)):
             self.groups.setdefault(source, []).append((at, text))
-            self.place[at:at + len(text) + 1] = list(self.groups).index(source)
+            self.place[at : at + len(text) + 1] = list(self.groups).index(source)
             at += len(text) + 1
         for group in self.groups.values():
             self._read(group)
         runs = list(LOOSE.finditer(self.text))
-        for run in runs if len(runs) <= 100 else ():  # 글을 통째로 띄어 적은 자료는 제목이 아니고, 토막마다 다시 읽히면 오래 걸린다. 모델은 한 글자씩 띄어 쓴 글을 잘 읽지 못해 제목을 이름으로 보곤 한다. 붙여 읽혀 다시 본다
+        # 글을 통째로 띄어 적은 자료는 제목이 아니고, 토막마다 다시 읽히면 오래 걸린다. 모델은 한 글자씩 띄어 쓴 글을 잘
+        # 읽지 못해 제목을 이름으로 보곤 한다. 붙여 읽혀 다시 본다
+        for run in runs if len(runs) <= 100 else ():
             spots = [at for at in range(*run.span()) if self.text[at] not in " \u00a0"]
             joined = _joined("".join(self.text[at] for at in spots))
             if joined is None:
@@ -120,17 +138,29 @@ class Names:
 
     def _read(self, group: list[tuple[int, str]]) -> None:
         """한 자료의 글을 이어 읽고, 확률을 글마다 제자리에 적는다."""
-        places = numpy.concatenate([numpy.arange(at, at + len(text) + 1) for at, text in group])  # 이어 붙인 글의 자리 → 전체 글의 자리
+        # 이어 붙인 글의 자리 → 전체 글의 자리
+        places = numpy.concatenate([numpy.arange(at, at + len(text) + 1) for at, text in group])
         tokenizer, _ = _model()
-        text = "".join(" " if c > "\x7f" and unicodedata.category(c)[0] == "S" else _plain(c) for c in "\n".join(text for _, text in group))  # '◦설탕을'처럼 글머리 기호가 붙으면 낱말을 통째로 읽지 못한다
+        # '◦설탕을'처럼 글머리 기호가 붙으면 낱말을 통째로 읽지 못한다
+        text = "".join(
+            " " if c > "\x7f" and unicodedata.category(c)[0] == "S" else _plain(c)
+            for c in "\n".join(text for _, text in group)
+        )
         code = tokenizer.encode(text, add_special_tokens=False)
         ids, offsets = code.ids, code.offsets
-        unknown, first, last = tokenizer.token_to_id("[UNK]"), tokenizer.token_to_id("[CLS]"), tokenizer.token_to_id("[SEP]")
+        unknown, first, last = (
+            tokenizer.token_to_id("[UNK]"),
+            tokenizer.token_to_id("[CLS]"),
+            tokenizer.token_to_id("[SEP]"),
+        )
         starts = range(0, max(1, len(ids) - (SIZE - STEP)), STEP) if ids else ()
-        parts = [ids[start:start + SIZE] for start in starts]
+        parts = [ids[start : start + SIZE] for start in starts]
         for start, part, (begins, insides) in zip(starts, parts, _looks([(first, *part, last) for part in parts])):
-            edge = (SIZE - STEP) // 2  # 겹쳐 본 자리는 앞뒤 글이 더 보이는 쪽을 쓴다. 잘린 가장자리에서는 아무 말이나 이름으로 보기 쉽다
-            for n, (token, (a, b), begin, inside) in enumerate(zip(part, offsets[start:start + SIZE], begins, insides)):
+            # 겹쳐 본 자리는 앞뒤 글이 더 보이는 쪽을 쓴다. 잘린 가장자리에서는 아무 말이나 이름으로 보기 쉽다
+            edge = (SIZE - STEP) // 2
+            for n, (token, (a, b), begin, inside) in enumerate(
+                zip(part, offsets[start : start + SIZE], begins, insides)
+            ):
                 if start and n < edge or start + SIZE < len(ids) and n >= SIZE - edge:
                     continue
                 chance = BLIND if token == unknown else begin + inside
@@ -151,7 +181,10 @@ class Names:
         """글만 더한다. 아는 이름을 부른 꼴이 있는지 볼 때 쓴다. look이면 모델이 글마다 따로 읽고, 아니면 모델에 묻지 않는다."""
         text = "\n".join(texts)
         self.text += "\n" + text
-        self.chances = numpy.append(self.chances, [0, *Names(texts, range(len(texts))).chances[:len(text)]] if look else numpy.zeros(len(text) + 1))
+        self.chances = numpy.append(
+            self.chances,
+            [0, *Names(texts, range(len(texts))).chances[: len(text)]] if look else numpy.zeros(len(text) + 1),
+        )
         self.place = numpy.append(self.place, numpy.full(len(text) + 1, -1))  # 어느 자료의 글도 아니다
         self.__dict__.pop("word_starts", None)
         self.seen, self.people = {}, {}
@@ -159,6 +192,7 @@ class Names:
     def only(self, source) -> "Names":
         """한 자료 안에서만 chance를 보는 사본."""
         import copy
+
         one = copy.copy(self)
         if source not in self.parts:
             mine = self.parts[source] = []
@@ -171,8 +205,14 @@ class Names:
     def chance(self, word: str) -> float:
         """이 말이 나온 자리 가운데 가장 이름 같은 곳의 확률."""
         if word not in self.seen:
-            self.seen[word] = max((float(self.chances[at:at + len(word)].max()) for at in self._spots(word)
-                                   if self.mine is None or any(a <= at < b for a, b in self.mine)), default=0.0)
+            self.seen[word] = max(
+                (
+                    float(self.chances[at : at + len(word)].max())
+                    for at in self._spots(word)
+                    if self.mine is None or any(a <= at < b for a, b in self.mine)
+                ),
+                default=0.0,
+            )
         return self.seen[word]
 
     def _spots(self, word: str):
@@ -183,8 +223,16 @@ class Names:
 
     def mostly(self, word: str, at: int, sure: float, after: str, pick=min) -> bool:
         """at에 있는 이 말이 같은 자료에서 온전한 낱말로 나온 자리(뒤에 after가 오는 자리)의 절반 넘게 이름으로 보는지. 그런 자리가 없으면 견줄 것이 없으니 모델이 본 대로 둔다. pick이 max면 한 글자라도 이름으로 본 자리는 이름으로 센다."""
-        spots = [s for s in self._spots(word) if self.place[s] == self.place[at] and not re.match("[가-힣A-Za-z]", self.text[s - 1:s]) and re.compile(after).match(self.text, s + len(word))]
-        return sum(pick(self.chances[a:a + len(word)][[c != " " for c in word]]) >= sure for a in spots) * 2 >= len(spots)
+        spots = [
+            s
+            for s in self._spots(word)
+            if self.place[s] == self.place[at]
+            and not re.match("[가-힣A-Za-z]", self.text[s - 1 : s])
+            and re.compile(after).match(self.text, s + len(word))
+        ]
+        return sum(pick(self.chances[a : a + len(word)][[c != " " for c in word]]) >= sure for a in spots) * 2 >= len(
+            spots
+        )
 
     def found(self, sure: float, known: list[tuple[int, int]]) -> list[tuple[int, int]]:
         """처음부터 끝까지 이름으로 본 말. '제이미 리'처럼 띄어 쓴 이름은 한 덩이로 준다. known은 이미 아는 자리라 뺀다."""

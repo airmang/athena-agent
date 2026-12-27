@@ -7,17 +7,47 @@ const path = require('node:path')
 const {EventEmitter} = require('node:events')
 
 // 시험이 진짜 받는 곳으로 보내지 않게 막는다. 보내려던 것은 남아 있어야 한다.
-globalThis.fetch = async () => { throw new Error('시험에서는 보내지 않는다') }
+globalThis.fetch = async () => {
+  throw new Error('시험에서는 보내지 않는다')
+}
 
-const SECRETS = ['김민준', '아테나고등학교', '2학년 명렬표.xlsx', '010-1234-5678', 'ENOENT: C:\\Users\\teacher\\상담.hwpx']
+const SECRETS = [
+  '김민준',
+  '아테나고등학교',
+  '2학년 명렬표.xlsx',
+  '010-1234-5678',
+  'ENOENT: C:\\Users\\teacher\\상담.hwpx'
+]
 function fresh(share = true, at = '2027-01-05T09:00:00') {
-  mock.timers.reset(); mock.timers.enable({apis: ['Date'], now: new Date(at)})
+  mock.timers.reset()
+  mock.timers.enable({apis: ['Date'], now: new Date(at)})
   delete require.cache[require.resolve('../beta.cjs')]
-  const beta = require('../beta.cjs'), home = fs.mkdtempSync(path.join(os.tmpdir(), 'beta-')), works = new EventEmitter(), prefs = {share}
+  const beta = require('../beta.cjs')
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'beta-'))
+  const works = new EventEmitter()
+  const prefs = {share}
   beta.start({works, home, version: '0.1.0', prefs: () => prefs})
   return {beta, home, works, prefs, file: path.join(home, beta.FILE)}
 }
-const work = more => ({id: 'w1', state: 'done', ai: 'chatgpt', title: SECRETS[0], messages: [{who: 'teacher', text: SECRETS[0], spot: {document: SECRETS[2]}}, {who: 'agent', text: SECRETS[1], documents: [{name: SECRETS[2], version: 1}, {name: `${SECRETS[0]} 상담.hwpx`, version: 2}, {name: '이상한.exe', version: 1}]}], ...more})
+const work = more => ({
+  id: 'w1',
+  state: 'done',
+  ai: 'chatgpt',
+  title: SECRETS[0],
+  messages: [
+    {who: 'teacher', text: SECRETS[0], spot: {document: SECRETS[2]}},
+    {
+      who: 'agent',
+      text: SECRETS[1],
+      documents: [
+        {name: SECRETS[2], version: 1},
+        {name: `${SECRETS[0]} 상담.hwpx`, version: 2},
+        {name: '이상한.exe', version: 1}
+      ]
+    }
+  ],
+  ...more
+})
 
 test('일이 끝나면 정한 이름으로만 세고, 일에 든 글은 한 글자도 남기지 않는다', () => {
   const {beta, works, file} = fresh()
@@ -25,10 +55,34 @@ test('일이 끝나면 정한 이름으로만 세고, 일에 든 글은 한 글�
   works.emit('end', work())
   works.emit('end', work({state: 'failed', fail: {kind: SECRETS[4], ai: SECRETS[1], text: SECRETS[4]}}))
   works.emit('end', work({id: 'main', state: 'failed', fail: {kind: 'net', ai: 'claude'}}))
-  for (const name of ['retry', 'review', 'review_added', 'made_xlsx', 'made_exe', ...SECRETS, '__proto__', 'constructor']) works.emit('count', name)
-  const text = fs.readFileSync(file, 'utf8'), [{counts, ...rest}] = beta.view().waiting
+  for (const name of [
+    'retry',
+    'review',
+    'review_added',
+    'made_xlsx',
+    'made_exe',
+    ...SECRETS,
+    '__proto__',
+    'constructor'
+  ])
+    works.emit('count', name)
+  const text = fs.readFileSync(file, 'utf8')
+  const [{counts, ...rest}] = beta.view().waiting
   for (const secret of SECRETS) assert.ok(!text.includes(secret) && !text.includes(JSON.stringify(secret).slice(1, -1)))
-  assert.deepEqual(counts, {retry: 1, spot: 2, spot_done: 1, spot_failed: 1, review: 1, review_added: 1, work_done: 1, work_failed: 1, main_failed: 1, fail_claude_net: 1, took_under_30s: 1, made_xlsx: 1})
+  assert.deepEqual(counts, {
+    retry: 1,
+    spot: 2,
+    spot_done: 1,
+    spot_failed: 1,
+    review: 1,
+    review_added: 1,
+    work_done: 1,
+    work_failed: 1,
+    main_failed: 1,
+    fail_claude_net: 1,
+    took_under_30s: 1,
+    made_xlsx: 1
+  })
   assert.deepEqual(rest, {schema: 1, version: '0.1.0', day: '2027-01-05'})
   for (const [name, n] of Object.entries(counts)) assert.ok(beta.NAMES.has(name) && Number.isInteger(n))
 })
@@ -36,49 +90,87 @@ test('일이 끝나면 정한 이름으로만 세고, 일에 든 글은 한 글�
 test('명단 통계는 항목당 200회까지만 더하고 한 번만 저장한다', t => {
   const {works, beta, file} = fresh()
   beta.count('names_found')
-  const write = t.mock.method(fs, 'writeFileSync'), rename = t.mock.method(fs, 'renameSync')
-  works.emit('counts', {names_found: 201, names_added: 2, names_unsure: 200, unsure_freed: 7,
-    retry: -1, restore: 0.5, [SECRETS[0]]: 12})
+  const write = t.mock.method(fs, 'writeFileSync')
+  const rename = t.mock.method(fs, 'renameSync')
+  works.emit('counts', {
+    names_found: 201,
+    names_added: 2,
+    names_unsure: 200,
+    unsure_freed: 7,
+    retry: -1,
+    restore: 0.5,
+    [SECRETS[0]]: 12
+  })
   assert.equal(write.mock.callCount(), 1)
   assert.equal(rename.mock.callCount(), 1)
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).days['2027-01-05'].counts,
-    {names_found: 201, names_added: 2, names_unsure: 200, unsure_freed: 7})
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).days['2027-01-05'].counts, {
+    names_found: 201,
+    names_added: 2,
+    names_unsure: 200,
+    unsure_freed: 7
+  })
 })
 
 test('이 PC의 첫 일은 따로 세고, 둘째 일부터는 세지 않는다', () => {
   const {beta, works} = fresh()
-  works.works = new Map([['main', {id: 'main'}], ['w1', work()]])
+  works.works = new Map([
+    ['main', {id: 'main'}],
+    ['w1', work()]
+  ])
   works.emit('end', work())
-  works.emit('end', work({messages: [{who: 'teacher'}, {who: 'ai'}, {who: 'teacher'}]})) // 같은 일에 이어 시킨 말은 첫 일로 다시 세지 않는다
+  // 같은 일에 이어 시킨 말은 첫 일로 다시 세지 않는다
+  works.emit('end', work({messages: [{who: 'teacher'}, {who: 'ai'}, {who: 'teacher'}]}))
   works.works.set('w2', work({id: 'w2'}))
   works.emit('end', work({id: 'w2', state: 'failed', fail: {kind: 'net', ai: 'chatgpt'}}))
   const {counts} = beta.view().waiting[0]
-  assert.equal(counts.first_done, 1); assert.equal(counts.first_failed, undefined)
+  assert.equal(counts.first_done, 1)
+  assert.equal(counts.first_failed, undefined)
 })
 
 test('꺼 두면 아무것도 적지 않고, 끄면 남은 기록을 지운다', async () => {
   const off = fresh(false)
-  off.works.emit('end', work()); off.beta.count('retry')
+  off.works.emit('end', work())
+  off.beta.count('retry')
   assert.ok(!fs.existsSync(off.file))
   const on = fresh()
-  on.beta.count('retry'); assert.ok(fs.existsSync(on.file))
-  on.prefs.share = false; on.beta.stop()
-  assert.ok(!fs.existsSync(on.file)); assert.deepEqual(on.beta.view().waiting, [])
+  on.beta.count('retry')
+  assert.ok(fs.existsSync(on.file))
+  on.prefs.share = false
+  on.beta.stop()
+  assert.ok(!fs.existsSync(on.file))
+  assert.deepEqual(on.beta.view().waiting, [])
 })
 
 test('꺼 둔 채 켠 뒤에 설정을 켜면 그때부터 센다', () => {
   const {beta, works, prefs} = fresh(false)
   prefs.share = true
-  works.emit('change', work({state: 'working'})); works.emit('end', work()); works.emit('count', 'restore')
+  works.emit('change', work({state: 'working'}))
+  works.emit('end', work())
+  works.emit('count', 'restore')
   assert.deepEqual(beta.view().waiting[0].counts, {spot: 1, spot_done: 1, restore: 1, work_done: 1, took_under_30s: 1})
 })
 
 test('파일에 다른 것이 적혀 있어도 정한 이름과 정수만 읽는다', () => {
-  const first = fresh(); first.beta.count('retry')
-  fs.writeFileSync(first.file, JSON.stringify({days: {'2027-01-04': {version: SECRETS[0], counts: {retry: 2, foreign: SECRETS[2], spot: SECRETS[0], restore: -1, review: 1e9}}, [SECRETS[1]]: {counts: {retry: 1}}}, sent: [{day: '2027-01-03', counts: {retry: 1}, note: SECRETS[0]}, SECRETS[3]]}))
-  mock.timers.reset(); mock.timers.enable({apis: ['Date'], now: new Date('2027-01-05T09:00:00')})
+  const first = fresh()
+  first.beta.count('retry')
+  fs.writeFileSync(
+    first.file,
+    JSON.stringify({
+      days: {
+        '2027-01-04': {
+          version: SECRETS[0],
+          counts: {retry: 2, foreign: SECRETS[2], spot: SECRETS[0], restore: -1, review: 1e9}
+        },
+        [SECRETS[1]]: {counts: {retry: 1}}
+      },
+      sent: [{day: '2027-01-03', counts: {retry: 1}, note: SECRETS[0]}, SECRETS[3]]
+    })
+  )
+  mock.timers.reset()
+  mock.timers.enable({apis: ['Date'], now: new Date('2027-01-05T09:00:00')})
   delete require.cache[require.resolve('../beta.cjs')]
-  const beta = require('../beta.cjs'); beta.start({works: new EventEmitter(), home: first.home, version: '0.1.0', prefs: () => ({share: true})})
+  const beta = require('../beta.cjs')
+  beta.start({works: new EventEmitter(), home: first.home, version: '0.1.0', prefs: () => ({share: true})})
   const seen = JSON.stringify(beta.view())
   for (const secret of SECRETS) assert.ok(!seen.includes(secret))
   assert.deepEqual(beta.view().waiting, [{schema: 1, version: '0.1.0', day: '2027-01-04', counts: {retry: 2}}])
@@ -87,27 +179,45 @@ test('파일에 다른 것이 적혀 있어도 정한 이름과 정수만 읽는
 
 test('베타가 끝난 날 뒤에는 세지 않고 남은 기록을 지운다', async () => {
   const {beta, file} = fresh()
-  beta.count('retry'); assert.ok(fs.existsSync(file))
+  beta.count('retry')
+  assert.ok(fs.existsSync(file))
   mock.timers.setTime(new Date('2027-04-01T00:00:01').getTime())
-  beta.count('retry'); await beta.send()
+  beta.count('retry')
+  await beta.send()
   assert.ok(!fs.existsSync(file))
-  const late = fresh(true, '2027-06-01T09:00:00'); late.works.emit('end', work())
+  const late = fresh(true, '2027-06-01T09:00:00')
+  late.works.emit('end', work())
   assert.ok(!fs.existsSync(late.file))
 })
 
 test('다시 켤 때 14일 된 대기 기록은 보내기 전에 지우고 보낸 기록은 남긴다', async t => {
   const {home, file} = fresh(true, '2027-01-15T00:00:00')
   const record = {version: '0.1.0', counts: {retry: 1}}
-  fs.writeFileSync(file, JSON.stringify({days: {'2026-12-31': record, '2027-01-01': record, '2027-01-02': record}, sent: [{...record, day: '2026-12-30'}]}))
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      days: {'2026-12-31': record, '2027-01-01': record, '2027-01-02': record},
+      sent: [{...record, day: '2026-12-30'}]
+    })
+  )
   const tried = []
-  t.mock.method(globalThis, 'fetch', async (_, {body}) => { tried.push(JSON.parse(body).day); return {status: 503} })
+  t.mock.method(globalThis, 'fetch', async (_, {body}) => {
+    tried.push(JSON.parse(body).day)
+    return {status: 503}
+  })
   delete require.cache[require.resolve('../beta.cjs')]
   const beta = require('../beta.cjs')
   beta.start({works: new EventEmitter(), home, version: '0.1.0', prefs: () => ({share: true})})
   await beta.send()
   assert.deepEqual(tried, ['2027-01-02'])
-  assert.deepEqual(beta.view().waiting.map(r => r.day), ['2027-01-02'])
-  assert.deepEqual(beta.view().sent.map(r => r.day), ['2026-12-30'])
+  assert.deepEqual(
+    beta.view().waiting.map(r => r.day),
+    ['2027-01-02']
+  )
+  assert.deepEqual(
+    beta.view().sent.map(r => r.day),
+    ['2026-12-30']
+  )
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).days), ['2027-01-02'])
 })
 
@@ -132,8 +242,9 @@ test('새 횟수를 세지 않아도 14일이 되면 다시 보내지 않고 파
 })
 
 test('소스로 켠 앱은 이 파일을 부르지 않는다', () => {
-  const lines = fs.readFileSync(path.join(__dirname, '..', 'main.cjs'), 'utf8').split('\n').filter(line => line.includes("require('./beta.cjs')"))
-  assert.equal(lines.length, 1); assert.match(lines[0], /if \(app\.isPackaged\) try \{ beta = require/)
+  const source = fs.readFileSync(path.join(__dirname, '..', 'main.cjs'), 'utf8')
+  assert.equal(source.split("require('./beta.cjs')").length, 2)
+  assert.match(source, /if \(app\.isPackaged\)\s+try \{\s+beta = require\('\.\/beta\.cjs'\)/)
 })
 
 test('정식 판 묶음에는 이 파일이 들지 않는다', () => {
@@ -147,7 +258,8 @@ test('정식 판 묶음에는 이 파일이 들지 않는다', () => {
 test('정식 판으로 켜면 베타 사용 기록과 임시 파일만 지운다', t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'beta-release-'))
   t.after(() => fs.rmSync(home, {recursive: true, force: true}))
-  const file = require('../beta.cjs').FILE, keep = [file + '.bak', '설정.json', '사용 기록.hwpx']
+  const file = require('../beta.cjs').FILE
+  const keep = [file + '.bak', '설정.json', '사용 기록.hwpx']
   for (const name of [file, file + '.tmp', ...keep]) fs.writeFileSync(path.join(home, name), '{}')
   const {clearBetaFiles} = require('../main.cjs')
   clearBetaFiles(home)
@@ -156,28 +268,63 @@ test('정식 판으로 켜면 베타 사용 기록과 임시 파일만 지운다
 })
 
 test('받는 곳은 정한 모양만 합계에 더하고 받은 글은 두지 않는다', async () => {
-  const beta = require('../beta.cjs'), {default: worker, NAMES, accept} = await import('../../receiver/worker.mjs')
+  const beta = require('../beta.cjs')
+  const {default: worker, NAMES, accept} = await import('../../receiver/worker.mjs')
   assert.deepEqual([...NAMES].sort(), [...beta.NAMES].sort())
   const good = {schema: 1, version: '0.1.0', day: '2027-01-04', counts: {retry: 2, work_done: 3}}
-  assert.deepEqual(accept(good, '2027-01-05'), [['2027-01-04', '0.1.0', 'reports', 1], ['2027-01-04', '0.1.0', 'retry', 2], ['2027-01-04', '0.1.0', 'work_done', 3]])
-  for (const bad of [{...good, note: SECRETS[0]}, {...good, version: SECRETS[0]}, {...good, day: '2027-02-01'}, {...good, day: SECRETS[1]}, {...good, counts: {[SECRETS[2]]: 1}}, {...good, counts: {retry: SECRETS[0]}}, {...good, counts: {retry: 1e9}}, {...good, schema: 2}, [good], null, SECRETS[0]]) assert.equal(accept(bad, '2027-01-05'), null)
-  const bound = [], DB = {prepare: sql => ({sql, bind: (...row) => { bound.push(row); return row }, run: async () => ({results: [{day: '2027-01-04', version: '0.1.0', name: 'retry', n: 2}]})}), batch: async list => list}
-  const ask = (method, body, headers = {}) => worker.fetch(new Request('https://x.example/', {method, body, headers}), {DB, KEY: 'k'.repeat(40)})
-  mock.timers.reset(); mock.timers.enable({apis: ['Date'], now: new Date('2027-01-05T09:00:00+09:00')})
+  assert.deepEqual(accept(good, '2027-01-05'), [
+    ['2027-01-04', '0.1.0', 'reports', 1],
+    ['2027-01-04', '0.1.0', 'retry', 2],
+    ['2027-01-04', '0.1.0', 'work_done', 3]
+  ])
+  for (const bad of [
+    {...good, note: SECRETS[0]},
+    {...good, version: SECRETS[0]},
+    {...good, day: '2027-02-01'},
+    {...good, day: SECRETS[1]},
+    {...good, counts: {[SECRETS[2]]: 1}},
+    {...good, counts: {retry: SECRETS[0]}},
+    {...good, counts: {retry: 1e9}},
+    {...good, schema: 2},
+    [good],
+    null,
+    SECRETS[0]
+  ])
+    assert.equal(accept(bad, '2027-01-05'), null)
+  const bound = []
+  const DB = {
+    prepare: sql => ({
+      sql,
+      bind: (...row) => {
+        bound.push(row)
+        return row
+      },
+      run: async () => ({results: [{day: '2027-01-04', version: '0.1.0', name: 'retry', n: 2}]})
+    }),
+    batch: async list => list
+  }
+  const ask = (method, body, headers = {}) =>
+    worker.fetch(new Request('https://x.example/', {method, body, headers}), {DB, KEY: 'k'.repeat(40)})
+  mock.timers.reset()
+  mock.timers.enable({apis: ['Date'], now: new Date('2027-01-05T09:00:00+09:00')})
   assert.equal((await ask('POST', JSON.stringify(good))).status, 204)
   assert.equal(bound.length, 3)
   assert.equal((await ask('POST', JSON.stringify({...good, who: SECRETS[0]}))).status, 400)
   assert.equal((await ask('POST', '{')).status, 400)
   assert.equal(bound.length, 3)
   assert.equal((await ask('GET')).status, 404)
-  assert.match(await (await ask('GET', undefined, {authorization: `Bearer ${'k'.repeat(40)}`})).text(), /^day,version,name,n\n2027-01-04,0\.1\.0,retry,2$/)
+  assert.match(
+    await (await ask('GET', undefined, {authorization: `Bearer ${'k'.repeat(40)}`})).text(),
+    /^day,version,name,n\n2027-01-04,0\.1\.0,retry,2$/
+  )
   mock.timers.setTime(new Date('2027-04-15T09:00:00+09:00').getTime())
   assert.equal((await ask('POST', JSON.stringify(good))).status, 410)
 })
 
 test('받는 곳은 달력에 없는 날짜에 400을 돌려준다', async () => {
   const {default: worker} = await import('../../receiver/worker.mjs')
-  mock.timers.reset(); mock.timers.enable({apis: ['Date'], now: new Date('2027-03-01T00:00:00+09:00')})
+  mock.timers.reset()
+  mock.timers.enable({apis: ['Date'], now: new Date('2027-03-01T00:00:00+09:00')})
   for (const day of ['2027-02-29', '2027-02-31', '2027-01-00', '2026-13-01']) {
     const body = JSON.stringify({schema: 1, version: '0.1.0', day, counts: {retry: 1}})
     const response = await worker.fetch(new Request('https://x.example/', {method: 'POST', body}), {})
@@ -190,13 +337,21 @@ async function notes() {
   // Wrangler가 글로 불러오는 md만 빈 글로 바꾸어 Node에서 실행한다.
   const source = pages('worker.mjs').replace(/^import policy from .*$/m, "const policy = ''")
   const {default: worker} = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'))
-  mock.timers.reset(); mock.timers.enable({apis: ['Date'], now: new Date('2027-03-31T15:00:00Z')}) // 한국 4월 1일 자정
-  const calls = [], DB = {
+  mock.timers.reset()
+  mock.timers.enable({apis: ['Date'], now: new Date('2027-03-31T15:00:00Z')}) // 한국 4월 1일 자정
+  const calls = []
+  const DB = {
     prepare: sql => {
-      const stmt = {bind: (...args) => { stmt.args = args; return stmt }, run: async () => {
-        calls.push([sql, stmt.args])
-        return {results: [], meta: {changes: 1}}
-      }}
+      const stmt = {
+        bind: (...args) => {
+          stmt.args = args
+          return stmt
+        },
+        run: async () => {
+          calls.push([sql, stmt.args])
+          return {results: [], meta: {changes: 1}}
+        }
+      }
       return stmt
     },
     batch: list => Promise.all(list.map(stmt => stmt.run()))
@@ -226,7 +381,10 @@ test('새 문의를 받을 때도 같은 한국 날짜로 90일 된 글까지 �
 
 test('문의 목록은 예약 정리가 늦어져도 90일 된 글을 제외한다', async () => {
   const {worker, env, calls} = await notes()
-  const response = await worker.fetch(new Request('https://x.example/notes', {headers: {authorization: `Bearer ${env.KEY}`}}), env)
+  const response = await worker.fetch(
+    new Request('https://x.example/notes', {headers: {authorization: `Bearer ${env.KEY}`}}),
+    env
+  )
   assert.equal(response.status, 200)
   assert.match(calls[0][0], /FROM notes WHERE day > \? AND id > \? ORDER BY id LIMIT \?/)
   assert.deepEqual(calls[0][1], ['2027-01-01', 0, 500])
@@ -235,7 +393,11 @@ test('문의 목록은 예약 정리가 늦어져도 90일 된 글을 제외한�
 test('문의 목록은 마지막 접수 번호 다음부터 요청한 수만큼, 최대 500개를 읽는다', async () => {
   const {worker, env, calls} = await notes()
   const headers = {authorization: `Bearer ${env.KEY}`}
-  for (const [query, after, limit] of [['after=501&limit=20', 501, 20], ['limit=900', 0, 500], ['after=-1&limit=abc', 0, 500]]) {
+  for (const [query, after, limit] of [
+    ['after=501&limit=20', 501, 20],
+    ['limit=900', 0, 500],
+    ['after=-1&limit=abc', 0, 500]
+  ]) {
     const response = await worker.fetch(new Request(`https://x.example/notes?${query}`, {headers}), env)
     assert.equal(response.status, 200)
     const [sql, args] = calls.pop()
@@ -254,15 +416,21 @@ test('문의와 베타 기록은 길이가 없거나 작게 적혀도 한도보�
     for (const length of [null, '1']) {
       const headers = new Headers({'content-type': type})
       if (length) headers.set('content-length', length)
-      let pulls = 0, cancelled = false
-      const body = new ReadableStream({
-        pull(controller) {
-          pulls++
-          if (pulls > 2) return controller.close()
-          controller.enqueue(new Uint8Array(pulls === 1 ? max : 1))
+      let pulls = 0
+      let cancelled = false
+      const body = new ReadableStream(
+        {
+          pull(controller) {
+            pulls++
+            if (pulls > 2) return controller.close()
+            controller.enqueue(new Uint8Array(pulls === 1 ? max : 1))
+          },
+          cancel() {
+            cancelled = true
+          }
         },
-        cancel() { cancelled = true }
-      }, {highWaterMark: 0})
+        {highWaterMark: 0}
+      )
       const request = new Request(url, {method: 'POST', body, headers, duplex: 'half'})
       assert.equal(request.headers.get('content-length'), length)
       assert.equal((await target.fetch(request, env)).status, 413)
@@ -292,10 +460,17 @@ test('묶음의 판, 커밋, 베타 여부와 배포할 두 압축 파일을 확
   t.after(() => fs.rmSync(pack, {recursive: true, force: true}))
   const expected = {version: '0.1.2', repoCommit: 'a'.repeat(40), beta: false}
   const hash = text => require('node:crypto').createHash('sha256').update(text).digest('hex')
-  const manifest = {...expected, schoolCommit: 'b'.repeat(40), runtimeFiles: 42, requiredFiles,
-    sourceSha256: hash('소스'), runtimeSha256: hash('실행')}
+  const manifest = {
+    ...expected,
+    schoolCommit: 'b'.repeat(40),
+    runtimeFiles: 42,
+    requiredFiles,
+    sourceSha256: hash('소스'),
+    runtimeSha256: hash('실행')
+  }
   const save = data => fs.writeFileSync(path.join(pack, 'bundle-manifest.json'), JSON.stringify(data))
-  const zip = path.join(pack, 'athena-source-0.1.2.zip'), runtime = path.join(pack, 'runtime.7z')
+  const zip = path.join(pack, 'athena-source-0.1.2.zip')
+  const runtime = path.join(pack, 'runtime.7z')
   save(manifest)
   fs.writeFileSync(zip, '소스')
   fs.writeFileSync(runtime, '실행')
@@ -324,7 +499,8 @@ test('uv.exe에 고지 글이 없으면 누락으로 남기고 두 라이선스 
   const {gather, write} = await import('../notices.mjs')
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'notice-'))
   t.after(() => fs.rmSync(tmp, {recursive: true, force: true}))
-  const runtime = path.join(tmp, 'runtime'), uv = path.join(runtime, 'box', 'uv')
+  const runtime = path.join(tmp, 'runtime')
+  const uv = path.join(runtime, 'box', 'uv')
   fs.mkdirSync(uv, {recursive: true})
   fs.writeFileSync(path.join(uv, 'uv.exe'), '시험')
   assert.deepEqual(gather([runtime])[0].texts, [])

@@ -1,5 +1,6 @@
 """채점표 엑셀(시트 "기준"과 "채점")을 읽어 점검하고, 교사가 정한 점수만 내보낸다. 점수는 정하지 않는다.
-정한 점수는 이 엑셀에 없다. AI가 고칠 수 없게 앱이 일 기록에 따로 둔다(work.cjs의 score)."""
+정한 점수는 이 엑셀에 없다. AI가 고칠 수 없게 앱이 일 기록에 따로 둔다(work/score.cjs의 score)."""
+
 import collections
 import re
 
@@ -16,8 +17,11 @@ QUOTED = re.compile(r'["“]([^"“”]+)["”]|‘([^‘’]+)’')
 def _text(cell) -> str:
     """칸의 글. 답안은 =로 시작할 수 있어(=x+1) 수식으로 들어갔어도 적힌 그대로 읽는다."""
     import sheets
+
     value = cell.value
-    return sheets.plain(int(value) if isinstance(value, float) and value.is_integer() else value, cell.number_format).strip()
+    return sheets.plain(
+        int(value) if isinstance(value, float) and value.is_integer() else value, cell.number_format
+    ).strip()
 
 
 def _bare(text: str) -> str:
@@ -44,7 +48,9 @@ def read(data) -> dict | None:
             for r in range(top + 1, sheet.max_row + 1):
                 row = {name: _text(sheet.cell(r, columns[name])) for name in names}
                 if row["항목"] or row.get("답안"):
-                    lines.append({**row, "spot": f"{at}!{sheet.cell(r, columns['답안']).coordinate}"} if key == "rows" else row)
+                    lines.append(
+                        {**row, "spot": f"{at}!{sheet.cell(r, columns['답안']).coordinate}"} if key == "rows" else row
+                    )
             break
     return {"rubric": [], **found} if "rows" in found else None
 
@@ -56,7 +62,9 @@ def check(data) -> dict | None:
         return None
     issues, items, rows = [], {}, found["rows"]
     if not found["rubric"]:
-        issues.append(f"기준 시트가 없거나 비어 있어 점수를 정할 수 없습니다. 머리 칸이 {', '.join(RUBRIC)}인 시트를 채점표에 넣어 달라고 해 주세요.")
+        issues.append(
+            f"기준 시트가 없거나 비어 있어 점수를 정할 수 없습니다. 머리 칸이 {', '.join(RUBRIC)}인 시트를 채점표에 넣어 달라고 해 주세요."
+        )
     for item in found["rubric"]:
         name, most = item["항목"], _number(item["배점"])
         item["배점"] = most if most and most > 0 else None
@@ -73,7 +81,9 @@ def check(data) -> dict | None:
         if not row["학번"] and not row["이름"]:
             row["blocked"] = "학번과 이름이 비어 있어 누구의 답안인지 알 수 없습니다."
         elif seats[row["학번"], row["이름"], row["항목"]] > 1:
-            row["blocked"] = f"학번과 이름, 항목이 같은 줄이 겹쳐 점수를 정할 수 없습니다. 채점표에서 {'겹친 줄을 고쳐' if row['학번'] else '학번을 채워'} 주세요."
+            row["blocked"] = (
+                f"학번과 이름, 항목이 같은 줄이 겹쳐 점수를 정할 수 없습니다. 채점표에서 {'겹친 줄을 고쳐' if row['학번'] else '학번을 채워'} 주세요."
+            )
         elif not row["배점"]:
             row["blocked"] = "기준에서 이 항목의 배점을 알 수 없어 점수를 정할 수 없습니다."
         else:
@@ -111,7 +121,11 @@ def save(data, scores: dict[str, dict], target: str) -> None:
     """정한 점수만 담는다. scores는 줄의 자리(spot)마다 {score, hint(정할 때의 제안), at(정한 때)}이다."""
     found, book = check(data), Workbook()
     items = list(dict.fromkeys(item["항목"] for item in found["rubric"]))
-    done = {(row["학번"], row["이름"], row["항목"]): scores[row["spot"]]["score"] for row in found["rows"] if row["spot"] in scores}
+    done = {
+        (row["학번"], row["이름"], row["항목"]): scores[row["spot"]]["score"]
+        for row in found["rows"]
+        if row["spot"] in scores
+    }
     sheet = book.active
     sheet.title = "점수"
     sheet.append(["학번", "이름", *items, "합계"])
@@ -124,6 +138,17 @@ def save(data, scores: dict[str, dict], target: str) -> None:
     for row in found["rows"]:
         if mine := scores.get(row["spot"]):
             hint = _number(mine["hint"])
-            sheet.append([row["학번"], row["이름"], row["항목"], mine["hint"] if hint is None else hint, mine["score"], mine["at"], row["배점"], row["채점 기준"]])
+            sheet.append(
+                [
+                    row["학번"],
+                    row["이름"],
+                    row["항목"],
+                    mine["hint"] if hint is None else hint,
+                    mine["score"],
+                    mine["at"],
+                    row["배점"],
+                    row["채점 기준"],
+                ]
+            )
     setuk.neat(sheet, (12, 12, 16, 10, 10, 18, 10, 70))
     setuk._write(target, book.save)

@@ -1,4 +1,5 @@
 """hwpx-school MCP를 지금 작업의 폴더 안에서만 움직이게 띄운다. hwpx-school의 파이썬으로 실행한다."""
+
 import functools
 import json
 import os
@@ -18,28 +19,56 @@ WORK = Path(os.environ.get("SCHOOL_WORK_DIR", ""))
 if not WORK.is_absolute() or not WORK.is_dir():
     sys.exit("SCHOOL_WORK_DIR이 없어 띄우지 않습니다.")
 WORK = WORK.resolve()
-FILES = {"manuscript", "hwp_file", "previous_dir", "edited_hwpx", "form_file", "plan_json", "fill_json", "names_file", "source_file",
-         "last_result_file", "rules_json", "first_file", "second_file", "body_json", "last_year_json", "source", "blank_form", "plan_md",
-         "document", "out_file", "out_dir"}
-# 교사가 넣은 사진의 원본(사진1.jpg). 앱의 자리라 AI의 도구로는 읽지 못한다. 엔진은 그림을 원고나 계획 파일 옆에서 찾는다.
+FILES = {
+    "manuscript",
+    "hwp_file",
+    "previous_dir",
+    "edited_hwpx",
+    "form_file",
+    "plan_json",
+    "fill_json",
+    "names_file",
+    "source_file",
+    "last_result_file",
+    "rules_json",
+    "first_file",
+    "second_file",
+    "body_json",
+    "last_year_json",
+    "source",
+    "blank_form",
+    "plan_md",
+    "document",
+    "out_file",
+    "out_dir",
+}
+# 교사가 넣은 사진의 원본(사진1.jpg). 앱의 자리라 AI의 도구로는 읽지 못한다. 엔진은 그림을 원고나 계획 파일 옆에서
+# 찾는다.
 PICTURES = Path(os.environ.get("SCHOOL_PICTURES") or WORK.parent / "그림 없음")
 PLANS = {"manuscript", "plan_json"}  # 그림을 받는 인자: 시험지·학습지·수행평가의 원고, 보고서의 계획
 WAIT = 60 * 45  # 앱의 답을 기다리는 시간(초). office.py의 WAIT와 같다.
 NAMES = {"kit", "form", "name", "standard"}  # 등록된 양식 이름. 경로로는 받지 않는다.
 # 실명 대응은 앱이 맡는다. AI가 부르면 대응표 자리가 드러난다.
-# exam_form_check는 등록 중인 양식(.초안)을 찾지 못해 없다고 하거나 다른 양식을 보고 다 됐다고 한다. 같은 점검은 exam_kit_finish가 한다.
-HIDDEN = {"pseudonymize_document", "restore_real_names", "exam_form_check"}
+# exam_patch(고친 글만 바꿔 끼우기)는 글자 폭이 같은 수식이나 띄어쓰기를 고친 것을 못 보고도 다 됐다고 하고, 도형이 든 시험지에서는
+# 멈춘다. 시험지는 늘 exam_build로 다시 짠다.
+# exam_form_check는 등록 중인 양식(.초안)을 찾지 못해 없다고 하거나 다른 양식을 보고 다 됐다고 한다. 같은 점검은
+# exam_kit_finish가 한다.
+HIDDEN = {"pseudonymize_document", "restore_real_names", "exam_form_check", "exam_patch"}
 engines.output_dir = lambda: WORK / "작업"
-# 학교 양식 설정은 이 일의 폴더에 두고 쓴다. 작업 폴더 안에 두면 앱이 이름을 가리며 파일을 고쳐, 내용으로 고정한 원안지가 달라진다.
+# 학교 양식 설정은 이 일의 폴더에 두고 쓴다. 작업 폴더 안에 두면 앱이 이름을 가리며 파일을 고쳐, 내용으로 고정한
+# 원안지가 달라진다.
 # 모든 일에서 쓸 것은 등록을 마칠 때 앱이 가져가 다음 일의 이 자리에 놓는다. PC의 공용 양식 폴더는 건드리지 않는다.
 engines.home_dir = lambda: WORK / "작업"
 engines.forms_dir = lambda: WORK / "학교양식"
 KIT_FILES = ("kit.json", "habits.json", "rules.json", "결정표.md")  # 등록하며 AI가 쓰는 파일. 해부.md는 읽기만 한다.
 # 등록을 마치기 전에 kit.json을 본다. 값의 꼴(묶음·목록·수·글)을 이 양식의 초안과 엔진의 합성 견본에 견준다.
-# 꼴이 틀린 값은 양식 검사를 그냥 지나가고 시험지를 만들 때에야 파이썬 오류로 멈춘다. 읽다가 난 오류도 까닭 한 줄로 준다.
-# 양식 검사까지 지나면 짧은 원고로 시험지를 한 번 짜 본다(렌더 없이, 한글 없이 1초 안쪽). 등록을 마쳤다고 조판이 되는 것은 아니어서,
+# 꼴이 틀린 값은 양식 검사를 그냥 지나가고 시험지를 만들 때에야 파이썬 오류로 멈춘다. 읽다가 난 오류도 까닭 한 줄로
+# 준다.
+# 양식 검사까지 지나면 짧은 원고로 시험지를 한 번 짜 본다(렌더 없이, 한글 없이 1초 안쪽). 등록을 마쳤다고 조판이 되는
+# 것은 아니어서,
 # 번호 견본이나 세트 표지처럼 조판할 때에야 읽는 값은 여기서만 걸린다. 조판이 멈추거나 문항 머리를 못 찾을 때만 막는다.
-# 머리 값으로 채운 자리와 문서 검사 결과는 알리기만 한다. 양식마다 적는 것이 달라, 값으로 따져 막으면 맞는 양식을 막는다(두 번 그랬다).
+# 머리 값으로 채운 자리와 문서 검사 결과는 알리기만 한다. 양식마다 적는 것이 달라, 값으로 따져 막으면 맞는 양식을
+# 막는다(두 번 그랬다).
 CHECK = """import json, sys, traceback
 from pathlib import Path
 from exam_kit import kit, onboard
@@ -109,24 +138,53 @@ os.environ["HWPX_SCHOOL_HOME"] = str(WORK / "작업")
 
 
 if PYTHON := os.environ.get("SCHOOL_PYTHON"):  # 설치한 앱에는 uv가 없다. 엔진을 앱에 든 파이썬으로 바로 돌린다
+
     def run(engine: str, args: list[str], *, timeout: int = engines.SHORT, module: bool = True) -> engines.Run:
         # module이 아니면 args는 "python"으로 시작한다
         try:
-            done = subprocess.run([PYTHON, "-X", "utf8", "-W", "ignore", *(["-m", *args] if module else args[1:])], cwd=engines.repo_root() / engine,
-                                  capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
+            done = subprocess.run(
+                [PYTHON, "-X", "utf8", "-W", "ignore", *(["-m", *args] if module else args[1:])],
+                cwd=engines.repo_root() / engine,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                stdin=subprocess.DEVNULL,
+            )
         except subprocess.TimeoutExpired:
             return engines.Run(124, "", "TIMEOUT", timed_out=True)
         return engines.Run(done.returncode, done.stdout, done.stderr)
+
     engines.run, engines.uv_path, engines.sync = run, lambda: PYTHON, lambda engine: engines.Run(0, "", "")
 
 ROOM = ContextVar("room")  # 이번 호출만 쓰는 임시 자리
+SCRIPT = ContextVar("script")  # 이번 호출이 받은 원고의 자리
 AWAY = ContextVar("away")  # 이번 호출에서 일 폴더 밖의 파일을 열려다 막힌 엔진
-if not os.environ.get("SCHOOL_OPEN"):  # 보호를 끈 일은 그대로 돌린다. 켠 일의 엔진은 일 폴더와 임시 자리의 파일만 연다(fence.py)
-    def fenced(engine: str, args: list[str], *, timeout: int = engines.SHORT, module: bool = True, plain=engines.run) -> engines.Run:
-        done = plain(engine, ["python", "-W", "ignore", str(Path(__file__).with_name("fence.py")), ROOM.get(), str(WORK), *(["-m", *args] if module else args[1:])], timeout=timeout, module=False)
-        if "이 일의 폴더 밖의 파일" in done.text:  # 엔진은 권한 오류를 한글에서 열려 있는 것으로 알린다. confine이 까닭을 알리게 한다
+# 보호를 끈 일은 그대로 돌린다. 켠 일의 엔진은 일 폴더와 임시 자리의 파일만 연다(fence.py)
+if not os.environ.get("SCHOOL_OPEN"):
+
+    def fenced(
+        engine: str, args: list[str], *, timeout: int = engines.SHORT, module: bool = True, plain=engines.run
+    ) -> engines.Run:
+        done = plain(
+            engine,
+            [
+                "python",
+                "-W",
+                "ignore",
+                str(Path(__file__).with_name("fence.py")),
+                ROOM.get(),
+                str(WORK),
+                *(["-m", *args] if module else args[1:]),
+            ],
+            timeout=timeout,
+            module=False,
+        )
+        # 엔진은 권한 오류를 한글에서 열려 있는 것으로 알린다. confine이 까닭을 알리게 한다
+        if "이 일의 폴더 밖의 파일" in done.text:
             AWAY.get().append(engine)
         return done
+
     engines.run = fenced
 
 
@@ -169,12 +227,26 @@ def confine(function, files=FILES):
                     continue
                 if key in files:
                     given[key] = inside(value)
-                elif key in NAMES and (set(value) & set("/\\:") or ".." in value):  # 경로 탓으로 돌리면 AI가 엉뚱한 인자(out_dir)를 고친다
-                    return Answer("멈춤", f"{key}에는 파일 자리가 아니라 등록한 양식의 이름만 적습니다(받은 값: {value}). 등록한 이름은 list_school_forms로 보고, 등록한 양식의 기본 서식을 쓰려면 {key}를 비웁니다.").as_dict()
-                elif key == "text" and "\n" not in value.strip() and len(value) < 260 and (WORK / os.path.expanduser(os.path.expandvars(value.strip()))).is_file():
-                    given[key] = inside(value)  # 실제로 있는 파일일 때만 경로다. "1. 관련: 계획.hwpx" 같은 한 줄 본문은 글이다.
+                elif key in NAMES and (
+                    set(value) & set("/\\:") or ".." in value
+                ):  # 경로 탓으로 돌리면 AI가 엉뚱한 인자(out_dir)를 고친다
+                    return Answer(
+                        "멈춤",
+                        f"{key}에는 파일 자리가 아니라 등록한 양식의 이름만 적습니다(받은 값: {value}). 등록한 이름은 list_school_forms로 보고, 등록한 양식의 기본 서식을 쓰려면 {key}를 비웁니다.",
+                    ).as_dict()
+                elif (
+                    key == "text"
+                    and "\n" not in value.strip()
+                    and len(value) < 260
+                    and (WORK / os.path.expanduser(os.path.expandvars(value.strip()))).is_file()
+                ):
+                    # 실제로 있는 파일일 때만 경로다. "1. 관련: 계획.hwpx" 같은 한 줄 본문은 글이다.
+                    given[key] = inside(value)
+            if "manuscript" in given:
+                SCRIPT.set(Path(given["manuscript"]).resolve())  # 사진이 든 원고는 beside가 임시 자리로 옮긴다
             room = tempfile.mkdtemp()
-            ROOM.set(room); AWAY.set([])
+            ROOM.set(room)
+            AWAY.set([])
             try:
                 beside(given, room)
                 out = function(**given)
@@ -184,13 +256,21 @@ def confine(function, files=FILES):
             finally:
                 shutil.rmtree(room, ignore_errors=True)
         except PermissionError:
-            return Answer("멈춤", "지금 작업 폴더 밖의 파일은 쓸 수 없습니다. '자료/이름', '작업/이름', '결과/이름'으로 적고, 원고와 계획, 서식 설정 안에 적는 그림과 문서도 이 폴더의 것만 적으세요.").as_dict()
+            return Answer(
+                "멈춤",
+                "지금 작업 폴더 밖의 파일은 쓸 수 없습니다. '자료/이름', '작업/이름', '결과/이름'으로 적고, 원고와 계획, 서식 설정 안에 적는 그림과 문서도 이 폴더의 것만 적으세요.",
+            ).as_dict()
+
     return wrapped
 
 
 def _kit(name: str, file: str = "") -> Path:
     """등록 중인 원안지는 '.초안' 아래에 둔다. 덜 끝낸 설정이 등록된 양식으로 잡히면 다른 시험지 도구가 그것으로 일하다 깨진다."""
-    if not name.strip() or file not in ("", "해부.md", *KIT_FILES) and not (file.endswith(".빈칸.json") and not set(file) & set("/\\:")):
+    if (
+        not name.strip()
+        or file not in ("", "해부.md", *KIT_FILES)
+        and not (file.endswith(".빈칸.json") and not set(file) & set("/\\:"))
+    ):
         raise ValueError(f"양식 이름과 파일 이름({', '.join(KIT_FILES)}, 해부.md, 서식 이름.빈칸.json)을 확인하세요.")
     draft = engines.forms_dir() / ".초안" / name.strip()
     return (draft if draft.exists() else engines.forms_dir() / name.strip()) / file
@@ -207,6 +287,7 @@ def _is_form(name: str) -> bool:
 def _keep(name: str) -> str:
     """다음 일에서도 쓰게 앱의 학교 양식에 넣어 달라고 한다. office.py의 _app과 같은 통로."""
     import http.client
+
     try:
         place = json.loads((WORK / "앱.json").read_text(encoding="utf-8"))
         line = http.client.HTTPConnection("127.0.0.1", place["port"], timeout=WAIT)
@@ -220,7 +301,10 @@ def _keep(name: str) -> str:
 def _marked(*names: str) -> dict | None:
     """가린 표시([학생1])는 이 일에서만 통해, 그런 이름의 양식은 다 등록해도 앱이 학교 양식에 넣지 않는다(school.cjs의 saveKit). 시작할 때 알린다."""
     if any(re.search(r"\[[가-힣]{1,6}\d+\]", name) for name in names):
-        return Answer("멈춤", "양식 이름에 [학생1] 같은 가린 표시가 들어 있습니다. 표시가 없는 다른 이름(예: 가온고-지필평가)으로 등록합니다.").as_dict()
+        return Answer(
+            "멈춤",
+            "양식 이름에 [학생1] 같은 가린 표시가 들어 있습니다. 표시가 없는 다른 이름(예: 가온고-지필평가)으로 등록합니다.",
+        ).as_dict()
 
 
 @server.mcp.tool(title="원안지 등록 시작")
@@ -232,18 +316,27 @@ def exam_kit_draft(form_file: str, name: str) -> dict:
         return marked
     folder = engines.forms_dir() / ".초안" / name.strip()
     if _kit(name).exists():
-        return Answer("멈춤", f"'{name}'은 이미 있습니다. exam_kit_read로 이어서 하거나 다른 이름으로 시작합니다.").as_dict()
+        return Answer(
+            "멈춤", f"'{name}'은 이미 있습니다. exam_kit_read로 이어서 하거나 다른 이름으로 시작합니다."
+        ).as_dict()
     folder.mkdir(parents=True)
     try:
         form = shutil.copy2(form_file, folder)
-        for args in (["scan", form, "--out", str(folder / "해부.md")], ["draft", form, "--name", name.strip(), "--out", str(folder)]):
+        for args in (
+            ["scan", form, "--out", str(folder / "해부.md")],
+            ["draft", form, "--name", name.strip(), "--out", str(folder)],
+        ):
             done = engines.run("exam", ["exam_kit.onboard", *args])
             if done.code:
                 raise OSError(done.text)
     except OSError as error:  # 이번에 만든 폴더만 치운다
         shutil.rmtree(folder)
         return stopped(str(error)).as_dict()
-    return Answer("완성", "해부 보고와 설정 초안을 만들었습니다. " + done.text[-1500:], 파일={"해부 보고": "해부.md", "설정 초안": "kit.json"}).as_dict()
+    return Answer(
+        "완성",
+        "해부 보고와 설정 초안을 만들었습니다. " + done.text[-1500:],
+        파일={"해부 보고": "해부.md", "설정 초안": "kit.json"},
+    ).as_dict()
 
 
 @server.mcp.tool(title="원안지 등록 파일 읽기")
@@ -251,8 +344,13 @@ def exam_kit_read(name: str, file: str, start: int = 0) -> dict:
     """등록 중이거나 등록한 시험지 양식의 파일을 읽는다. file은 해부.md, kit.json, habits.json, rules.json, 결정표.md, 견본.json 가운데 하나. 길면 start로 이어 읽는다.
     견본.json은 가상 양식 하나를 끝까지 채운 kit.json(학교-등록 안내의 합성 킷)이다. 값의 꼴은 여기서 보고, 값 자체는 받은 양식에서 정한다. 인터넷에서 찾지 않는다.
     form_register로 넣은 서식 설정의 kit.json과 빈칸 목록('서식 이름.빈칸.json')도 이것으로 읽는다."""
-    text = (engines.repo_root() / "exam/kits/synthetic/kit.json" if file == "견본.json" else _kit(name, file)).read_text(encoding="utf-8")
-    return {"글": text[start:start + 30000], **({"이어 읽을 start": start + 30000} if len(text) > start + 30000 else {})}
+    text = (
+        engines.repo_root() / "exam/kits/synthetic/kit.json" if file == "견본.json" else _kit(name, file)
+    ).read_text(encoding="utf-8")
+    return {
+        "글": text[start : start + 30000],
+        **({"이어 읽을 start": start + 30000} if len(text) > start + 30000 else {}),
+    }
 
 
 @server.mcp.tool(title="원안지 등록 파일 쓰기")
@@ -261,8 +359,15 @@ def exam_kit_write(name: str, file: str, content: str) -> str:
     form_register로 넣은 서식 설정은 칸 이름을 짝지은 kit.json만 이것으로 쓴다."""
     if file not in KIT_FILES or not _kit(name, "kit.json").exists():
         raise ValueError(f"exam_kit_draft나 form_register로 시작한 양식의 {', '.join(KIT_FILES)}만 쓸 수 있습니다.")
-    if file == "kit.json" and ("서식" in json.loads(content)) != _is_form(name) or _is_form(name) and file != "kit.json":
-        raise ValueError("시험지 양식과 서식 설정은 서로 바꿔 쓸 수 없습니다. 서식 설정에는 \"서식\"이 든 kit.json만 씁니다.")
+    if (
+        file == "kit.json"
+        and ("서식" in json.loads(content)) != _is_form(name)
+        or _is_form(name)
+        and file != "kit.json"
+    ):
+        raise ValueError(
+            '시험지 양식과 서식 설정은 서로 바꿔 쓸 수 없습니다. 서식 설정에는 "서식"이 든 kit.json만 씁니다.'
+        )
     if file.endswith(".json"):
         json.loads(content)
     _kit(name, file).write_text(content, encoding="utf-8")
@@ -278,66 +383,100 @@ def exam_kit_finish(name: str) -> dict:
         return tools["form_check_mapping"].fn(kit=name)
     done = engines.run("exam", ["python", "-c", CHECK, str(_kit(name))], module=False)
     if done.code:
-        return Answer("확인할 곳 있음", "아직 등록을 마칠 수 없습니다. 값의 꼴은 exam_kit_read의 견본.json에서 보고, 고친 뒤 다시 부릅니다.", 고칠_곳=[done.text[:2000]]).as_dict()
+        return Answer(
+            "확인할 곳 있음",
+            "아직 등록을 마칠 수 없습니다. 값의 꼴은 exam_kit_read의 견본.json에서 보고, 고친 뒤 다시 부릅니다.",
+            고칠_곳=[done.text[:2000]],
+        ).as_dict()
     if _kit(name).parent.name == ".초안":
         if (engines.forms_dir() / name.strip()).exists():
-            return Answer("멈춤", f"'{name.strip()}'은 이미 있는 다른 양식의 이름입니다. 다른 이름으로 다시 시작합니다.").as_dict()
+            return Answer(
+                "멈춤", f"'{name.strip()}'은 이미 있는 다른 양식의 이름입니다. 다른 이름으로 다시 시작합니다."
+            ).as_dict()
         shutil.move(_kit(name), engines.forms_dir() / name.strip())
     return Answer("완성", f"'{name.strip()}' 등록을 마쳤습니다. {_keep(name)} {done.stdout.strip()}".strip()).as_dict()
 
 
 def keep(function, check):
     """서식의 칸이 다 맞으면(form_check_mapping이 완성) 시험지 양식처럼 학교 양식에 넣는다. 보기 글을 자리로 바꾼 뒤(form_mark)에도 다시 본다."""
+
     @functools.wraps(function)
     def wrapped(**given):
         out = function(**given)
-        if out.get("상태") == "완성" and (_kit(given["kit"]) / "kit.json").exists() and not (_kit(given["kit"]) / ".놓음").exists() \
-                and (function is check or check(kit=given["kit"]).get("상태") == "완성"):
+        if (
+            out.get("상태") == "완성"
+            and (_kit(given["kit"]) / "kit.json").exists()
+            and not (_kit(given["kit"]) / ".놓음").exists()
+            and (function is check or check(kit=given["kit"]).get("상태") == "완성")
+        ):
             out["안내"] += " " + _keep(given["kit"])
         return out
+
     return wrapped
 
 
 def own(function):
     """시험지 양식이나 학교 양식에서 온 설정과 같은 이름으로는 서식을 등록하지 않는다. 그 설정의 kit.json을 고쳐 쓰게 되어 둘 다 깨진다."""
+
     @functools.wraps(function)
     def wrapped(**given):
         if marked := _marked(given["kit"], given.get("name") or ""):
             return marked
         folder = _kit(given["kit"])
         if (folder / "kit.json").exists() and not _is_form(given["kit"]) or (folder / ".놓음").exists():
-            return Answer("멈춤", f"'{given['kit']}'은 이미 있는 다른 양식의 이름입니다. 다른 이름으로 등록합니다.").as_dict()
+            return Answer(
+                "멈춤", f"'{given['kit']}'은 이미 있는 다른 양식의 이름입니다. 다른 이름으로 등록합니다."
+            ).as_dict()
         return function(**given)
+
     return wrapped
 
 
 def shelf(function):
     """교사가 '학교 양식' 창에 넣은 빈 양식은 양식 폴더에 있다. 등록한 설정만 세면 학교 양식이 없다고 답하게 된다."""
+
     @functools.wraps(function)
     def wrapped(**given):
         out = function(**given)
         forms = sorted(f.name for f in (WORK / "양식").glob("*") if f.is_file() and not f.name.startswith("."))
         if forms and "안내" in out:
-            out["안내"] += f" 교사가 학교 양식 창에 넣어 둔 빈 양식(양식 폴더. form_copy로 사본을 만들어 채운다): {', '.join(forms)}."
+            out["안내"] += (
+                f" 교사가 학교 양식 창에 넣어 둔 빈 양식(양식 폴더. form_copy로 사본을 만들어 채운다): {', '.join(forms)}."
+            )
         return out
+
     return wrapped
 
 
 def deliver(function):
     """도구는 작업 폴더에서 만들고, 답의 '파일'에 적힌 문서만 결과 폴더 바로 아래에 사본으로 둔다. 앱은 거기 있는 문서만 교사에게 보인다.
     한 장씩 만든 낱장 폴더, 바뀐 곳을 칠한 확인본, 덮어쓸 때 남는 .bak은 작업 폴더에 남는다."""
+
     @functools.wraps(function)
     def wrapped(**given):
-        draft = False  # AI가 작업 폴더를 짚어 만든 것은 다른 문서에 쓸 중간 파일이다. 결과에 올리면 교사에게 문서로 보인다
+        # AI가 작업 폴더를 짚어 만든 것은 다른 문서에 쓸 중간 파일이다. 결과에 올리면 교사에게 문서로 보인다
+        draft = False
+        if function.__name__ == "exam_build":
+            given.pop("out_dir", None)  # 늘 '작업/원고 이름'에서 짠다. 앱이 거기서 짠 원고를 찾는다
         for key in ("out_file", "out_dir"):  # 결과 폴더나 다른 곳에 만들라고 해도 작업 폴더에서 만든다
             if isinstance(given.get(key), str) and (path := Path(given[key])).is_relative_to(WORK / "작업"):
                 draft = True
             elif isinstance(given.get(key), str):
-                given[key] = None if path in (WORK, WORK / "결과") else str(WORK / "작업" / (path.relative_to(WORK / "결과") if path.is_relative_to(WORK / "결과") else path.name))
+                given[key] = (
+                    None
+                    if path in (WORK, WORK / "결과")
+                    else str(
+                        WORK
+                        / "작업"
+                        / (path.relative_to(WORK / "결과") if path.is_relative_to(WORK / "결과") else path.name)
+                    )
+                )
         out = function(**given)
         if draft:
             if out.get("파일"):
-                out["안내"] = f"{out.get('안내', '')} 작업 폴더에 만들어 교사에게는 보이지 않는다. 교사에게 줄 문서면 out_file이나 out_dir 없이 다시 만든다."
+                out["안내"] = (
+                    f"{out.get('안내', '')} 작업 폴더에 만들어 교사에게는 보이지 않는다. 교사에게 줄 문서면 out_file이나 out_dir 없이 다시 만든다."
+                )
             return out
         files, kept = out.get("파일") or {}, []
         for label, made in list(files.items()):
@@ -345,17 +484,64 @@ def deliver(function):
                 del files[label]  # 만들지 않은 파일을 만들었다고 적는 도구가 있다
         if not any(Path(made).is_file() and made.lower().endswith(".hwpx") for made in files.values()):
             # 한 사람 것만 만들어 모아 찍을 파일이 없으면 폴더에 만든 낱장이 결과다
-            files |= {file.stem: str(file) for made in files.values() if Path(made).is_dir() for file in sorted(Path(made).glob("*.hwpx"))}
+            files |= {
+                file.stem: str(file)
+                for made in files.values()
+                if Path(made).is_dir()
+                for file in sorted(Path(made).glob("*.hwpx"))
+            }
         for label, made in list(files.items()):
             file = Path(made)
-            if file.is_file() and file.suffix.lower() == ".hwpx" and "확인본" not in label:  # 한글과 함께 나온 워드 사본은 작업 폴더에 둔다. 교사가 바라면 AI가 결과로 옮긴다
+            # 한글과 함께 나온 워드 사본은 작업 폴더에 둔다. 교사가 바라면 AI가 결과로 옮긴다
+            if file.is_file() and file.suffix.lower() == ".hwpx" and "확인본" not in label:
                 # '모아찍기.hwpx'처럼 어느 일에나 같은 이름은 만든 폴더 이름을 붙여, 다른 명단으로 만든 것을 덮지 않는다
-                name = file.name if file.parent in (WORK / "작업", WORK / "결과") or file.parent.name in file.stem else f"{file.parent.name} {file.name}"
+                name = (
+                    file.name
+                    if file.parent in (WORK / "작업", WORK / "결과") or file.parent.name in file.stem
+                    else f"{file.parent.name} {file.name}"
+                )
                 files[label] = str(file if file.parent == WORK / "결과" else shutil.copy2(file, WORK / "결과" / name))
                 kept.append(Path(files[label]).name)
         if kept:
-            out["안내"] = f"{out.get('안내', '')} 결과 폴더에 둔 문서: {', '.join(kept)}. 교사에게는 이것만 보이고, 다른 파일은 작업 폴더에 있다."
+            out["안내"] = (
+                f"{out.get('안내', '')} 결과 폴더에 둔 문서: {', '.join(kept)}. 교사에게는 이것만 보이고, 다른 파일은 작업 폴더에 있다."
+            )
         return out
+
+    return wrapped
+
+
+def scripted(function):
+    """짤 때의 원고를 '작업/원고 이름/짠 원고' 아래에, 작업 폴더에서 있던 자리 그대로 둔다. 앱이 판마다 적어 두었다가 교사가 되돌리면 원고도 되돌린다(work/exam.cjs)."""
+
+    @functools.wraps(function)
+    def wrapped(**given):
+        source = SCRIPT.get()
+        text = source.read_bytes() if source.is_file() else None
+        out = function(**given)
+        if out.get("파일"):
+            drafts = (WORK / "작업").resolve()
+            kept = drafts / source.stem / "짠 원고"
+            shutil.rmtree(kept, ignore_errors=True)
+            copy = kept / (source.relative_to(drafts) if source.is_relative_to(drafts) else source.name)
+            copy.parent.mkdir(parents=True)
+            copy.write_bytes(text)
+        return out
+
+    return wrapped
+
+
+def named(function):
+    """원안지에서 바꾼 원고는 모두 '원고.md'라 시험지마다 이름이 같다. 원안지의 이름을 붙여 서로 다른 시험지가 되게 한다."""
+
+    @functools.wraps(function)
+    def wrapped(**given):
+        out = function(**given)
+        made = Path((out.get("파일") or {}).get("문제 원고") or "")
+        if made.name == "원고.md" and made.is_file():
+            out["파일"]["문제 원고"] = str(made.replace(made.with_name(f"{made.parent.name}.md")))
+        return out
+
     return wrapped
 
 
@@ -363,14 +549,30 @@ tools = server.mcp._tool_manager._tools
 for name in HIDDEN:
     tools.pop(name, None)
 for tool in tools.values():
-    unknown = {k for k in tool.parameters.get("properties", {}) if k.endswith(("_file", "_dir", "_json", "_md", "_hwpx", "_path"))} - FILES
+    unknown = {
+        k
+        for k in tool.parameters.get("properties", {})
+        if k.endswith(("_file", "_dir", "_json", "_md", "_hwpx", "_path"))
+    } - FILES
     if unknown:
         sys.exit(f"막을 줄 모르는 경로 인자가 있어 띄우지 않습니다: {tool.name} {unknown}")
 check = tools["form_check_mapping"].fn
-wraps = {"form_check_mapping": lambda fn: keep(fn, check), "form_mark": lambda fn: keep(fn, check), "form_register": own, "check_setup": shelf, "list_school_forms": shelf}
+wraps = {
+    "form_check_mapping": lambda fn: keep(fn, check),
+    "form_mark": lambda fn: keep(fn, check),
+    "form_register": own,
+    "check_setup": shelf,
+    "list_school_forms": shelf,
+    "exam_build": scripted,
+    "exam_from_hwp": named,
+}
 for tool in tools.values():
     made = wraps.get(tool.name, lambda fn: fn)(tool.fn)
-    # 시험지 도구의 form은 양식 이름이 아니라 원안지 파일이다. 이름으로 보고 막으면 작업 폴더 안의 양식도 "폴더 밖"이라며 거절한다.
-    tool.fn = confine(deliver(made) if {"out_file", "out_dir"} & set(tool.parameters.get("properties", {})) else made, FILES | {"form"} if tool.name.startswith("exam_") else FILES)
+    # 시험지 도구의 form은 양식 이름이 아니라 원안지 파일이다. 이름으로 보고 막으면 작업 폴더 안의 양식도 "폴더
+    # 밖"이라며 거절한다.
+    tool.fn = confine(
+        deliver(made) if {"out_file", "out_dir"} & set(tool.parameters.get("properties", {})) else made,
+        FILES | {"form"} if tool.name.startswith("exam_") else FILES,
+    )
 if __name__ == "__main__":
     server.main()

@@ -1,4 +1,5 @@
 """윈도 AppContainer와 Job Object로 프로그램 하나를 가둬 켠다. box.py만 부른다. 관리자 권한을 쓰지 않는다."""
+
 import ctypes
 import ctypes.wintypes as wt
 import msvcrt
@@ -21,17 +22,35 @@ class SID_AND_ATTRIBUTES(ctypes.Structure):
 
 
 class SECURITY_CAPABILITIES(ctypes.Structure):
-    _fields_ = [("AppContainerSid", PSID), ("Capabilities", ctypes.POINTER(SID_AND_ATTRIBUTES)),
-                ("CapabilityCount", wt.DWORD), ("Reserved", wt.DWORD)]
+    _fields_ = [
+        ("AppContainerSid", PSID),
+        ("Capabilities", ctypes.POINTER(SID_AND_ATTRIBUTES)),
+        ("CapabilityCount", wt.DWORD),
+        ("Reserved", wt.DWORD),
+    ]
 
 
 class STARTUPINFOW(ctypes.Structure):
-    _fields_ = [("cb", wt.DWORD), ("lpReserved", wt.LPWSTR), ("lpDesktop", wt.LPWSTR), ("lpTitle", wt.LPWSTR),
-                ("dwX", wt.DWORD), ("dwY", wt.DWORD), ("dwXSize", wt.DWORD), ("dwYSize", wt.DWORD),
-                ("dwXCountChars", wt.DWORD), ("dwYCountChars", wt.DWORD), ("dwFillAttribute", wt.DWORD),
-                ("dwFlags", wt.DWORD), ("wShowWindow", wt.WORD), ("cbReserved2", wt.WORD),
-                ("lpReserved2", ctypes.c_void_p), ("hStdInput", wt.HANDLE), ("hStdOutput", wt.HANDLE),
-                ("hStdError", wt.HANDLE)]
+    _fields_ = [
+        ("cb", wt.DWORD),
+        ("lpReserved", wt.LPWSTR),
+        ("lpDesktop", wt.LPWSTR),
+        ("lpTitle", wt.LPWSTR),
+        ("dwX", wt.DWORD),
+        ("dwY", wt.DWORD),
+        ("dwXSize", wt.DWORD),
+        ("dwYSize", wt.DWORD),
+        ("dwXCountChars", wt.DWORD),
+        ("dwYCountChars", wt.DWORD),
+        ("dwFillAttribute", wt.DWORD),
+        ("dwFlags", wt.DWORD),
+        ("wShowWindow", wt.WORD),
+        ("cbReserved2", wt.WORD),
+        ("lpReserved2", ctypes.c_void_p),
+        ("hStdInput", wt.HANDLE),
+        ("hStdOutput", wt.HANDLE),
+        ("hStdError", wt.HANDLE),
+    ]
 
 
 class STARTUPINFOEXW(ctypes.Structure):
@@ -43,28 +62,54 @@ class PROCESS_INFORMATION(ctypes.Structure):
 
 
 class BASIC_LIMIT(ctypes.Structure):
-    _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
-                ("LimitFlags", wt.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
-                ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wt.DWORD),
-                ("Affinity", ctypes.c_size_t), ("PriorityClass", wt.DWORD), ("SchedulingClass", wt.DWORD)]
+    _fields_ = [
+        ("PerProcessUserTimeLimit", ctypes.c_int64),
+        ("PerJobUserTimeLimit", ctypes.c_int64),
+        ("LimitFlags", wt.DWORD),
+        ("MinimumWorkingSetSize", ctypes.c_size_t),
+        ("MaximumWorkingSetSize", ctypes.c_size_t),
+        ("ActiveProcessLimit", wt.DWORD),
+        ("Affinity", ctypes.c_size_t),
+        ("PriorityClass", wt.DWORD),
+        ("SchedulingClass", wt.DWORD),
+    ]
 
 
 class EXTENDED_LIMIT(ctypes.Structure):
-    _fields_ = [("Basic", BASIC_LIMIT), ("IoInfo", ctypes.c_uint64 * 6), ("ProcessMemoryLimit", ctypes.c_size_t),
-                ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
-                ("PeakJobMemoryUsed", ctypes.c_size_t)]
+    _fields_ = [
+        ("Basic", BASIC_LIMIT),
+        ("IoInfo", ctypes.c_uint64 * 6),
+        ("ProcessMemoryLimit", ctypes.c_size_t),
+        ("JobMemoryLimit", ctypes.c_size_t),
+        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+        ("PeakJobMemoryUsed", ctypes.c_size_t),
+    ]
 
 
 class ACCOUNTING(ctypes.Structure):
-    _fields_ = [("Times", ctypes.c_int64 * 4), ("TotalPageFaultCount", wt.DWORD), ("TotalProcesses", wt.DWORD),
-                ("ActiveProcesses", wt.DWORD), ("TotalTerminatedProcesses", wt.DWORD)]
+    _fields_ = [
+        ("Times", ctypes.c_int64 * 4),
+        ("TotalPageFaultCount", wt.DWORD),
+        ("TotalProcesses", wt.DWORD),
+        ("ActiveProcesses", wt.DWORD),
+        ("TotalTerminatedProcesses", wt.DWORD),
+    ]
 
 
 def _sign(function, restype, *argtypes):
     function.restype, function.argtypes = restype, argtypes
 
 
-_sign(userenv.CreateAppContainerProfile, ctypes.c_long, wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, ctypes.c_void_p, wt.DWORD, ctypes.POINTER(PSID))
+_sign(
+    userenv.CreateAppContainerProfile,
+    ctypes.c_long,
+    wt.LPCWSTR,
+    wt.LPCWSTR,
+    wt.LPCWSTR,
+    ctypes.c_void_p,
+    wt.DWORD,
+    ctypes.POINTER(PSID),
+)
 _sign(userenv.DeriveAppContainerSidFromAppContainerName, ctypes.c_long, wt.LPCWSTR, ctypes.POINTER(PSID))
 _sign(userenv.DeleteAppContainerProfile, ctypes.c_long, wt.LPCWSTR)
 _sign(userenv.GetAppContainerFolderPath, ctypes.c_long, wt.LPCWSTR, ctypes.POINTER(ctypes.c_void_p))
@@ -73,10 +118,35 @@ _sign(adv.ConvertStringSidToSidW, wt.BOOL, wt.LPCWSTR, ctypes.POINTER(PSID))
 _sign(adv.FreeSid, ctypes.c_void_p, PSID)
 _sign(ole.CoTaskMemFree, None, ctypes.c_void_p)
 _sign(k32.LocalFree, ctypes.c_void_p, ctypes.c_void_p)
-_sign(k32.InitializeProcThreadAttributeList, wt.BOOL, ctypes.c_void_p, wt.DWORD, wt.DWORD, ctypes.POINTER(ctypes.c_size_t))
-_sign(k32.UpdateProcThreadAttribute, wt.BOOL, ctypes.c_void_p, wt.DWORD, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p)
+_sign(
+    k32.InitializeProcThreadAttributeList, wt.BOOL, ctypes.c_void_p, wt.DWORD, wt.DWORD, ctypes.POINTER(ctypes.c_size_t)
+)
+_sign(
+    k32.UpdateProcThreadAttribute,
+    wt.BOOL,
+    ctypes.c_void_p,
+    wt.DWORD,
+    ctypes.c_size_t,
+    ctypes.c_void_p,
+    ctypes.c_size_t,
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+)
 _sign(k32.DeleteProcThreadAttributeList, None, ctypes.c_void_p)
-_sign(k32.CreateProcessW, wt.BOOL, wt.LPCWSTR, wt.LPWSTR, ctypes.c_void_p, ctypes.c_void_p, wt.BOOL, wt.DWORD, ctypes.c_void_p, wt.LPCWSTR, ctypes.c_void_p, ctypes.POINTER(PROCESS_INFORMATION))
+_sign(
+    k32.CreateProcessW,
+    wt.BOOL,
+    wt.LPCWSTR,
+    wt.LPWSTR,
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+    wt.BOOL,
+    wt.DWORD,
+    ctypes.c_void_p,
+    wt.LPCWSTR,
+    ctypes.c_void_p,
+    ctypes.POINTER(PROCESS_INFORMATION),
+)
 _sign(k32.CreateJobObjectW, wt.HANDLE, ctypes.c_void_p, wt.LPCWSTR)
 _sign(k32.SetInformationJobObject, wt.BOOL, wt.HANDLE, ctypes.c_int, ctypes.c_void_p, wt.DWORD)
 _sign(k32.QueryInformationJobObject, wt.BOOL, wt.HANDLE, ctypes.c_int, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p)
@@ -136,7 +206,9 @@ def delete(name):
 def acl(folder, who, right):
     """폴더와 그 아래에 who(SID 글)의 권한을 준다. right는 RX(읽기·실행), M(쓰기까지), None(거두기)."""
     change = ["/grant", f"*{who}:(OI)(CI){right}"] if right else ["/remove", f"*{who}"]
-    done = subprocess.run([os.path.join(SYSTEM, "icacls.exe"), folder, *change, "/Q"], capture_output=True, creationflags=NO_WINDOW)
+    done = subprocess.run(
+        [os.path.join(SYSTEM, "icacls.exe"), folder, *change, "/Q"], capture_output=True, creationflags=NO_WINDOW
+    )
     if done.returncode:
         raise OSError(f"권한 바꾸기 실패({done.returncode}): {folder}")
 
@@ -175,7 +247,8 @@ def run(name, argv, env, cwd, out, err, seconds, memory, processes, cap, disk, i
         job = k32.CreateJobObjectW(None, None)
         _must(job, "Job 만들기")
         limit = EXTENDED_LIMIT()
-        limit.Basic.LimitFlags = 0x8 | 0x200 | 0x400 | 0x2000  # 프로세스 수, Job 메모리, 오류 창 없이 죽기, Job이 닫히면 모두 죽기
+        # 프로세스 수, Job 메모리, 오류 창 없이 죽기, Job이 닫히면 모두 죽기
+        limit.Basic.LimitFlags = 0x8 | 0x200 | 0x400 | 0x2000
         limit.Basic.ActiveProcessLimit, limit.JobMemoryLimit = processes, memory
         _must(k32.SetInformationJobObject(job, 9, ctypes.byref(limit), ctypes.sizeof(limit)), "Job 제한")
         screen = wt.DWORD(0xFF)  # 클립보드, 다른 창, 화면 설정, 로그오프를 모두 막는다
@@ -193,15 +266,42 @@ def run(name, argv, env, cwd, out, err, seconds, memory, processes, cap, disk, i
             buffer = ctypes.create_string_buffer(size.value)
             _must(k32.InitializeProcThreadAttributeList(buffer, 3, 0, ctypes.byref(size)), "속성 목록")
             attributes = buffer
-            for key, value in ((0x00020009, box), (0x00020002, handles), (0x0002000D, jobs)):  # AppContainer, 넘길 핸들, Job
-                _must(k32.UpdateProcThreadAttribute(attributes, 0, key, ctypes.byref(value), ctypes.sizeof(value), None, None), "속성")
+            # AppContainer, 넘길 핸들, Job
+            for key, value in ((0x00020009, box), (0x00020002, handles), (0x0002000D, jobs)):
+                _must(
+                    k32.UpdateProcThreadAttribute(
+                        attributes, 0, key, ctypes.byref(value), ctypes.sizeof(value), None, None
+                    ),
+                    "속성",
+                )
             start = STARTUPINFOEXW(lpAttributeList=ctypes.addressof(attributes))
             start.StartupInfo.cb, start.StartupInfo.dwFlags = ctypes.sizeof(start), 0x100  # 표준 입출력을 정해 준다
             start.StartupInfo.hStdInput, start.StartupInfo.hStdOutput, start.StartupInfo.hStdError = handles
-            block = ctypes.create_unicode_buffer("".join(f"{key}={value}\0" for key, value in sorted(env.items(), key=lambda item: item[0].upper())) + "\0")
-            line, made, began = ctypes.create_unicode_buffer(subprocess.list2cmdline(argv)), PROCESS_INFORMATION(), time.monotonic()
+            block = ctypes.create_unicode_buffer(
+                "".join(f"{key}={value}\0" for key, value in sorted(env.items(), key=lambda item: item[0].upper()))
+                + "\0"
+            )
+            line, made, began = (
+                ctypes.create_unicode_buffer(subprocess.list2cmdline(argv)),
+                PROCESS_INFORMATION(),
+                time.monotonic(),
+            )
             # 창 없이, 유니코드 환경으로, 위 속성 목록대로
-            _must(k32.CreateProcessW(argv[0], line, None, None, True, NO_WINDOW | 0x400 | 0x80000, block, cwd, ctypes.byref(start), ctypes.byref(made)), "켜기")
+            _must(
+                k32.CreateProcessW(
+                    argv[0],
+                    line,
+                    None,
+                    None,
+                    True,
+                    NO_WINDOW | 0x400 | 0x80000,
+                    block,
+                    cwd,
+                    ctypes.byref(start),
+                    ctypes.byref(made),
+                ),
+                "켜기",
+            )
         k32.CloseHandle(made.hThread)
         try:
             kind, looked = None, time.monotonic()
@@ -215,7 +315,9 @@ def run(name, argv, env, cwd, out, err, seconds, memory, processes, cap, disk, i
                     kind = "시간 초과"
                 elif max(os.fstat(file.fileno()).st_size for file in (out, err)) > cap:
                     kind = "출력 초과"
-                elif time.monotonic() - looked > 1:  # 쓸 수 있는 두 자리(cwd는 out, 그리고 임시 폴더)의 합. 1초마다 잰다
+                elif (
+                    time.monotonic() - looked > 1
+                ):  # 쓸 수 있는 두 자리(cwd는 out, 그리고 임시 폴더)의 합. 1초마다 잰다
                     looked = time.monotonic()
                     if _size(cwd) + _size(env["TEMP"]) > disk:
                         kind = "출력 초과"

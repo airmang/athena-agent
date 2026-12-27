@@ -2,6 +2,7 @@
 
 위반마다 method와 issue만 JSON 한 줄로 덧쓴다. 새 시험에는 새 결과 파일을 쓴다.
 """
+
 import argparse
 import json
 import os
@@ -49,8 +50,13 @@ class Monitor:
             print(json.dumps({"method": method if known else "?", "issue": kind}), file=self.report, flush=True)
 
         # RPP.md 한눈에 보기, 오류. 배치·알림은 요청과 답을 id로 짝지을 수 없다.
-        if (req.get("jsonrpc") != "2.0" or not isinstance(method, str) or "id" not in req
-                or type(rid) not in (str, int, float, type(None)) or not isinstance(params, (dict, list))):
+        if (
+            req.get("jsonrpc") != "2.0"
+            or not isinstance(method, str)
+            or "id" not in req
+            or type(rid) not in (str, int, float, type(None))
+            or not isinstance(params, (dict, list))
+        ):
             issue("invalid_request")
             return
         if method != "initialize" and self.features is None:
@@ -92,9 +98,12 @@ def main():
     args = parser.parse_args()
     if len(args.command) < 2 or args.command[0] != "--":
         parser.error("가리개 명령이 필요합니다")
-    with open(args.report, "a", encoding="utf-8") as report, subprocess.Popen(
-        args.command[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
-    ) as guard:
+    with (
+        open(args.report, "a", encoding="utf-8") as report,
+        subprocess.Popen(
+            args.command[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+        ) as guard,
+    ):
         monitor = Monitor(report)
         lock = Lock()
 

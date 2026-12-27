@@ -1,4 +1,5 @@
 """호스트와 가리개 양쪽에서 본 바이트와 감시 결과를 확인한다."""
+
 import json
 from pathlib import Path
 import subprocess
@@ -33,9 +34,25 @@ sys.stdout.buffer.flush()
 
 def test_감시_꼴과_차례와_기능과_비기록(tmp_path):
     report = tmp_path / "report"
-    with subprocess.Popen([sys.executable, "-B", "-S", str(WATCH), "--report", str(report), "--",
-                           sys.executable, "-B", "-S", "-c", GUARD],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+    with subprocess.Popen(
+        [
+            sys.executable,
+            "-B",
+            "-S",
+            str(WATCH),
+            "--report",
+            str(report),
+            "--",
+            sys.executable,
+            "-B",
+            "-S",
+            "-c",
+            GUARD,
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as child:
+
         def call(method, params, rid=1, version="2.0"):
             req = {"id": rid, "method": method, "params": params, "jsonrpc": version}
             child.stdin.write((json.dumps(req, ensure_ascii=False) + "\n").encode())
@@ -70,11 +87,20 @@ def test_감시_꼴과_차례와_기능과_비기록(tmp_path):
     data = report.read_text(encoding="utf-8")
     assert SECRET not in data
     assert [json.loads(line) for line in data.splitlines()] == [
-        {"method": method, "issue": issue} for method, issue in [
-            ("scope/open", "not_initialized"), ("mask", "invalid_params"), ("mask", "invalid_params"),
-            ("check", "invalid_params"), ("scan", "unsupported_feature"), ("mask", "unsupported_feature"),
-            ("check", "invalid_params"), ("check", "unsupported_feature"), ("?", "unknown_method"),
-            ("restore", "invalid_request"), ("restore", "overlap"), ("?", "invalid_request"),
+        {"method": method, "issue": issue}
+        for method, issue in [
+            ("scope/open", "not_initialized"),
+            ("mask", "invalid_params"),
+            ("mask", "invalid_params"),
+            ("check", "invalid_params"),
+            ("scan", "unsupported_feature"),
+            ("mask", "unsupported_feature"),
+            ("check", "invalid_params"),
+            ("check", "unsupported_feature"),
+            ("?", "unknown_method"),
+            ("restore", "invalid_request"),
+            ("restore", "overlap"),
+            ("?", "invalid_request"),
         ]
     ]
 
@@ -83,9 +109,23 @@ def test_초기화_답의_꼴이_틀려도_중계(tmp_path):
     # 감시 대상은 호스트다. 잘못된 가리개 응답도 가공하지 않는다.
     raw = b'{"jsonrpc":"2.0","id":1,"result":{"features":null}}\n'
     request = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": INIT}
-    run = subprocess.run([sys.executable, "-B", "-S", str(WATCH), "--report", str(tmp_path / "report"),
-                          "--", sys.executable, "-c", f"import sys; sys.stdin.readline(); sys.stdout.buffer.write({raw!r})"],
-                         input=(json.dumps(request) + "\n").encode(), stdout=subprocess.PIPE, timeout=10)
+    run = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-S",
+            str(WATCH),
+            "--report",
+            str(tmp_path / "report"),
+            "--",
+            sys.executable,
+            "-c",
+            f"import sys; sys.stdin.readline(); sys.stdout.buffer.write({raw!r})",
+        ],
+        input=(json.dumps(request) + "\n").encode(),
+        stdout=subprocess.PIPE,
+        timeout=10,
+    )
     assert run.stdout == raw and run.returncode == 0
 
 
@@ -93,7 +133,24 @@ def test_재시작해도_앞서_기록한_위반이_남는다(tmp_path):
     report = tmp_path / "report"
     for method in ("scope/open", "scope/delete"):
         request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": {"scope": SECRET}}
-        subprocess.run([sys.executable, "-B", "-S", str(WATCH), "--report", str(report), "--",
-                        sys.executable, "-B", "-S", "-c", GUARD], check=True, timeout=10,
-                       input=(json.dumps(request) + "\n").encode(), stdout=subprocess.PIPE)
+        subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-S",
+                str(WATCH),
+                "--report",
+                str(report),
+                "--",
+                sys.executable,
+                "-B",
+                "-S",
+                "-c",
+                GUARD,
+            ],
+            check=True,
+            timeout=10,
+            input=(json.dumps(request) + "\n").encode(),
+            stdout=subprocess.PIPE,
+        )
     assert [json.loads(line)["method"] for line in report.read_text().splitlines()] == ["scope/open", "scope/delete"]
