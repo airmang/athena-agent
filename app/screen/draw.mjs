@@ -23,7 +23,7 @@ import {drawSummary, drawFirst} from './verify.mjs'
 import {drawModel} from './model.mjs'
 import {drawSide, waits, tell, drawPlan} from './waits.mjs'
 import {drawMessages} from './talk.mjs'
-import {editDirection, drawWorks} from './works.mjs'
+import {editDirection, pickBase, drawWorks} from './works.mjs'
 import {drawDocument, stops} from './document.mjs'
 import {isTool, drawKits} from './kits.mjs'
 import {drawShelf, folders, way, permits} from './compare.mjs'
@@ -39,16 +39,27 @@ export function drawTalkTabs(now) {
     papered(now) && now?.state !== 'working' && (!$('asks').hidden || !$('summary').hidden || !$('changes').hidden)
   )
   box.hidden = !hasCheck
-  const fallback = now?.state === 'failed' ? 'chat' : 'check'
+  // 원격 대화의 답은 대화에만 있다
+  const far = ui.board === 'remote'
+  const fallback = far || now?.state === 'failed' ? 'chat' : 'check'
   const mode = hasCheck ? talkTab.get(now.id) || fallback : 'chat'
   document.body.classList.toggle('tab-check', hasCheck && mode === 'check')
   // 되물은 것은 답을 기다리는 것이라 '확인할 것'에서는 답보다 위에, 대화에서는 말한 차례대로 아래에 둔다.
   const asks = $('asks')
   const first = hasCheck && mode === 'check'
-  if ((asks.nextElementSibling === $('messages')) !== first)
+  if (!far && (asks.nextElementSibling === $('messages')) !== first)
     first ? $('messages').before(asks) : $('messages').after(asks)
   for (const btn of box.querySelectorAll('button')) btn.setAttribute('aria-selected', String(btn.dataset.tab === mode))
   stops(box)
+}
+// 확인할 것(정할 것, 검산, 바뀐 곳)은 원격 대화를 보는 동안 그 대화 옆에 둔다. 문서 칸은 그대로 쓴다
+function seatChecks(far) {
+  const head = far ? $('remote').querySelector('header') : $('talk').querySelector('header')
+  if ($('talktabs').parentElement === head) return
+  head.append($('talktabs'))
+  const all = [$('asks'), $('summary'), $('changes')]
+  if (far) $('airchecks').append(...all)
+  else $('talk').append(...all)
 }
 // 좁은 자리에는 파일 이름을 빼고 하는 일만 적는다. 다 적힌 것은 대화와 펼친 것에 있다
 export const brief = (status = '') => status.slice(status.lastIndexOf(': ') + 1).trim()
@@ -141,7 +152,12 @@ export function draw() {
   if (ui.paged && $('toolbox').parentElement !== $('pageview')) $('pageview').append($('toolbox'))
   if (!ui.paged && $('toolbox').parentElement !== $('paper')) $('paper').insertBefore($('toolbox'), $('empty'))
   document.body.classList.toggle('blank', !ui.joining && !now?.messages.length) // 아직 아무 말도 없는 첫 화면
-  document.body.classList.toggle('result', widened(now))
+  document.body.classList.toggle('far', ui.board === 'remote')
+  document.body.classList.toggle(
+    'result',
+    ui.board === 'remote' ? Boolean(now?.remote && now.documents.length) : widened(now)
+  )
+  seatChecks(ui.board === 'remote')
   drawKits(now)
   drawFirst(now)
   drawSide(now)
@@ -162,7 +178,7 @@ export function draw() {
 // 이 일을 맡은 에이전트의 이름과 모습. 아테나가 하는 일이면 없다.
 export const faceOf = seat => {
   const face = seat && ui.crew.find(f => f.seat === seat)
-  return face ? {seat, name: face.name || face.role, drawn: Boolean(face.poses?.rest)} : null
+  return face ? {seat, name: face.name || face.role} : null
 }
 // 제목 아래의 에이전트와 프로젝트. 새 일이면 넣을 프로젝트를 보이고 뺄 수 있게 한다. 소식이 올 때마다 단추를 새로
 // 만들지 않는다.
@@ -173,7 +189,8 @@ function drawProject(now) {
   const free = !now && Boolean(ui.newProject)
   const who = faceOf(now ? now.id !== MAIN && now.agent : ui.newAgent)
   const led = Boolean(ui.directions[name])
-  const key = JSON.stringify([name, free, who?.name, !now, led])
+  const base = ui.bases[name]
+  const key = JSON.stringify([name, free, who?.name, !now, led, base])
   if (box.dataset.key === key) return
   box.dataset.key = key
   const mine = who && el('span', who.name, {className: 'who', title: `${who.name} 에이전트가 맡습니다`})
@@ -201,6 +218,13 @@ function drawProject(now) {
             className: 'link',
             title: '이 프로젝트의 모든 일이 늘 따를 것을 적어 둡니다',
             onclick: () => editDirection(name)
+          }),
+          ' · ',
+          el('button', base ? `폴더: ${base.split(/[\\/]/).filter(Boolean).pop() || base}` : '폴더 정하기', {
+            type: 'button',
+            className: 'link',
+            title: base || '이 프로젝트의 일이 쓸 폴더를 고릅니다',
+            onclick: () => quiet(pickBase(name))
           })
         ]
       : []),

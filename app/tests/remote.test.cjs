@@ -105,7 +105,12 @@ test('메인 대화는 제목으로 찾아 목록과 따로 준다. 제목으로
   sessions = [{id: 'old', resolved_id: 'now', root_title: 'Bot Chat', title: ''}]
   const {main} = await chat.list()
   assert.deepEqual([main.key, main.title], ['now', '메인 대화'])
-  assert.deepEqual(calls.at(-1)[1], {profile: 'remote', title: 'Bot Chat', limit: 200, include_hidden: true})
+  assert.deepEqual(calls.find(([m]) => m === 'session.list')[1], {
+    profile: 'remote',
+    title: 'Bot Chat',
+    limit: 200,
+    include_hidden: true
+  })
   chat.leave()
 })
 
@@ -281,7 +286,7 @@ test('갔는지 모르는 말은 다시 보내지 않고, 서버의 기록에서
     }
     const {chat, calls, kept, client} = pair({answers})
     await chat.join('remote')
-    await chat.send(chat.view.n, '중요한 말')
+    await chat.send(chat.view.n, '중요한 말', ['/표.xlsx'])
     assert.equal(chat.shown().doubt.sought, false)
     await assert.rejects(chat.send(chat.view.n, '다음 말'), /먼저 정해/)
     if (arrived) kept.push(row(1, 'user', '중요한 말', {display_metadata: {submission_id: chat.shown().doubt.sub}}))
@@ -290,7 +295,7 @@ test('갔는지 모르는 말은 다시 보내지 않고, 서버의 기록에서
     await chat.again()
     assert.equal(calls.filter(c => c[0] === 'prompt.submit').length, 1)
     if (arrived) assert.equal(chat.shown().doubt, null)
-    else assert.equal(chat.settle(), '중요한 말')
+    else assert.deepEqual(chat.settle(), {text: '중요한 말', files: ['/표.xlsx']})
     chat.leave()
   }
 })
@@ -623,4 +628,208 @@ test('이 PC를 쓰려 하면 어느 대화에서 왔든 화면에 한 번 묻�
   await tick(5)
   assert.equal(got.filter(a => a.grant).length, 2)
   assert.deepEqual(chat.shown().asks, [])
+})
+
+const INFO = {model: 'a', provider: 'x', reasoning_effort: 'medium'}
+test('고른 모델과 깊이는 그 대화에만 바꾸고, 판 번호가 어긋나면 서버가 준 번호로 다시 한다', async () => {
+  let rev = 3
+  const {chat, calls, client} = pair({
+    answers: {
+      'session.resume': {session_id: 's1', running: false, prompts: [], execution_generation: 1, info: INFO},
+      'session.mutate': p => {
+        if (p.expected_revision !== rev)
+          throw Object.assign(new Error('revision_conflict'), {
+            code: 4001,
+            data: {reason: 'revision_conflict', revision: rev, execution_generation: 2}
+          })
+        rev++
+        if (p.payload.model === '비싼' && !p.payload.confirm)
+          return {status: 'confirmation_required', confirm_required: true, confirm: 'tok', confirm_message: '비쌉니다'}
+        return {operation: p.operation, status: p.payload.effort === 'high' ? 'deferred' : 'applied'}
+      }
+    }
+  })
+  await chat.join('a')
+  await chat.open('s1')
+  const {n} = chat.view
+  assert.deepEqual(chat.shown().brain, {model: 'a', provider: 'x', effort: 'medium'})
+  await chat.pick(n, {model: 'b', provider: 'x'})
+  const sent = () => calls.filter(([m]) => m === 'session.mutate').map(([, p]) => p)
+  assert.equal(sent().length, 2)
+  assert.deepEqual(sent()[1].payload, {model: 'b', provider: 'x'})
+  assert.deepEqual([sent()[1].expected_revision, sent()[1].expected_generation], [3, 2])
+  const hear = (type, payload) => client().hear({type, session_id: 's1', payload})
+  hear('session.info', {running: true}) // 짧은 소식은 모델을 지우지 않는다
+  hear('session.info', {...INFO, model: 'b'})
+  assert.equal(chat.shown().brain.model, 'b')
+  await chat.pick(n, {effort: 'high'})
+  assert.deepEqual(chat.shown().next, {effort: 'high'})
+  hear('session.info', {...INFO, model: 'b', reasoning_effort: 'high'})
+  assert.deepEqual(chat.shown().next, {})
+  // 비싼 모델은 묻고, 허락한 표와 함께 다시 보낸다
+  await chat.pick(n, {model: '비싼', provider: 'x'})
+  const [ask] = chat.shown().asks
+  assert.deepEqual({...ask, id: ''}, {id: '', kind: 'model', text: '비싼', about: '비쌉니다'})
+  await chat.pick(n, {model: '비싼', provider: 'y'})
+  await assert.rejects(chat.answer(ask.id, true), /지난 물음/) // 새 물음을 앞 물음의 단추로 허락하지 않는다
+  await chat.pick(n, {model: '비싼', provider: 'x'})
+  await chat.answer(chat.shown().asks[0].id, true)
+  assert.deepEqual(sent().at(-1).payload, {model: '비싼', provider: 'x', confirm: 'tok'})
+  assert.equal(chat.shown().asks.length, 0)
+  // 미뤄 둔 것이 막히면 알린다
+  await chat.pick(n, {effort: 'high'})
+  hear('session.updated', {operation: 'reasoning', status: 'refused', reason: 'x'})
+  assert.deepEqual(chat.shown().next, {})
+  assert.match(chat.shown().live.at(-1).text, /바꾸지 못했습니다/)
+  await assert.rejects(chat.pick(n + 1, {effort: 'low'}), /다른 대화/)
+  assert.equal(
+    calls.some(([m, p]) => m === 'config.set' || p.scope === 'global'),
+    false
+  )
+})
+
+test('옛 방식은 이 대화만 바꾸라고 적어 보내고, 새 대화는 고른 것으로 만든다', async () => {
+  const {chat, calls, client} = pair({
+    canonical: false,
+    answers: {
+      'config.set': {deferred: true},
+      'model.options': {
+        providers: [
+          {
+            slug: 'x',
+            name: '엑스',
+            models: ['b', '막힘'],
+            unavailable_models: ['막힘'],
+            capabilities: {b: {reasoning: false}}
+          },
+          {slug: 'y', name: '안 됨', models: ['c'], authenticated: false}
+        ]
+      }
+    }
+  })
+  await chat.join('a')
+  assert.deepEqual(await chat.models(), [{id: 'x', name: '엑스', models: [{id: 'b', efforts: []}]}])
+  await chat.pick(chat.view.n, {effort: 'low'})
+  await chat.pick(chat.view.n, {model: 'b', provider: 'x'})
+  await chat.send(chat.view.n, '안녕')
+  const made = calls.find(([m]) => m === 'session.create')[1]
+  assert.deepEqual([made.model, made.provider, made.reasoning_effort], ['b', 'x', undefined]) // b는 깊이를 받지 않는다
+  await chat.pick(chat.view.n, {model: 'c', provider: 'y'})
+  assert.equal(calls.at(-1)[1].value, 'c --provider y --session')
+  assert.deepEqual(chat.shown().next, {model: 'c', provider: 'y'})
+  client().hear({type: 'session.info', session_id: 's1', payload: {model: 'c', provider: 'y'}})
+  assert.deepEqual([chat.shown().next, chat.shown().brain.model], [{}, 'c'])
+})
+
+test('대화를 만들거나 다시 잇거나 모델을 바꾸는 동안 고르고 보낸 것은 차례를 지킨다', async () => {
+  const waits = {}
+  const slow = (name, got) => () => new Promise(resolve => (waits[name] = () => resolve(got)))
+  const {chat, calls, client} = pair({
+    answers: {
+      'session.create': slow('create', {session_id: 's1', stored_session_id: 's1', info: INFO}),
+      'session.mutate': slow('mutate', {revision: 7, status: 'applied'}),
+      'session.resume': slow('resume', {session_id: 's2', running: false, prompts: [], info: INFO})
+    }
+  })
+  await chat.join('a')
+  const {n} = chat.view
+  const names = () => calls.map(([m]) => m).filter(m => /create|mutate|submit|resume/.test(m))
+  const first = chat.send(n, '처음')
+  const picked = chat.pick(n, {model: 'b', provider: 'x'})
+  await tick()
+  assert.deepEqual(names(), ['session.create'])
+  waits.create()
+  await first
+  await tick()
+  waits.mutate()
+  await picked
+  assert.deepEqual(names().sort(), ['prompt.submit', 'session.create', 'session.mutate'])
+  // 고르고 바로 보내면 바꾼 뒤에 나간다
+  const again = chat.pick(n, {effort: 'high'})
+  const second = chat.send(n, '다음')
+  await tick()
+  assert.equal(calls.at(-1)[0], 'session.mutate')
+  assert.equal(calls.at(-1)[1].expected_revision, 7)
+  waits.mutate()
+  await Promise.all([again, second])
+  assert.equal(calls.at(-1)[0], 'prompt.submit')
+  // 다시 붙은 뒤에는 새 번호로 바꾼다
+  client().state('closed')
+  const back = chat.again()
+  await tick()
+  const third = chat.pick(n, {effort: 'low'})
+  await tick()
+  assert.equal(calls.at(-1)[0], 'session.resume')
+  waits.resume()
+  await back
+  await tick()
+  assert.equal(calls.at(-1)[1].session_id, 's2')
+  waits.mutate()
+  await third
+})
+
+test('헤르메스의 프로젝트에 든 대화는 프로젝트로 묶고, 다른 대화의 목록에서는 뺀다', async () => {
+  const {chat, calls} = pair({
+    answers: {
+      'projects.tree': {
+        projects: [
+          {
+            id: '__no_project__',
+            label: 'Home',
+            isNoProject: true,
+            sessionCount: 1,
+            sessionIds: ['d'],
+            previewSessions: []
+          },
+          {
+            id: 'p1',
+            label: '체험학습',
+            sessionCount: 2,
+            sessionIds: ['a', 'b'],
+            previewSessions: [
+              {id: 'a', title: null, preview: '버스 알아봐 줘', last_active: 1800000000, source: 'telegram'}
+            ]
+          },
+          {id: 'p2', label: '빈 것', sessionCount: 0, sessionIds: [], previewSessions: []}
+        ]
+      },
+      'session.list': {sessions: []}
+    }
+  })
+  chat.gate.read = async () => ({sessions: ['a', 'd', 'b'].map(id => ({id, title: id})), total: 5})
+  await chat.join('x')
+  const got = await chat.list()
+  assert.equal(calls.find(([m]) => m === 'projects.tree')[1].preview_limit, 2000) // 찾기가 모두 본다
+  assert.deepEqual(got.projects, [
+    {
+      id: 'p1',
+      name: '체험학습',
+      count: 2,
+      rows: [{key: 'a', title: '버스 알아봐 줘', at: new Date(1800000000000).toISOString(), from: '텔레그램'}]
+    }
+  ])
+  assert.deepEqual(
+    got.rows.map(row => row.key),
+    ['d']
+  )
+  assert.equal(got.next, 3) // 걸러 낸 것까지 센 자리부터 이어 읽는다
+  // 다음 쪽을 받는 사이 묶음이 바뀌면 새것을 따른다
+  const more = chat.list(3)
+  chat.projects = []
+  assert.deepEqual([(await more).next, (await more).projects, chat.projects], [0, [], []])
+})
+
+test('프로젝트를 모르는 서버에서는 대화를 묶지 않고 모두 보인다', async () => {
+  const {chat} = pair({
+    answers: {
+      'projects.tree': () => {
+        throw new Error('unknown method')
+      },
+      'session.list': {sessions: []}
+    }
+  })
+  chat.gate.read = async () => ({sessions: [{id: 'a', title: '가'}], total: 1})
+  await chat.join('x')
+  const {projects, rows, next} = await chat.list()
+  assert.deepEqual([projects, rows.length, next], [[], 1, 0])
 })

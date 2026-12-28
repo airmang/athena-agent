@@ -18,6 +18,16 @@ const {document, putSlow, unsaved} = require('./document.cjs')
 const {peek, more} = require('./peek.cjs')
 const {FILE} = require('./dev/door.cjs')
 
+const BASE =
+  '보호를 끈 일은 이 폴더의 파일을 바로 고치고, 보호를 켠 일은 원본을 만지지 않고 완성한 문서의 사본을 여기에 둡니다.'
+// 프로젝트마다 문서를 함께 저장하는 폴더
+const placesOf = works =>
+  Object.fromEntries(
+    works
+      .projects()
+      .map(name => [name, works.placeOf(name)])
+      .filter(([, at]) => at)
+  )
 // 의견을 받는 곳. 설문 폼의 https 주소다. 비어 있으면 복사만 한다.
 const TELL = 'https://athena-info.athena-school.workers.dev/tell'
 const PLACE = /^https:\/\//.test(TELL)
@@ -55,6 +65,23 @@ module.exports = function commandsOf({
   const pass = ask => (ask.seal ? works.approve(ask) : works.plain(ask))
   const looked = async ask => {
     if (ask.seal) await works.confirmEdited(ask.id, works.approve(ask))
+  }
+  // 프로젝트에 둘 폴더를 고른다. 이미 있으면 바꿀지 뺄지 묻는다. 그대로 두면 undefined, 빼면 null
+  const folderFor = async (had, {message, detail, off, title}) => {
+    const {response} = had
+      ? await dialog.showMessageBox(win(), {
+          type: 'question',
+          message,
+          detail: `${had}\n\n${detail}`,
+          buttons: ['그대로 두기', '다른 폴더 고르기', off],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true
+        })
+      : {response: 1}
+    if (response !== 1) return response === 2 ? null : undefined
+    const {filePaths} = await dialog.showOpenDialog(win(), {title, properties: ['openDirectory', 'createDirectory']})
+    return filePaths[0]
   }
   const bound = new Set() // 예약에 붙이려고 고른 파일과 폴더. 폴더는 일에 바로 넣지 못하므로 picked와 따로 둔다
   const chosen = files => {
@@ -366,6 +393,7 @@ module.exports = function commandsOf({
       project,
       agent,
       folders = [],
+      without = [],
       plan,
       permission,
       letters
@@ -378,6 +406,7 @@ module.exports = function commandsOf({
         project: selected,
         agent: seat,
         folders,
+        without: [].concat(without).filter(f => typeof f === 'string'),
         plan: plan === true,
         permission,
         letters: [].concat(letters || []),
@@ -1125,32 +1154,32 @@ module.exports = function commandsOf({
     moveProject: ({id, project}) => works.moveProject(id, project),
     directions: () => works.directions,
     saveDirection: ({project, text}) => works.setDirection(project, text),
-    places: () => works.places,
-    // 프로젝트의 사본 폴더를 고른다. 이미 있으면 바꿀지 끌지 묻는다.
+    places: () => placesOf(works),
+    bases: () => works.bases,
+    // 프로젝트의 사본 폴더와, 일할 폴더를 고른다.
     pickPlace: async ({project}) => {
-      const had = works.places[project]
-      const {response} = had
-        ? await dialog.showMessageBox(win(), {
-            type: 'question',
-            message: `"${project}"의 문서를 함께 저장하는 폴더`,
-            detail: `${had}\n\n이 프로젝트의 문서가 적용될 때마다 이 폴더에 사본을 함께 둡니다.`,
-            buttons: ['그대로 두기', '다른 폴더 고르기', '함께 저장 끄기'],
-            defaultId: 0,
-            cancelId: 0,
-            noLink: true
-          })
-        : {response: 1}
-      if (response === 2) works.setPlace(project, null)
-      if (response === 1) {
-        const {
-          filePaths: [folder]
-        } = await dialog.showOpenDialog(win(), {
-          title: `"${project}"의 문서를 함께 저장할 폴더`,
-          properties: ['openDirectory', 'createDirectory']
-        })
-        if (folder) works.setPlace(project, folder)
+      const folder = await folderFor(works.placeOf(project), {
+        message: `"${project}"의 문서를 함께 저장하는 폴더`,
+        detail: '이 프로젝트의 문서가 적용될 때마다 이 폴더에 사본을 함께 둡니다.',
+        off: '함께 저장 끄기',
+        title: `"${project}"의 문서를 함께 저장할 폴더`
+      })
+      if (folder !== undefined) works.setPlace(project, folder)
+      return placesOf(works)
+    },
+    pickBase: async ({project}) => {
+      const folder = await folderFor(works.bases[project], {
+        message: `"${project}" 프로젝트의 폴더`,
+        detail: `${BASE} 폴더를 빼도 안의 파일은 그대로 있습니다.`,
+        off: '폴더 빼기',
+        title: `"${project}" 프로젝트의 폴더`
+      })
+      if (folder) {
+        await works.folders.fit([folder])
+        picked.add(folder)
       }
-      return works.places
+      if (folder !== undefined) works.setBase(project, folder)
+      return works.bases
     },
     copyNow: ({id, name}) => works.copyNow(id, name),
     accept: ({id, name}) => works.accept(id, name),
@@ -1224,7 +1253,11 @@ module.exports = function commandsOf({
           {label: '이 프로젝트에서 새 일 시작', click: () => resolve('new')},
           {label: '이름 바꾸기', click: () => resolve('rename')},
           {label: '지침', click: () => resolve('direction')},
-          {label: '함께 저장할 폴더 정하기', click: () => resolve('place')},
+          {
+            label: works.bases[name] ? '폴더 바꾸기' : '폴더 정하기',
+            enabled: !busy,
+            click: () => resolve('base')
+          },
           {type: 'separator'},
           {label: '프로젝트만 없애기', enabled: !busy, click: () => resolve('drop')},
           {
@@ -1357,7 +1390,7 @@ module.exports = function commandsOf({
         if (
           !sure(
             '이 PC의 아테나를 가져온 것으로 바꿀까요?',
-            `선생님이 직접 내보낸 파일만 가져와 주세요. 남이 만든 파일은 AI에게 이 PC의 일을 시킬 수 있습니다.\n\n${new Date(got.at).toLocaleString('ko-KR')}에 만든 파일이고 일 ${got.works}개가 들어 있습니다.\n\n${mine ? `지금 이 PC에 있는 일 ${mine}개와 ` : '이 PC의 '}프로젝트 지침, 배운 것, 에이전트, 학교 양식, 학생 명단, 학사일정, 교시 시각, 업무분장, 할 일과 마감,${got.memos ? ' 메모,' : ''} 수업 메모, 예약한 일, 내 페이지와 페이지에 적은 기록${got.looks ? ', 말투와 태도, 캐릭터는' : '은'} 없어지고 가져온 것으로 바뀝니다. 합쳐지지 않고, 보내지 않고 쓰던 글도 없어집니다. AI 연결, 연결한 서비스, 플러그인, 학교 AI, 컴시간알리미 폴더, 함께 저장할 폴더, 파일 화면에서 고른 폴더와 화면 설정은 이 PC의 것을 그대로 둡니다. 가져온 일의 작업 폴더는 비어 있으니 다시 골라 주세요. 되돌릴 수 없습니다.${unread ? `\n\n읽지 못해 따로 둔 일 ${unread}개도 그 안의 자료와 문서까지 함께 지워집니다.` : ''}${got.looks ? '' : '\n\n옛 버전에서 만든 파일이라 말투와 태도, 캐릭터, 고정하거나 보관한 표시는 들어 있지 않습니다. 함께 옮기려면 옛 PC의 아테나를 새 버전으로 올린 뒤 파일을 다시 만들어 주세요.'}`,
+            `선생님이 직접 내보낸 파일만 가져와 주세요. 남이 만든 파일은 AI에게 이 PC의 일을 시킬 수 있습니다.\n\n${new Date(got.at).toLocaleString('ko-KR')}에 만든 파일이고 일 ${got.works}개가 들어 있습니다.\n\n${mine ? `지금 이 PC에 있는 일 ${mine}개와 ` : '이 PC의 '}프로젝트 지침, 배운 것, 에이전트, 학교 양식, 학생 명단, 학사일정, 교시 시각, 업무분장, 할 일과 마감,${got.memos ? ' 메모,' : ''} 수업 메모, 예약한 일, 내 페이지와 페이지에 적은 기록${got.looks ? ', 말투와 태도, 캐릭터는' : '은'} 없어지고 가져온 것으로 바뀝니다. 합쳐지지 않고, 보내지 않고 쓰던 글도 없어집니다. AI 연결, 연결한 서비스, 플러그인, 학교 AI, 컴시간알리미 폴더, 함께 저장할 폴더, 파일 화면에서 고른 폴더와 화면 설정은 이 PC의 것을 그대로 둡니다. 가져온 일의 작업 폴더와 프로젝트의 폴더는 비어 있으니 다시 골라 주세요. 되돌릴 수 없습니다.${unread ? `\n\n읽지 못해 따로 둔 일 ${unread}개도 그 안의 자료와 문서까지 함께 지워집니다.` : ''}${got.looks ? '' : '\n\n옛 버전에서 만든 파일이라 말투와 태도, 캐릭터, 고정하거나 보관한 표시는 들어 있지 않습니다. 함께 옮기려면 옛 PC의 아테나를 새 버전으로 올린 뒤 파일을 다시 만들어 주세요.'}`,
             '바꾸기'
           )
         ) {

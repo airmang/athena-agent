@@ -3,6 +3,7 @@ import {ui} from './state.mjs'
 import {planOf} from '../plan.mjs'
 import {callable, picker} from '../pick.mjs'
 import {$, el} from './dom.mjs'
+import {tell} from './remote.mjs'
 import {
   drafts,
   sends,
@@ -17,6 +18,7 @@ import {
   talkBox,
   settle,
   worker,
+  isFar,
   MAIN,
   day,
   hush,
@@ -84,6 +86,7 @@ export function restore(seat, send, error, check = false) {
 }
 // refuse: 이 말과 함께 거절할 허락 물음, coming: 아직 넣고 있는 자료(adding). 다 들어온 뒤에 살핀다
 export function submit(seat, given, choice = false, after = false, refuse = '', coming = null) {
+  if (isFar(ui.works.find(w => w.id === seat))) return tell(given.text)
   const d = {...given, called: picksIn(given)}
   const send = {
     after,
@@ -198,7 +201,8 @@ export async function deliver(seat, send, job) {
     Object.assign(ask, {
       project: d.project || '',
       agent: d.agent || '',
-      folders: seat === 'bare' ? d.folders || [] : []
+      folders: seat === 'bare' ? d.folders || [] : [],
+      without: d.without || []
     })
   if (seat === 'bare') ask.permission = send.permission
   if (send.guarded) Object.assign(ask, {hide: d.hide, free: d.free, ignored: d.ignored, letters: d.letters || []})

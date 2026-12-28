@@ -731,7 +731,7 @@ else {
         () => win,
         id => {
           const work = works.works.get(id)
-          return work && !work.protect && work.folders?.[0]
+          return work && !work.protect && works.folders.of(work)[0]
         }
       )
       settle()
@@ -743,6 +743,7 @@ else {
       }
       float.start({works, read: desk.read, write: desk.write, show: toPad})
       bell.start({works, show: () => toPad('term')})
+      Object.values(works.bases).forEach(f => picked.add(f)) // 교사가 고른 프로젝트 폴더
       desk.start({works, picked, bring: commands, caution, open: reopen, login, tray})
       // 작업 폴더
       Object.assign(

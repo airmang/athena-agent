@@ -54,6 +54,15 @@ export const lookIn = name => {
 }
 
 export const work = () => ui.works.find(w => w.id === ui.current)
+// 지금 연결한 원격 에이전트와 하는 일(개발자 모드). 원격 대화 옆에서만 보인다
+export const isFar = w => Boolean(w?.remote && w.remote.at === ui.far)
+// 원격 대화에 이은 일은 그 서버와 에이전트에 연결했을 때만 보인다(기준.md)
+export function seeWorks(every = ui.every) {
+  ui.every = every
+  ui.works = every.filter(w => !w.remote || isFar(w))
+}
+// 오늘 화면이나 교무수첩, 내 페이지가 대화를 가리고 있다
+const covered = () => Boolean(ui.paged || (ui.board && !isFar(work())))
 // 끝난 뒤 아직 열어 보지 않은 일(read.mjs). 일마다 마지막으로 본 답의 때와 처음 센 때를 이 PC에 적어 둔다. 마지막으로
 // 보던 일은 오늘 화면의 "이어서 하기"에 쓴다.
 let marks = stored('read', {})
@@ -65,7 +74,7 @@ const since =
     return at
   })()
 export const isNew = w => w.id !== viewing() && unread(w, marks, since) // 지금 보고 있는 일은 새것이 아니다
-const viewing = () => (ui.board || ui.paged ? null : ui.current)
+const viewing = () => (covered() ? null : ui.current)
 // 일마다 읽던 자리(맨 위에 보이던 말의 차례와 그 말이 놓인 높이. 보이지 않는 말은 자리를 어림해 두어 굴린 길이로는 못
 // 돌아온다). 맨 아래를 보고 있었으면 적지 않는다(돌아오면 늘 맨 아래). 앱을 끄면 잊는다
 export const scrolls = new Map()
@@ -174,14 +183,14 @@ export function aim(box, now) {
 export function noteSeen() {
   // 설정 같은 창이 대화를 가리고 있으면 아직 안 본 것이다
   const w = work()
-  if (ui.board || ui.paged || !w || !document.hasFocus() || shownDialog()) return false
+  if (covered() || !w || !document.hasFocus() || shownDialog()) return false
   return see(w)
 }
 export function see(w) {
   const next = markRead(
     w,
     marks,
-    ui.works.map(w => w.id)
+    ui.every.map(w => w.id)
   )
   if (!next) return false
   marks = next
@@ -320,7 +329,7 @@ export async function call(name, args) {
   }
 }
 export const quiet = promise => promise.catch(() => {})
-// 일과 프로젝트 목록을 함께 새로 받는다. 빈 프로젝트가 바뀐 것은 앱이 따로 알리지 않는다.
+// 일과 프로젝트 목록, 프로젝트의 지침과 폴더를 함께 새로 받는다. 빈 프로젝트가 바뀐 것은 앱이 따로 알리지 않는다.
 export const loadProjects = () =>
   Promise.all([
     quiet(
@@ -332,12 +341,22 @@ export const loadProjects = () =>
       call('directions').then(texts => {
         ui.directions = texts || {}
       })
+    ),
+    quiet(
+      call('places').then(now => {
+        ui.places = now || {}
+      })
+    ),
+    quiet(
+      call('bases').then(now => {
+        ui.bases = now || {}
+      })
     )
   ])
 export const reload = () =>
   Promise.all([
     call('list').then(list => {
-      ui.works = list
+      seeWorks(list)
     }),
     loadProjects()
   ])

@@ -2,7 +2,23 @@
 import {ui} from './state.mjs'
 import {rewinding} from '../folders.mjs'
 import {$, el} from './dom.mjs'
-import {drafts, sends, sending, work, lost, MAIN, firm, hush, pass, notice, call, quiet, earlier} from './base.mjs'
+import {
+  drafts,
+  sends,
+  sending,
+  work,
+  lost,
+  MAIN,
+  firm,
+  hush,
+  pass,
+  notice,
+  call,
+  quiet,
+  earlier,
+  isFar
+} from './base.mjs'
+import {visit} from './remote.mjs'
 import {draw} from './draw.mjs'
 import {telling, replyOf, facing, answering, markPicks, WEB, webs} from './asks.mjs'
 import {unveil} from './verify.mjs'
@@ -26,6 +42,7 @@ export const draft = () => ({
   ignored: ui.ignored,
   skip: ui.skipNew,
   folders: ui.foldersNew,
+  without: ui.withoutNew,
   called: ui.called,
   redo: ui.redo,
   rewind: Boolean(ui.redo) && $('rewind').checked,
@@ -38,7 +55,7 @@ export const draft = () => ({
 export const writing = seat => (seat === ui.place ? draft() : drafts.get(seat) || {files: []})
 // 새 일의 자리에 쓰다 만 것이 있는지
 export const filled = d =>
-  Boolean(d && [d.text, d.files, d.hide, d.free, d.ignored, d.skip, d.folders].some(part => part?.length))
+  Boolean(d && [d.text, d.files, d.hide, d.free, d.ignored, d.skip, d.folders, d.without].some(part => part?.length))
 const merge = (a, b) => [...new Set([...(a || []), ...(b || [])])]
 // 두 묶음을 합친다. 고쳐서 다시 보내던 말(redo)이 있으면 그 글은 그대로 두고, 다른 글은 고치기를 끝낸 뒤 돌아올
 // 글(aside)에 둔다.
@@ -56,7 +73,7 @@ export function together(a, b) {
     agent: a.agent || b.agent || '',
     plan: at ? at.plan : (a.plan ?? b.plan)
   }
-  for (const name of ['files', 'letters', 'carry', 'hide', 'free', 'ignored', 'skip', 'folders', 'called'])
+  for (const name of ['files', 'letters', 'carry', 'hide', 'free', 'ignored', 'skip', 'folders', 'without', 'called'])
     out[name] = merge(a[name], b[name])
   return out
 }
@@ -82,6 +99,7 @@ export function take(seat) {
   ui.ignored = d.ignored || []
   ui.skipNew = d.skip || []
   ui.foldersNew = d.folders || []
+  ui.withoutNew = d.without || []
   ui.planNew = d.plan
   ui.called = d.called || []
   ui.redo = d.redo || null
@@ -111,13 +129,15 @@ export function undone() {
 }
 // project, agent: 새 일을 넣을 프로젝트와 맡을 에이전트. 주지 않으면 그 자리에서 쓰던 글의 것을 잇는다
 // hold: 새 일이 막 시작됐다. 살피는 동안 이어 적은 글과 자료를 그 일로 들고 간다
-export function choose(id, {name = null, n = null, bare = false, project, agent, hold = false} = {}) {
+// board: 대화를 보이지 않고 이 화면에 둔다. 원격 대화에 이은 일은 그 대화를 연다
+export function choose(id, {name = null, n = null, bare = false, project, agent, hold = false, board} = {}) {
   ui.moved = true
   const to = bare ? 'bare' : id
   const changed = to !== ui.place
   calm()
   if (ui.board || ui.paged) pass()
-  ui.board = ''
+  const far = isFar(ui.works.find(w => w.id === id))
+  ui.board = board ?? (far ? 'remote' : '')
   ui.paged = null
   if (changed) {
     pass()
@@ -130,7 +150,7 @@ export function choose(id, {name = null, n = null, bare = false, project, agent,
   ui.place = to
   ui.doc = name || (!changed ? ui.doc : webs.has(id) && work()?.state === 'working' ? WEB : null)
   ui.version = n
-  if (id && id !== MAIN && id !== ui.lastWork) {
+  if (id && id !== MAIN && !far && id !== ui.lastWork) {
     ui.lastWork = id
     localStorage.setItem('lastWork', JSON.stringify(id))
   }
@@ -144,6 +164,7 @@ export function choose(id, {name = null, n = null, bare = false, project, agent,
   if (id == null && project != null) ui.newProject = project
   if (id == null && agent != null) ui.newAgent = agent
   draw()
+  if (far) visit(id)
 }
 const spreads = new Map()
 export function setSpot(next) {
@@ -416,7 +437,8 @@ export function saveDrafts() {
         d.free?.length ||
         d.ignored?.length ||
         d.skip?.length ||
-        d.folders?.length) &&
+        d.folders?.length ||
+        d.without?.length) &&
       (seat === null ||
         seat === 'bare' ||
         seat === 'soul' ||
@@ -450,7 +472,7 @@ export function hint(event) {
   $('redo').hidden = !ui.redo
   $('redo').querySelector('span').textContent =
     `${working ? '하는 일을 멈추고 ' : ''}이 말부터 다시 합니다. 보내면 뒤에 나눈 말은 지워지고, 만든 문서와 넣은 자료는 남습니다.${along ? ` 앞서 넣은 사진 ${along}장도 함께 보냅니다.` : ''}`
-  const also = ui.redo ? rewinding(work(), ui.redo) : ''
+  const also = ui.redo ? rewinding(work(), ui.redo, ui.bases[work()?.project]) : ''
   $('rewind').parentNode.hidden = !also
   $('rewind').nextSibling.data = also
   $('send').disabled = sending() || lost() || !$('input').value.trim()

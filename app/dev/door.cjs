@@ -43,6 +43,7 @@ END
 시간표: {"do":"read","what":"시간표","day":"2027-03-19"} (그날이 든 주. 비우면 이번 주. 읽기만 된다)
 학사일정: {"do":"read","what":"학사일정","start":"2027-03-01","end":"2027-03-31"} (읽기만 된다)
 바꾸기: {"do":"change","what":이름,"change":{...}}. 묻지 않고 바로 바뀐다. 고치거나 지우기 전에 read로 번호와 지금 글을 본다.
+문서를 둘 자리: {"do":"work"} 이 대화에서 받은 자료와 만든 문서를 두는 이 PC의 폴더를 알려 준다. 거기에 저장한 문서는 답이 끝나면 아테나의 문서 칸에 새 버전으로 보인다.
 지난 기록: {"do":"log"} 이 문으로 바꾼 것과 바꾸기 전 글. 잘못 바꾼 것을 되찾을 때 본다.
 
 ${Object.entries(THINGS)
@@ -52,7 +53,8 @@ ${Object.entries(THINGS)
 지킬 것
 - 선생님이 시키지 않은 것은 적거나 고치거나 지우지 않는다.
 - 업무포털(나이스, 에듀파인)은 자동으로 조작하지 않는다.
-- 아테나의 자료 폴더를 직접 열거나 고치지 않고 이 명령만 쓴다.`
+- 한글, 엑셀 같은 문서를 만들거나 고치면 do가 work일 때 알려 준 폴더에 저장한다. 학교 PC가 아닌 곳에서 만들었으면 답에 MEDIA:경로로 붙인다. 둘 다 아테나의 문서 칸에 들어간다.
+- 그 폴더 말고는 아테나의 자료 폴더를 직접 열거나 고치지 않는다. 다른 파일도 AppData 아래에는 두지 않는다. 선생님이 쓰는 다른 프로그램에서 보이지 않을 수 있다.`
 
 const local = date => date.toLocaleDateString('sv')
 const dayName = key => `${key}(${'일월화수목금토'[new Date(`${key}T00:00`).getDay()]})`
@@ -75,7 +77,7 @@ class Door {
       this.file,
       `#!/bin/sh
 # 아테나의 개발자 모드가 켤 때마다 새로 적는다. 고치지 않는다.
-{ printf '{"key":"${key}","ask":'; if [ "$1" = help ]; then printf '{"do":"help"}'; else cat; fi; printf '}'; } |
+{ printf '{"key":"${key}","talk":"%s","ask":' "$ATHENA_TALK"; if [ "$1" = help ]; then printf '{"do":"help"}'; else cat; fi; printf '}'; } |
   curl -sS --noproxy '*' --max-time 60 --data-binary @- http://127.0.0.1:${port}/ ||
   { echo '아테나에 닿지 못했다. 학교 PC에서 아테나가 켜져 있고 개발자 모드가 켜져 있는지 선생님께 여쭌다.'; exit 1; }
 `,
@@ -88,23 +90,28 @@ class Door {
     fs.rmSync(this.file, {force: true})
   }
   // 하나씩 한다. 읽고 고치는 사이에 다른 부탁이 끼지 않게 한다
-  answer({ask}) {
-    const out = this.turn.then(() => this.#do(ask))
+  // talk: 이 PC의 명령을 부탁한 대화(device.cjs)
+  answer({ask, talk}) {
+    const out = this.turn.then(() => this.#do(ask, talk))
     this.turn = out.catch(() => {})
     return out
   }
-  async #do(ask) {
+  async #do(ask, talk) {
     if (!ask || typeof ask !== 'object') throw new WorkError('물음을 JSON으로 준다. athena help로 쓰는 법을 본다.')
     if (JSON.stringify(ask).includes('\ufffd'))
       throw new WorkError('한글이 깨져서 왔다. 아무것도 바꾸지 않았다. UTF-8로 다시 보낸다.')
     const {do: act, what, find = '', change} = ask
     if (act === 'help') return HELP
     if (act === 'log') return this.#log()
+    if (act === 'work') {
+      if (!this.papers) throw new WorkError('아테나가 원격 게이트웨이에 연결되어 있지 않다.')
+      return this.papers.place(talk)
+    }
     if (act === 'read' && what === '시간표') return this.#week(ask.day)
     if (act === 'read' && what === '학사일정') return this.#year(ask)
     if (!['read', 'change'].includes(act) || !Object.hasOwn(THINGS, what))
       throw new WorkError(
-        `do는 read, change, log, help이고 what은 ${Object.keys(THINGS).join(', ')}, 시간표, 학사일정 가운데 하나다.`
+        `do는 read, change, work, log, help이고 what은 ${Object.keys(THINGS).join(', ')}, 시간표, 학사일정 가운데 하나다.`
       )
     const [name, kept] = THINGS[what]
     const item = ITEMS[name]

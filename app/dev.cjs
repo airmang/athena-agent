@@ -27,7 +27,7 @@ const GUIDE = `선생님의 학교 PC에서 아테나(교사용 앱)가 켜져 �
 
 sh ~/.athena/athena help
 
-먼저 그것을 읽고, 되는 일과 지킬 것을 스킬로 적어 둬. 앞으로 할 일, 메모, 수업 메모, 업무분장, 교시 시각, 시간표, 학사일정을 묻거나 적어 달라고 하면 이 명령을 써.`
+먼저 그것을 읽고, 되는 일과 지킬 것을 스킬로 적어 둬. 앞으로 할 일, 메모, 수업 메모, 업무분장, 교시 시각, 시간표, 학사일정을 묻거나 적어 달라고 하거나 한글, 엑셀 같은 문서를 만들어 달라고 하면 이 명령을 써.`
 
 // 그 컴퓨터의 경로에서 이 PC에 쓸 수 있는 파일 이름만
 const nameOf = where =>
@@ -62,9 +62,24 @@ class Dev {
     this.chat = new Chat(this.gate)
     this.chat.device = this.#device()
     this.chat.on('state', () => this.tell('dev', this.state()))
-    this.chat.on('view', view => this.tell('remote', view))
+    const {Papers} = require('./dev/papers.cjs')
+    this.papers = this.chat.papers = this.door.papers = new Papers(this.works, this.chat)
+    this.chat.on('view', view => this.tell('remote', this.#seen(view)))
+    this.chat.on('settled', view =>
+      this.papers
+        .settle(view)
+        .then(() => this.tell('remote', this.#seen(this.chat.shown())))
+        .catch(error => {
+          console.error(error)
+          this.chat.note(view, '만든 문서를 문서 칸에 넣지 못했습니다.')
+        })
+    )
     this.chat.on('list', () => this.tell('remote', null))
     return this.chat
+  }
+  // 화면에 넘길 대화. work: 이은 일의 번호
+  #seen(view) {
+    return {...view, work: this.papers.find(this.chat.view)?.id || null}
   }
   // 이 PC에서 일하기. 에이전트마다 처음 쓰려 할 때 한 번 묻고, 답을 적어 둔다
   #device() {
@@ -166,7 +181,7 @@ class Dev {
     chat.removeAllListeners()
     await this.gate.forget()
     await this.gate.leave()
-    this.chat = this.gate = null
+    this.chat = this.gate = this.papers = this.door.papers = null
   }
   // 모두 지우기, 앱 끝내기
   async wipe() {
@@ -276,14 +291,35 @@ class Dev {
           await this.#names(this.gate)
             .then(profiles => this.#keep({profiles}))
             .catch(error => console.error(error.message))
-        return {...this.state(), view: this.chat.shown()}
+        return {...this.state(), view: this.#seen(this.chat.shown())}
       },
       airAgain: () => chat().again(),
-      airList: ({offset = 0}) => chat().list(Number(offset) || 0),
+      airList: ({offset}) => chat().list(Number(offset) || 0),
       airOpen: ({key, title}) => chat().open(String(key), String(title || '')),
       airNew: () => chat().fresh(),
       airOlder: () => chat().older(),
-      airSend: ({n, text}) => chat().send(n, text),
+      // 이은 일의 문서를 다른 곳(만든 문서, 찾기)에서 눌렀다
+      airWork: async ({id}) => {
+        const line = chat()
+        await this.#join()
+        const {remote, title} = this.works.get(id)
+        if (remote?.at !== line.place) throw new WorkError('다른 서버나 에이전트의 대화입니다.')
+        return line.openRoot(remote.key, title)
+      },
+      airSend: ({n, text, files}) =>
+        chat().send(
+          n,
+          text,
+          [].concat(files || []).filter(file => typeof file === 'string')
+        ),
+      // 앞의 답에 든 문서를 문서 칸에 넣는다
+      airKeep: async ({n, path: where}) => {
+        const {view} = chat()
+        if (n !== view.n || !view.key) throw new WorkError('그새 다른 대화로 바뀌었습니다.')
+        if (view.running) throw new WorkError('에이전트가 일하는 중입니다. 답이 끝난 뒤에 다시 눌러 주세요.')
+        await this.papers.gather(view, [String(where)])
+        this.tell('remote', this.#seen(this.chat.shown()))
+      },
       airFile: ({path: where}) => chat().file(String(where)),
       // 에이전트가 준 파일을 아테나의 미리보기로 본다
       airPeek: async ({path: where}) => {
@@ -297,16 +333,18 @@ class Dev {
       },
       // 에이전트가 준 파일을 고른 자리에 받는다. 그만두면 아무것도 주지 않는다
       airSave: async ({path: where}) => {
-        const line = chat()
+        const {view} = chat()
         const {app, dialog} = require('electron')
         const {filePath} = await dialog.showSaveDialog(this.win(), {
           title: '파일 받기',
           defaultPath: path.join(app.getPath('downloads'), nameOf(where))
         })
         if (!filePath) return
-        await line.file(String(where), filePath)
+        await this.papers.save(view, String(where), filePath)
         return {file: filePath}
       },
+      airModels: () => chat().models(),
+      airPick: ({n, model, provider, effort}) => chat().pick(n, {model, provider, effort}),
       airSettle: () => chat().settle(),
       airStop: () => chat().stop(),
       airAnswer: ({id, value}) => {

@@ -35,9 +35,11 @@ function bashOf(own) {
     : ['/bin/bash', '/usr/bin/bash']
   return places.find(at => at && fs.existsSync(at)) || ''
 }
-function envOf() {
+// talk: 이 명령을 부탁한 대화. 교무수첩 문(door.cjs)이 어느 대화의 문서인지 안다
+function envOf(talk) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !SECRET.test(name)))
   // Git Bash가 /로 시작하는 인자를 윈도 경로로 바꾸지 않게
+  env.ATHENA_TALK = String(talk).replace(/[^\w-]/g, '')
   return WINDOWS ? {MSYS_NO_PATHCONV: '1', MSYS2_ARG_CONV_EXCL: '*', ...env} : env
 }
 // 딸린 프로그램까지 끈다. 윈도의 taskkill은 부모가 먼저 끝난 것을 놓치므로, 남은 것은 셸의 묶음(group)으로 한 번 더 끈다
@@ -57,13 +59,13 @@ function kill(child, bash, group) {
     }
 }
 // 명령 하나. {done, stop}을 준다
-function run(bash, {command, cwd, login, stdin, timeout_s: seconds}) {
+function run(bash, {command, cwd, login, stdin, session_id: talk, timeout_s: seconds}) {
   const script = cwd ? `cd -- ${quote(cwd)} || exit 126\n${command}` : command
   const note = WINDOWS && path.join(os.tmpdir(), `athena-${randomBytes(8).toString('hex')}`) // 셸이 제 묶음의 번호를 적는 곳
   const child = spawn(bash, [login ? '-lc' : '-c', note ? `echo $$ > ${quote(inShell(note))}\n${script}` : script], {
     cwd: os.homedir(),
     detached: !WINDOWS,
-    env: envOf(),
+    env: envOf(talk),
     windowsHide: true
   })
   const heard = []

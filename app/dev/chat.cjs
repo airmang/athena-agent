@@ -4,12 +4,15 @@ const {EventEmitter} = require('node:events')
 const {randomUUID} = require('node:crypto')
 const {WorkError} = require('../document.cjs')
 const {JsonRpcGatewayClient} = require('./gateway/client.cjs')
+const {split} = require('./papers.cjs')
 
 const PAGE = 80
+const MOST = 2000 // 서버가 프로젝트로 묶는 대화의 수
 const LONG = 1_800_000 // 데스크톱과 같다. 옛 방식의 서버는 말을 받은 뒤 늦게 답할 수 있다
 const MAIN = 'Bot Chat' // 에이전트마다 하나인 메인 대화의 제목. 헤르메스가 숨김으로 두어 목록에는 나오지 않는다
 const LOOK = 4000 // 도구의 답과 알림을 화면에 넘기는 길이
 const STOPPED = '여기서 멈췄습니다.'
+const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
 const AGAIN = [1000, 2000, 5000, 10000, 30000]
 const NAMES = {
   telegram: '텔레그램',
@@ -82,10 +85,11 @@ function noteOf(kind, title, body) {
   const text = oneLine(title || NOTICES[kind] || body)
   return {who: 'note', text, more: body.trim() && body.trim() !== text ? cut(body.trim()) : ''}
 }
-// 데스크톱이 말에 덧붙여 저장한 것을 떼고, 붙인 그림은 파일로 따로 준다
+// 데스크톱과 아테나가 말에 덧붙여 저장한 것을 떼고, 붙인 그림은 파일로 따로 준다
 function meOf(said) {
   const files = []
-  const text = said
+  const {text: bare, given} = split(said)
+  const text = bare
     .replace(/(^|\n)--- (Attached Context|Context Warnings) ---\s*\n[^]*$/, '')
     .replace(
       /^\[Image attached(?: at)?: ([^\n]+)\]$|@image:(?:"([^"\n]+)"|'([^'\n]+)'|`([^`\n]+)`|(\S+))/gm,
@@ -97,7 +101,7 @@ function meOf(said) {
     .replace(/^\[screenshot\]$/gm, files.length ? '' : '[그림]')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
-  return {text, files}
+  return {text, files, given}
 }
 // 서버의 기록을 화면의 줄로. who: me 선생님, remote, note 앱이나 서버가 남긴 알림
 function rowsOf(messages) {
@@ -151,7 +155,15 @@ function rowsOf(messages) {
 }
 const shape = value => (typeof value === 'string' || Array.isArray(value) ? value : JSON.stringify(value ?? ''))
 let views = 0
-const blank = key => ({
+// 서버의 세션을 목록의 한 줄로
+const lineOf = s => ({
+  key: s.id,
+  title: s.title || oneLine(s.preview) || '제목 없음',
+  at: new Date((s.last_activity_at || s.last_active || s.started_at || 0) * 1000).toISOString(),
+  from: NAMES[s.source] || ''
+})
+const blank = (key, place) => ({
+  place, // 이 대화가 있는 서버와 에이전트
   n: ++views, // 화면이 보던 대화에 보내는지 견주는 번호
   key, // 저장된 세션의 번호. 새 대화면 null
   id: null, // 지금 이 연결에서 부르는 번호
@@ -167,9 +179,13 @@ const blank = key => ({
   running: false,
   waits: [], // 차례를 기다리는 말
   asks: [],
+  brain: null, // 이 대화의 {model, provider, effort}. 새 대화에서 고르지 않았으면 null
+  line: Promise.resolve(), // 대화를 만들고 다시 잇고 모델을 바꾸는 것은 이 차례대로 한다. 말은 그 뒤에 보낸다
+  next: {}, // 답하는 중에 골라 다음 말부터 쓸 것 {model, provider, effort}
   note: '',
   loading: Boolean(key),
-  read: !key // 서버의 기록을 읽었다. 새 대화는 읽을 것이 없다
+  read: !key, // 서버의 기록을 읽었다. 새 대화는 읽을 것이 없다
+  gave: key ? null : new Set() // 문서 칸에 넣을지 이미 본 파일(papers.cjs)
 })
 
 class Chat extends EventEmitter {
@@ -177,17 +193,22 @@ class Chat extends EventEmitter {
   constructor(gate, Client = JsonRpcGatewayClient) {
     super()
     this.device = null // 이 PC에서 일하기(device.cjs). dev.cjs가 넣는다
-    Object.assign(this, {gate, Client, state: 'off', why: '', profile: '', view: blank(null), tries: 0})
+    Object.assign(this, {gate, Client, state: 'off', why: '', profile: '', view: blank(null, ''), tries: 0})
+    this.roots = new Map() // 정리되어 번호가 바뀐 대화의 번호: 뿌리의 번호
+    this.projects = [] // 마지막으로 받은 프로젝트
+    this.offers = [] // 마지막으로 받은 모델 목록
     this.away = new Map() // 답이 나오는 동안 떠나 둔 대화. 세션의 번호: view. 그 답을 계속 받아 둔다
-    this.doubts = new Map() // 갔는지 모르는 말. 세션의 번호: {text, sub, sought, place}
+    this.doubts = new Map() // 갔는지 모르는 말. 세션의 번호: {text, files, sub, sought, place}
   }
   // 이 프로필로 붙어 둔다. 끊기면 저절로 다시 붙는다
   join(profile) {
     this.leave()
     this.profile = profile
     this.main = null
+    this.projects = []
+    this.roots.clear()
     this.away.clear()
-    this.view = blank(null)
+    this.view = blank(null, this.place)
     this.#show()
     const client = (this.client = new this.Client({
       requestTimeoutMs: 30000,
@@ -248,7 +269,8 @@ class Chat extends EventEmitter {
       this.tries = 0
       this.#turn('on')
       this.emit('list')
-      if (this.view.key) await this.#enter(this.view).catch(error => this.#say(error.message))
+      if (this.view.key)
+        await this.#inLine(this.view, () => this.#enter(this.view)).catch(error => this.#say(error.message))
     } catch (error) {
       if (this.client !== client) return
       if (error.name === 'Locked') return this.#turn('locked')
@@ -271,6 +293,24 @@ class Chat extends EventEmitter {
     return `${this.gate.base} ${this.profile}`
   }
 
+  // 대화의 뿌리. 헤르메스가 긴 대화를 정리하면 번호가 바뀌지만 뿌리는 그대로다
+  rootOf(view) {
+    return this.roots.get(view.key) || view.key
+  }
+  #rooted(sessions) {
+    for (const s of sessions)
+      if (s._lineage_root_id && s._lineage_root_id !== s.id) this.roots.set(s.id, s._lineage_root_id)
+  }
+  // 뿌리로 연 대화. 정리된 뒤의 번호를 알면 그것으로 연다
+  openRoot(root, title) {
+    if (this.rootOf(this.view) === root) return
+    return this.open([...this.roots].findLast(([, from]) => from === root)?.[0] || root, title)
+  }
+  // 이 앱이 붙어 있는 대화. session: 지금 연결에서 부르는 번호나 저장된 번호
+  viewOf(session) {
+    return [this.view, ...this.away.values()].find(view => session && [view.id, view.key].includes(session))
+  }
+
   // 이 에이전트의 메인 대화. 데스크톱처럼 제목으로 묻는다. 없으면 만들지 않는다
   async #main() {
     if (this.state !== 'on') return null
@@ -282,9 +322,29 @@ class Chat extends EventEmitter {
     })
     // 제목으로 찾을 줄 모르는 서버는 그냥 목록을 준다
     const found = sessions.find(s => (s.root_title || s.title || '').trim() === MAIN)
+    if (found?.resolved_id && found.resolved_id !== found.id) this.roots.set(found.resolved_id, found.id)
     return found && {key: found.resolved_id || found.id, title: titled(MAIN), at: '', from: ''}
   }
-  // 세션 목록. 예약으로 저절로 돈 것은 뺀다(데스크톱의 최근 목록과 같다)
+  // 헤르메스가 프로젝트로 묶어 둔 대화. 대화가 없는 프로젝트는 뺀다
+  async #projects() {
+    if (this.state !== 'on') return this.projects
+    const {projects = []} = await this.client.request(
+      'projects.tree',
+      {profile: this.profile, preview_limit: MOST}, // 찾기가 모두 보게 제목까지 다 받는다
+      60000
+    )
+    for (const p of projects) this.#rooted(p.previewSessions || [])
+    return projects
+      .filter(p => !p.isNoProject && p.sessionCount)
+      .map(p => ({
+        id: p.id,
+        name: p.label,
+        count: p.sessionCount,
+        keys: p.sessionIds || [],
+        rows: (p.previewSessions || []).map(lineOf)
+      }))
+  }
+  // 세션 목록. 예약으로 저절로 돈 것은 뺀다(데스크톱의 최근 목록과 같다). 프로젝트에 든 대화는 projects에만 있다
   async list(offset = 0) {
     const query = new URLSearchParams({
       limit: 50,
@@ -295,27 +355,28 @@ class Chat extends EventEmitter {
       exclude_sources: 'cron',
       profile: this.profile
     })
-    const [{sessions = [], total = 0}, main] = await Promise.all([
+    const {place} = this
+    const [{sessions = [], total = 0}, main, projects] = await Promise.all([
       this.gate.read(`/api/profiles/sessions?${query}`),
-      this.#main().catch(error => console.error(error.message))
+      this.#main().catch(error => console.error(error.message)),
+      offset ? null : this.#projects().catch(error => console.error(error.message))
     ])
+    if (place !== this.place) return this.list() // 받는 사이 다른 에이전트로 바꾸었다
+    if (projects) this.projects = projects
+    this.#rooted(sessions)
+    const inside = new Set(this.projects.flatMap(p => p.keys))
     if (main) this.main = main
     // 첫 말이 갔는지 모르는 새 대화는 서버의 목록에 없다. 글을 되찾게 따로 준다
     const lost = [...this.doubts]
-      .filter(([key, {place}]) => place === this.place && !sessions.some(s => s.id === key))
+      .filter(([key, doubt]) => doubt.place === place && !sessions.some(s => s.id === key))
       .map(([key, {text}]) => ({key, title: oneLine(text), at: '', from: '갔는지 모르는 말'}))
+    const next = offset + sessions.length
     return {
-      total,
+      next: sessions.length && next < total ? next : 0, // 더 읽을 자리. 없으면 0
       lost,
       main: this.main || null,
-      rows: [
-        ...sessions.map(s => ({
-          key: s.id,
-          title: s.title || oneLine(s.preview) || '제목 없음',
-          at: new Date((s.last_activity_at || s.last_active || s.started_at || 0) * 1000).toISOString(),
-          from: NAMES[s.source] || ''
-        }))
-      ]
+      projects: this.projects.map(({keys, ...p}) => p),
+      rows: sessions.filter(s => !inside.has(s.id)).map(lineOf)
     }
   }
   #page(key, cursor) {
@@ -352,13 +413,14 @@ class Chat extends EventEmitter {
   // 새 대화. 서버의 세션은 첫 말을 보낼 때 만든다
   fresh() {
     this.#leave()
-    this.view = blank(null)
+    this.view = blank(null, this.place)
     this.#show()
   }
   // 보던 대화를 떠난다. 일하는 중이면 돌아올 때 쓰던 답이 이어지게 남겨 둔다
   #leave() {
     const {view} = this
-    if (view.id && (view.running || view.waits.length) && this.state === 'on') this.away.set(view.key, view)
+    if (view.id && (view.running || view.waits.length || view.sending) && this.state === 'on')
+      this.away.set(view.key, view)
   }
   // 이 앱이 붙어 있는 대화 가운데 일하는 중인 것
   #busy() {
@@ -366,7 +428,7 @@ class Chat extends EventEmitter {
   }
   async open(key, title = '') {
     this.#leave()
-    const view = (this.view = this.away.get(key) || blank(key))
+    const view = (this.view = this.away.get(key) || blank(key, this.place))
     this.away.delete(key)
     view.title ||= title
     view.loading = true
@@ -401,7 +463,7 @@ class Chat extends EventEmitter {
     view.id = now.session_id
     this.#know(view, now)
     view.title = titled(now.info?.title) || view.title
-    view.asks = []
+    view.asks = view.asks.filter(a => a.kind === 'model')
     // 떠나 있는 동안에도 받아 둔 답은 그대로 잇는다
     if (!stay || !view.running) {
       view.live = now.inflight?.assistant ? [{text: now.inflight.assistant}] : []
@@ -417,14 +479,146 @@ class Chat extends EventEmitter {
     view.loading = false
     this.#seek(view)
     this.#show()
+    this.emit('settled', view)
   }
-  #know(view, {running, execution_generation: n, pending}) {
+  #know(view, {running, execution_generation: n, pending, info}) {
+    if (info) this.#brain(view, info)
     if (typeof running === 'boolean') view.running = running
     if (Number.isInteger(n)) view.gen = n
     if (Array.isArray(pending)) {
       view.waits = pending.filter(p => p.status === 'queued').map(p => ({text: p.text || '', sub: p.input_id}))
       view.taken = pending.map(p => p.input_id)
     }
+  }
+  // 짧은 소식에는 모델이 없다
+  #brain(view, {model, provider, reasoning_effort: effort}) {
+    if (!model) return
+    view.brain = {model, provider: provider || '', effort: effort ?? view.brain?.effort ?? ''}
+    if (view.next.model === model && (!provider || view.next.provider === provider)) this.#undefer(view, 'model')
+    if (view.next.effort === effort) this.#undefer(view, 'reasoning')
+  }
+  #inLine(view, job) {
+    const done = view.line.then(job)
+    view.line = done.catch(() => {})
+    return done
+  }
+  // 미뤄 둔 것이 이루어졌거나 막혔다
+  #undefer(view, what) {
+    const {model, provider, effort} = view.next
+    view.next = what === 'model' ? {...(effort && {effort})} : {...(model && {model, provider})}
+  }
+  // 이 대화에서 고를 수 있는 모델과 깊이. 서버가 연결해 둔 것뿐이다
+  async models() {
+    const {view} = this
+    const {providers = []} = await this.client
+      .request(
+        'model.options',
+        {profile: this.profile, explicit_only: true, ...(view.id && {session_id: view.id})},
+        60000
+      )
+      .catch(error => {
+        throw refused(error, '모델 목록을 받지 못했습니다.')
+      })
+    const depths = ({
+      reasoning,
+      reasoning_efforts: own,
+      persistent_reasoning: lasting,
+      can_disable_reasoning: off
+    } = {}) =>
+      reasoning === false
+        ? []
+        : EFFORTS.filter(e =>
+            e === 'none' ? off !== false : e === 'persistent' ? lasting : !own?.length || own.includes(e)
+          )
+    this.offers = providers
+      .filter(p => p.authenticated !== false)
+      .map(p => ({
+        id: p.slug,
+        name: p.name,
+        models: (p.models || [])
+          .filter(id => !p.unavailable_models?.includes(id))
+          .map(id => ({id, efforts: depths(p.capabilities?.[id])}))
+      }))
+      .filter(p => p.models.length)
+    return this.offers
+  }
+  // 이 대화의 모델이나 깊이를 바꾼다. 에이전트의 기본 설정은 그대로다. 답하는 중이면 서버가 다음 말부터 쓴다
+  // confirm: 비싼 모델처럼 서버가 되물은 것을 허락한 표
+  async pick(n, want) {
+    const {view} = this
+    if (n !== view.n) throw new WorkError('그새 다른 대화로 바뀌어 모델을 바꾸지 않았습니다.')
+    return this.#inLine(view, () => this.#pick(view, want))
+  }
+  async #pick(view, {model, provider, effort, confirm}) {
+    if (this.state !== 'on' || view.loading || (view.key && !view.id))
+      throw new WorkError('아직 연결되지 않아 바꾸지 않았습니다. 연결된 뒤에 다시 골라 주세요.')
+    const want = model ? {model, provider} : {effort}
+    // 새 대화는 첫 말을 보낼 때 이대로 만든다
+    if (!view.id) {
+      const {efforts} = this.offers.find(p => p.id === provider)?.models.find(m => m.id === model) || {}
+      view.brain = {...view.brain, ...want}
+      if (efforts && !efforts.includes(view.brain.effort)) delete view.brain.effort // 새 모델이 받지 않는 깊이
+    } else {
+      const got = await (
+        this.canonical
+          ? this.#mutate(view, model ? 'model' : 'reasoning', {...want, ...(confirm && {confirm})})
+          : this.client.request(
+              'config.set',
+              this.#params(view, {
+                ...(model
+                  ? {key: 'model', value: `${model} --provider ${provider} --session`}
+                  : {key: 'reasoning', value: effort}),
+                ...(confirm && {confirm_expensive_model: true})
+              }),
+              60000
+            )
+      ).catch(error => {
+        throw refused(error, model ? '모델을 바꾸지 못했습니다.' : '생각하는 깊이를 바꾸지 못했습니다.')
+      })
+      if (got.confirm_required) this.#doubtful(view, want, got)
+      else if (got.deferred || got.status === 'deferred') view.next = {...view.next, ...want}
+      else this.#undefer(view, model ? 'model' : 'reasoning') // 앞에 미뤄 둔 것을 대신한다
+    }
+    this.#show()
+  }
+  // 서버는 대화의 판 번호가 맞을 때만 고친다. 어긋나면 지금 번호를 알려 주니 그것으로 한 번 다시 한다
+  async #mutate(view, operation, payload) {
+    const ask = () =>
+      this.client.request(
+        'session.mutate',
+        this.#params(view, {
+          request_id: randomUUID(),
+          expected_revision: view.rev,
+          expected_generation: view.gen ?? 0,
+          operation,
+          payload
+        }),
+        60000
+      )
+    view.rev ??= 0
+    const kept = ({revision, execution_generation: gen}) => {
+      if (Number.isInteger(revision)) view.rev = revision
+      if (Number.isInteger(gen)) view.gen = gen
+    }
+    const got = await ask().catch(error => {
+      const {data = {}} = error
+      if (!['revision_conflict', 'stale_generation'].includes(data.reason)) throw error
+      kept(data)
+      return ask()
+    })
+    kept(got)
+    return got
+  }
+  // 서버가 이 모델로 바꿔도 되는지 되물었다
+  #doubtful(view, {model, provider}, {confirm, confirm_message: text}) {
+    view.asks = view.asks.filter(ask => ask.kind !== 'model')
+    view.asks.push({
+      id: randomUUID(),
+      kind: 'model',
+      text: model,
+      about: text || '',
+      want: {model, provider, confirm: confirm || true}
+    })
   }
   // 갔는지 모르던 말을 서버의 기록에서 찾는다
   #seek(view) {
@@ -455,7 +649,8 @@ class Chat extends EventEmitter {
   }
 
   // n: 화면이 보고 있던 대화. 그새 바뀌었으면 보내지 않는다
-  async send(n, text) {
+  // files: 이 PC의 자료(papers.cjs)
+  async send(n, text, files = []) {
     text = String(text || '').trim()
     if (!text) return
     if (/^\/new$/i.test(text)) return this.fresh()
@@ -468,26 +663,41 @@ class Chat extends EventEmitter {
       throw new WorkError('이 대화를 열지 못해 보내지 않았습니다. 왼쪽 목록에서 대화를 다시 눌러 주세요.')
     if (this.doubts.has(view.key)) throw new WorkError('앞에 보낸 말이 갔는지 먼저 정해 주세요.')
     view.note = ''
-    if (!view.id) {
-      const made = await client
-        .request('session.create', {
-          profile: this.profile,
-          source: 'gui',
-          ...(this.canonical && {request_id: randomUUID()})
-        })
-        .catch(error => {
-          throw refused(error, '새 대화를 만들지 못해 말을 보내지 않았습니다.')
-        })
-      Object.assign(view, {id: made.session_id, key: made.stored_session_id || made.session_id})
-      this.#know(view, made)
-      if (view !== this.view) this.away.set(view.key, view) // 만드는 사이 다른 대화로 옮겨 갔다
+    view.sending = true // 보내는 사이 다른 대화로 가도 이 답을 받는다
+    try {
+      await this.#send(view, client, text, files)
+    } finally {
+      view.sending = false
     }
+  }
+  async #send(view, client, text, files) {
+    if (!view.id)
+      await this.#inLine(view, async () => {
+        if (view.id) return
+        const made = await client
+          .request('session.create', {
+            profile: this.profile,
+            source: 'gui',
+            ...(view.brain?.model && {model: view.brain.model, provider: view.brain.provider}),
+            ...(view.brain?.effort && {reasoning_effort: view.brain.effort}),
+            ...(this.canonical && {request_id: randomUUID()})
+          })
+          .catch(error => {
+            throw refused(error, '새 대화를 만들지 못해 말을 보내지 않았습니다.')
+          })
+        Object.assign(view, {id: made.session_id, key: made.stored_session_id || made.session_id})
+        this.#know(view, made)
+        if (view !== this.view) this.away.set(view.key, view) // 만드는 사이 다른 대화로 옮겨 갔다
+      })
+    else await view.line // 바꾸던 모델로 답하게 한다
     if (/^\/[a-z][\w-]*(\s|$)/i.test(text)) {
       text = await this.#command(view, text)
       if (!text) return
     }
+    if (this.client !== client) throw new WorkError('그새 연결이 바뀌어 보내지 않았습니다. 다시 보내 주세요.')
+    const mine = {text, files} // 갔는지 모르면 쓰던 그대로 돌려준다
+    if (this.papers) text = await this.papers.pack(view, text, files)
     const sub = randomUUID()
-    const doubt = {text, sub, sought: false, place: this.place}
     const params = this.#params(view, {text})
     try {
       if (!this.canonical) view.waits = [...view.waits, {text, sub}]
@@ -498,6 +708,7 @@ class Chat extends EventEmitter {
           return client.request('prompt.submit', params, LONG)
         throw error
       })
+      this.papers?.told(view)
       if (got?.execution_generation) view.gen = got.execution_generation
       // 하던 일에 바로 보탠 말은 따로 시작하지 않는다. 그 일이 끝날 때 함께 지운다
       if (['steered', 'redirected'].includes(got?.status))
@@ -506,7 +717,7 @@ class Chat extends EventEmitter {
       view.waits = view.waits.filter(w => w.sub !== sub)
       const said = error.name === 'JsonRpcGatewayError' || Number.isInteger(error.code)
       if (!said || error.data?.reason === 'SESSION_OWNER_UNCONFIRMED') {
-        this.doubts.set(view.key, doubt)
+        this.doubts.set(view.key, {...mine, sub, sought: false, place: view.place})
         this.emit('list')
         return this.#show()
       }
@@ -541,13 +752,17 @@ class Chat extends EventEmitter {
     else view.heard.push({at: new Date().toISOString(), ...row, after: view.rows.at(-1)?.n ?? null})
     this.#show()
   }
-  // 갔는지 모르는 말을 정했다. 글을 돌려준다
+  // 문서를 거두며 알릴 것
+  note(view, text) {
+    this.#heard(view, {who: 'note', text: '문서', more: text, open: true})
+  }
+  // 갔는지 모르는 말을 정했다. 글과 넣은 자료를 돌려준다
   settle() {
     const doubt = this.doubts.get(this.view.key)
     this.doubts.delete(this.view.key)
     this.emit('list')
     this.#show()
-    return doubt?.text || ''
+    return {text: doubt?.text || '', files: doubt?.files || []}
   }
   async stop() {
     const {view} = this
@@ -633,6 +848,11 @@ class Chat extends EventEmitter {
     const {view} = this
     const ask = view.asks.find(a => a.id === id)
     if (!ask) throw new WorkError('이미 지난 물음입니다.')
+    if (ask.kind === 'model') {
+      if (value === true) await this.pick(view.n, ask.want) // 바꾸지 못하면 물음을 남겨 둔다
+      view.asks = view.asks.filter(a => a !== ask)
+      return this.#show()
+    }
     const said = Array.isArray(value) ? JSON.stringify(value) : String(value)
     if (ask.kind === 'approval' && !ask.choices.includes(said)) throw new WorkError('고를 수 없는 답입니다.')
     if (ask.respond) {
@@ -659,7 +879,7 @@ class Chat extends EventEmitter {
       this.canonical = p?.session_authority === true
       return this.ready?.(true)
     }
-    if (['sessions.changed', 'session.title', 'message.complete'].includes(type)) this.#listed()
+    if (['sessions.changed', 'projects.changed', 'session.title', 'message.complete'].includes(type)) this.#listed()
     if (type === 'request.cancel' && this.asking?.ids.delete(p.request_id || p.id) && !this.asking.ids.size)
       this.allow(null)
     const view = [this.view, ...this.away.values()].find(view => id && view.id === id)
@@ -669,8 +889,16 @@ class Chat extends EventEmitter {
     if (Number.isInteger(gen)) view.gen = gen
     const last = view.live.at(-1)
     if (type === 'session.info') {
-      this.#know(view, p)
+      this.#know(view, {...p, info: p})
       if (p.title) view.title = titled(p.title)
+    } else if (type === 'session.updated') {
+      // 답하는 중에 고른 것이 다음 말 앞에서 막혔다
+      if (!['model', 'reasoning'].includes(p.operation) || !['refused', 'confirmation_required'].includes(p.status))
+        return
+      this.#undefer(view, p.operation)
+      if (p.status === 'refused')
+        return this.#heard(view, noteOf('', '고르신 것으로 바꾸지 못했습니다.', oneLine(p.detail || p.reason)))
+      this.#doubtful(view, p.payload, p)
     } else if (type === 'session.title') view.title = titled(p.title) || view.title
     else if (type === 'message.start') {
       view.turn = (view.turn || 0) + 1
@@ -682,6 +910,7 @@ class Chat extends EventEmitter {
       Object.assign(view, {
         live: view.live.filter(b => b.who === 'note'),
         running: true,
+        next: {}, // 고른 것은 말을 시작하기 전에 바뀌어 있다
         note: '',
         doing: '',
         todos: []
@@ -741,7 +970,13 @@ class Chat extends EventEmitter {
   // 답이 끝났다. 서버의 기록을 다시 읽어 바꿔 끼운다. 그새 다음 말이 시작되었으면 그것은 그대로 둔다
   async #done(view, p) {
     const {turn} = view
-    Object.assign(view, {running: false, doing: '', todos: [], asks: [], waits: view.waits.filter(w => !w.joined)})
+    Object.assign(view, {
+      running: false,
+      doing: '',
+      todos: [],
+      asks: view.asks.filter(a => a.kind === 'model'),
+      waits: view.waits.filter(w => !w.joined)
+    })
     if (p.status === 'error' || p.outcome === 'failed') view.note = oneLine(p.error || p.text) || '끝내지 못했습니다.'
     else if (p.status === 'interrupted' || p.outcome === 'interrupted')
       view.live.push({who: 'note', text: STOPPED, more: ''}) // 다음 말을 보내도 그 자리에 남는다
@@ -762,8 +997,10 @@ class Chat extends EventEmitter {
       view.ending = false
       console.error(error) // 받은 글은 화면에 그대로 남는다
     }
-    if (view !== this.view && !view.running && !view.waits.length) this.away.delete(view.key)
+    if (view !== this.view && !view.running && !view.sending && !view.waits.length && !view.asks.length)
+      this.away.delete(view.key)
     this.#show()
+    this.emit('settled', view)
   }
   #say(text) {
     this.view.note = text
@@ -784,9 +1021,10 @@ class Chat extends EventEmitter {
   }
   // 화면에 넘길 것. 이미 기록에 있는 지금 말은 뺀다
   shown() {
-    const {id, gen, kept, taken, turn, ending, read, fetching, asks, now, ...rest} = this.view
+    const {id, gen, rev, line, kept, taken, turn, ending, read, fetching, gave, asks, now, waits, ...rest} = this.view
     const lastMe = rest.rows.findLast(row => row.who === 'me')
-    const written = now && (now.sub ? rest.rows.some(row => row.subs?.includes(now.sub)) : lastMe?.text === now.text)
+    const written =
+      now && (now.sub ? rest.rows.some(row => row.subs?.includes(now.sub)) : lastMe?.text === split(now.text).text)
     const {heard, rows} = rest
     const seen = new Set(rows.map(row => row.n))
     delete rest.heard
@@ -801,8 +1039,12 @@ class Chat extends EventEmitter {
         : rows,
       busy: this.#busy(),
       doubt: this.doubts.get(rest.key) || null,
-      now: written ? null : now,
-      asks: [...(this.asking ? [{id: 'device', kind: 'device'}] : []), ...asks.map(({respond, gen: _, ...ask}) => ask)]
+      now: now && !written ? {...now, ...split(now.text)} : null,
+      waits: waits.map(w => ({...w, ...split(w.text)})),
+      asks: [
+        ...(this.asking ? [{id: 'device', kind: 'device'}] : []),
+        ...asks.map(({respond, want, gen: _, ...ask}) => ask)
+      ]
     }
   }
 }

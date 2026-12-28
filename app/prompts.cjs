@@ -29,7 +29,7 @@ const before = (recap, work) =>
         app('(지금까지 나눈 대화)'),
         recap,
         '',
-        ...(work?.protect && work.folders?.length
+        ...(work?.protect && (work.folders?.length || work.based)
           ? [
               app(
                 '(교사가 개인정보 보호를 켰다. 앞에서 쓰던 작업 폴더는 이 대화에서 쓰지 않는다. 그 폴더를 고쳐야 하는 일이면 보호를 끄면 다시 쓸 수 있다고 알린다.)'

@@ -4,7 +4,6 @@ import {$, el} from './dom.mjs'
 import {quiet} from './base.mjs'
 import {drawLooks} from './plugins.mjs'
 
-export const faces = new CSSStyleSheet()
 export let cheering = 0 // 아테나의 모습들, 다 한 모습을 보이는 중인지
 // 모습 하나를 아바타 자리에 놓는다. 여러 장이면 칸을 넘기며 움직이고, 다 한 모습은 한 번만 돌고 쉬는 모습으로 돌아간다.
 export function show(box, look) {
@@ -69,16 +68,14 @@ async function roll(box, look, once) {
   const size = sheet.height
   const page = Object.assign(document.createElement('canvas'), {width: size, height: size})
   const pen = page.getContext('2d')
-  // 움직임을 끈 PC에서 기본 캐릭터는 자세가 갈리는 가운데 칸에 멈춘다
-  const held = document.body.classList.contains('plain') && matchMedia('(prefers-reduced-motion: reduce)').matches
-  let at = held ? look.n >> 1 : 0
+  let at = 0
   const next = () => {
     pen.clearRect(0, 0, size, size)
     pen.drawImage(sheet, at * size, 0, size, size, 0, 0, size, size)
     if (once && at === look.n - 1) clearInterval(reel)
     at = (at + 1) % look.n
   }
-  const was = held ? null : box.lastElementChild
+  const was = box.lastElementChild
   box.replaceChildren(...(was ? [was] : []), page)
   next()
   // 자세가 뚝 끊기지 않게 겹쳐 넘긴다
@@ -86,7 +83,7 @@ async function roll(box, look, once) {
     page.animate([{opacity: 0}, {opacity: 1}], 160)
     was.animate([{opacity: 1}, {opacity: 0}], {duration: 160, fill: 'forwards'}).onfinish = () => was.remove()
   }
-  if (!held) reel = setInterval(next, look.ms)
+  reel = setInterval(next, look.ms)
 }
 export function pose(name) {
   if (name === ui.posed && name !== 'done') return
@@ -104,9 +101,4 @@ export function pose(name) {
   cheering = 0
   $('athena').classList.toggle('hop', name === 'done')
   if (name === 'done') cheering = setTimeout(() => pose('rest'), Math.max(1200, look ? look.n * look.ms : 0))
-}
-
-// 화면을 켤 때 한 번 부른다(screen.mjs)
-export function start() {
-  document.adoptedStyleSheets = [faces]
 }

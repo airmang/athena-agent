@@ -3,7 +3,7 @@ import {ui} from './state.mjs'
 import {$, el} from './dom.mjs'
 import {hush, notice, call, quiet} from './base.mjs'
 import {saveDrafts} from './draft.mjs'
-import {faces, show} from './faces.mjs'
+import {show} from './faces.mjs'
 import {draw} from './draw.mjs'
 import {drawLeaks} from './model.mjs'
 import {holdKind, drawKinds} from './agents.mjs'
@@ -298,19 +298,9 @@ export async function drawLooks(named) {
   ui.crew = list
   ui.agents = team
   ui.posed = ''
-  // plain: 앱에 든 기본 캐릭터. 바탕이 비치고, 움직임을 끈 PC에서는 멈춘다
+  // plain: 앱에 든 기본 캐릭터. 바탕이 비친다
   document.body.classList.toggle('faced', Boolean(ui.looks?.rest))
   document.body.classList.toggle('plain', Boolean(ui.looks?.rest) && Boolean(me.pick))
-  // 답마다 붙는 그림은 여기 한 곳에만 둔다. 답마다 그림을 통째로 넣으면 긴 대화에서 화면이 멈춘다.
-  faces.replaceSync(
-    list
-      .filter(face => face.poses?.rest)
-      .map(
-        ({seat, poses: {rest}}) =>
-          `.message > .look${seat === 'athena' ? '' : `.at-${seat}`} { --src: url(${JSON.stringify(rest.src)}); --n: ${Number(rest.n)}; }`
-      )
-      .join('\n')
-  )
   draw()
   // 접었을 때는 좁아 따로 지은 이름만 보인다
   $('called').textContent = me.name || me.role

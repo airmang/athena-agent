@@ -91,6 +91,7 @@ async function fitTo(id, d, n) {
       .filter(Boolean)
       .join('\n')
     hint()
+    $('input').dispatchEvent(new Event('input'))
     $('input').focus()
     return notice(`${error.message} 입력칸에 시킬 말을 적어 두었으니 확인하고 보내 주세요.`, true)
   }

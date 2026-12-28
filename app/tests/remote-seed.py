@@ -20,6 +20,8 @@ if c.execute("select 1 from sessions where title='Bot Chat'").fetchone():
 src = dict(c.execute("select * from sessions where source='gui' order by started_at desc limit 1").fetchone())
 now = time.time() - 90000
 sid = f"{time.strftime('%Y%m%d_%H%M%S')}_aabbcc"
+# 본뜬 대화의 번호를 담은 칸(session_key 등)이 남으면 서버가 두 대화를 하나로 본다
+src = {k: v.replace(src["id"], sid) if isinstance(v, str) else v for k, v in src.items()}
 src.update(
     id=sid,
     title="Bot Chat",

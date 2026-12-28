@@ -9,6 +9,7 @@ const path = require('node:path')
 const {randomUUID, createHash} = require('node:crypto')
 const {pipeline} = require('node:stream/promises')
 const {WorkError, keep, load, now, sink} = require('./document.cjs')
+const {foldersOf} = require('./folders.mjs')
 
 // 폴더의 파일 수와 크기의 한도, 이보다 큰 파일은 사본을 남기지 않고 알린다
 const FILES = 20000
@@ -88,9 +89,14 @@ const asks = edit => `${deletes(edit) ? '파일을 지우거나 고치기' : '�
 class Folders {
   // inside: 앱이 쓰는 폴더 안인지, own: 앱이 쓰는 폴더들, left(files): 말이 끝나거나 되돌린 뒤에 새로 생겼거나 바뀌어
   // 있는 파일을 알린다, idle(work): 일이 있고 쉬는 중인지, settled(work): 늦게 적은 것을 일에 남긴다.
+  // base(work): 그 일의 프로젝트에 정한 폴더.
   // busy: 지금 폴더를 만지는 일(일하는 중이거나 되돌리는 중)
-  constructor(root, {inside, own, left = () => {}, idle = () => true, settled = () => {}}) {
-    Object.assign(this, {root, inside, own, left, idle, settled, busy: new Map(), again: new Map(), wait: 10000})
+  constructor(root, {inside, own, left = () => {}, idle = () => true, settled = () => {}, base = () => undefined}) {
+    Object.assign(this, {root, inside, own, left, idle, settled, base, busy: new Map(), again: new Map(), wait: 10000})
+  }
+  // 그 일이 지금 쓸 작업 폴더
+  of(work) {
+    return foldersOf(work, this.base(work))
   }
   #at(work, ...rest) {
     return path.join(this.root, work.id, ...rest)
@@ -132,7 +138,7 @@ class Folders {
     return [...this.busy.values()].find(b => b.folders.some(a => folders.some(f => within(a, f) || within(f, a))))
   }
   // 놓는 함수를 돌려준다
-  hold(work, folders = work.folders || []) {
+  hold(work, folders = this.of(work)) {
     const {promise, resolve} = Promise.withResolvers()
     this.busy.set(work.id, {id: work.id, folders, done: promise})
     return () => {
@@ -217,13 +223,10 @@ class Folders {
   // 말을 시작하기 전에 폴더의 사본을 남긴다. 앞에서 남긴 그대로인 파일은 다시 뜨지 않는다. 돌려주는 것은 이번에 처음
   // 알릴 말이다.
   // at: 그 말의 때. only: 되돌릴 때 손댈 파일들. 그것만 사본을 남긴다.
-  async before(work, {at, only, folders = work.folders, stopped = () => false, step = () => {}} = {}) {
+  async before(work, {at, only, folders = this.of(work), stopped = () => false, step = () => {}} = {}) {
     if (work.editing) await this.after(work, {late: true}) // 하던 중에 앱이 꺼졌다
-    const {files, dirs, big, unread} = await this.walk(
-      only ? folders : this.fine(folders),
-      Boolean(only),
-      only ? work.folders || [] : folders
-    )
+    if (!only) folders = this.fine(folders) // 살핀 폴더만 적는다. 같은 곳을 두 경로로 적으면 끝에 새 파일로 보인다
+    const {files, dirs, big, unread} = await this.walk(folders, Boolean(only), only ? this.of(work) : folders)
     const index = this.#at(work, '사본.json')
     const kept = this.#copies(work)
     const list = [...files].filter(([file, key]) => !kept[key] && sizeOf(key) <= BIG && (!only || only.has(file)))
@@ -265,6 +268,10 @@ class Folders {
     write(index, kept)
     const n = (work.edits?.at(-1)?.n || 0) + 1
     write(this.#at(work, `${n}.json`), {folders, files: Object.fromEntries(files), dirs, unread, at})
+    // 이 말이 쓴 프로젝트의 폴더. 다 적을 때까지 바꾸지 않는다
+    const based = this.base(work)
+    if (based) work.based = based
+    else delete work.based
     work.editing = n
     if (only) return {files, kept, unread}
     const told = [...big, ...unread].map(name).join()
@@ -332,7 +339,7 @@ class Folders {
   }
   // 바뀐 파일의 앞뒤 모습. sums: 고친 파일의 지문
   async #ended(work, was, did) {
-    const {files, dirs, unread} = await this.walk(was.folders, true, work.folders || [])
+    const {files, dirs, unread} = await this.walk(was.folders, true, this.of(work))
     const before = new Map(Object.entries(was.files))
     const had = new Set(was.dirs)
     const sums = {}
@@ -367,10 +374,10 @@ class Folders {
   // 것으로 섞인다.
   async late(work) {
     clearTimeout(this.again.get(work.id))
-    const on = work.editing && (await Promise.all((work.folders || []).map(f => there(path.dirname(f))))).every(Boolean)
+    const on = work.editing && (await Promise.all(this.of(work).map(f => there(path.dirname(f))))).every(Boolean)
     if (on && work.editing && this.idle(work) && !this.busy.has(work.id))
       try {
-        if (!this.taken(work.folders || [])) {
+        if (!this.taken(this.of(work))) {
           const letGo = this.hold(work)
           try {
             await this.after(work, {late: true})
@@ -446,7 +453,7 @@ class Folders {
     // AI가 없앤 폴더가 아닌데 없다
     const spots = this.since(work, n)
     const {files, kept: found, unread} = await this.before(work, {folders: spots, only: want})
-    const moved = (work.folders || []).find(
+    const moved = this.of(work).find(
       f => spots.includes(f) && !fs.existsSync(f) && [...last].some(([file, key]) => key && under(f, file))
     )
     if (moved) {
@@ -617,7 +624,7 @@ class Folders {
         list.length > 0 &&
         list.every(file => {
           const at = process.platform === 'win32' ? file.trim().replace(/^\/([a-z])\//i, '$1:/') : file.trim()
-          return path.isAbsolute(at) && work.folders.some(folder => within(folder, at))
+          return path.isAbsolute(at) && this.of(work).some(folder => within(folder, at))
         })
       )
     } catch {
@@ -626,14 +633,15 @@ class Folders {
   }
   // 말과 함께 AI에게 알리는 글. beside: 이 대화가 시킨 일이 지금 그 폴더에서 일하고 있어 사본 없이 한다
   told(work, beside = false) {
-    if (!work.folders?.length || work.protect) return ''
-    const rules = work.folders.flatMap(folder =>
+    const folders = this.of(work)
+    if (!folders.length || work.protect) return ''
+    const rules = folders.flatMap(folder =>
       RULES.map(file => path.join(folder, file)).filter(file => fs.existsSync(file))
     )
     const show = list => list.map(file => `"${file.replaceAll('\\', '/')}"`).join(', ')
     const back = work.rolled
     delete work.rolled
-    return `(교사가 고른 작업 폴더: ${show(work.folders)}.${rules.length ? ` 이 폴더에서 일할 때 따를 지침이 있으니 일하기 전에 읽는다: ${show(rules)}.` : ''}${back ? ' 교사가 앞에서 바꾼 파일이나 그 되돌리기를 되돌렸으니, 어느 쪽인지 짐작하지 말고 지금 있는 파일을 다시 본다.' : ''}${beside ? ' 지금은 앞서 시킨 일이 이 폴더에서 일하고 있어 되돌릴 사본이 없다. 이번 말에는 폴더를 읽기만 하고, 만들거나 고치거나 지우지 않는다. 바꿀 것은 work_tell로 그 일에 전한다.' : ''})`
+    return `(교사가 고른 작업 폴더: ${show(folders)}.${rules.length ? ` 이 폴더에서 일할 때 따를 지침이 있으니 일하기 전에 읽는다: ${show(rules)}.` : ''}${back ? ' 교사가 앞에서 바꾼 파일이나 그 되돌리기를 되돌렸으니, 어느 쪽인지 짐작하지 말고 지금 있는 파일을 다시 본다.' : ''}${beside ? ' 지금은 앞서 시킨 일이 이 폴더에서 일하고 있어 되돌릴 사본이 없다. 이번 말에는 폴더를 읽기만 하고, 만들거나 고치거나 지우지 않는다. 바꿀 것은 work_tell로 그 일에 전한다.' : ''})`
   }
   drop(work) {
     clearTimeout(this.again.get(work.id))
@@ -680,7 +688,7 @@ const commands = ({works, picked, ask}) => ({
     return out
   },
   setFolders: ({id, folders}) => {
-    const had = works().get(id).folders || []
+    const had = works().folders.of(works().get(id))
     if (!folders.every(f => picked.has(f) || had.includes(f))) throw new WorkError('고른 폴더만 쓸 수 있습니다.')
     return works().setFolders({id, folders})
   },

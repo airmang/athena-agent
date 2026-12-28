@@ -52,6 +52,20 @@ module.exports = Base =>
       Object.assign(work, {project, projectChosen: true, shareable: false})
       this.save(work, work.updated)
     }
+    // 프로젝트의 폴더를 정한다. 비우면 뺀다. 보호를 끈 일은 거기서 바로 일하고, 보호를 켠 일은 원본을 만지지 않으므로
+    // 완성한 문서의 사본을 거기에 둔다(copies.cjs의 placeOf).
+    setBase(name, folder) {
+      const project = this._projectKey(name)
+      const members = [...this.works.values()].filter(w => w.id !== MAIN && w.project === project)
+      if (members.some(w => this.running.has(w.id) || this.folders.busy.has(w.id)))
+        throw new WorkError('이 프로젝트에서 지금 하는 일이 끝난 뒤에 바꿀 수 있습니다.')
+      if (folder) this.folders.fine([folder])
+      this.addProject(project)
+      const next = Object.assign(Object.create(null), this.bases)
+      if (folder) next[project] = folder
+      else delete next[project]
+      this._saveBases(next)
+    }
     moveProject(id, project) {
       if (id === MAIN) throw new WorkError('메인 대화는 프로젝트로 옮길 수 없습니다.')
       const work = this.get(id)
@@ -92,6 +106,10 @@ module.exports = Base =>
         delete directions[from]
         this._saveDirections()
       }
+      if (Object.hasOwn(this.bases, from)) {
+        const {[from]: base, ...rest} = this.bases
+        this._saveBases(Object.assign(Object.create(null), rest, to && {[to]: base}))
+      }
       for (const work of members) this._assignProject(work, to)
       const main = this.get(MAIN)
       if (main.projectHide?.length) {
@@ -103,6 +121,11 @@ module.exports = Base =>
     }
     _savePlaces() {
       keep(this.placesFile, JSON.stringify(this.places))
+    }
+    // 적은 뒤에 바꾼다. 적지 못했는데 바뀌면 화면에 없는 폴더를 고치게 된다
+    _saveBases(next) {
+      keep(this.basesFile, JSON.stringify(next))
+      this.bases = next
     }
     _directionText() {
       try {

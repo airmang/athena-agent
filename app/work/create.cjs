@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const pdf = require('../pdf/read.cjs')
 const {spread, named, parted, ZIP} = require('../intake.cjs')
+const {foldersOf} = require('../folders.mjs')
 const protection = require('../protect.cjs')
 const {WorkError, same, hash, now, put, reason, SOURCES, RESULTS, VERSIONS} = require('../document.cjs')
 const {MAIN, PHOTO, unmasked, placedAs, SHELF, newId} = require('./common.cjs')
@@ -241,6 +242,7 @@ module.exports = Base =>
         skip = [],
         project = '',
         folders = [],
+        without = [],
         plan = false,
         permission = '',
         letters = [],
@@ -258,8 +260,9 @@ module.exports = Base =>
         throw new WorkError(
           '보호를 켠 일은 원본을 만지지 않고 사본으로 일합니다. 작업 폴더는 보호를 끈 일에서 골라 주세요.'
         )
-      folders = this.folders.fine(folders)
       const selected = this._selectedProject(project)
+      folders = this.folders.fine(folders)
+      if (!protect) this.folders.fine(foldersOf({folders, without}, this.bases[selected]))
       if (seen && seen.project !== selected) {
         this._discard(seen)
         throw new WorkError('살펴본 뒤에 프로젝트가 바뀌었습니다. 다시 확인해 주세요.')
@@ -294,7 +297,7 @@ module.exports = Base =>
       if (hide.length) Object.assign(work, {hide, shareable: false})
       if (free.length) work.free = free
       if (ignored.length) work.ignored = ignored
-      if (folders.length) work.folders = folders
+      this._refolder(work, {folders, without})
       if (this._lent(called).length) work.borrowed = this._lent(called)
       if (skip.length) work.skip = skip // 이번 일에는 놓지 않기로 한 학교 양식과 공통 자료
       if (permission && !protect && !timed) this.setPermission({id: work.id, way: permission})

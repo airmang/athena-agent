@@ -1955,3 +1955,182 @@ test('없어진 폴더를 작업 폴더에서 빼면 남은 폴더는 되돌린�
   await undo(1)
   assert.deepEqual(all(), {'글.txt': '원본'})
 })
+
+test('프로젝트에 정한 폴더를 그 프로젝트의 보호 끈 일이 쓰고, 옮기거나 폴더를 바꾸면 따라간다. 따로 고른 폴더는 그대로 둔다', async t => {
+  const {root, place, works, prompts} = setup(t)
+  const other = path.join(root, '예산')
+  fs.mkdirSync(other)
+  const open = async (project, more) => {
+    const {work, done} = works.start('정리해 줘', [], {project, protect: false, ...more})
+    await done
+    return work
+  }
+  const a = await open('수업')
+  const shut = await open('수업', {protect: true})
+  const own = await open('수업', {folders: [other]})
+  const at = work => works.folders.of(work)
+  works.setBase('수업', place)
+  assert.deepEqual([at(a), at(own)], [[place], [place, other]])
+  assert.equal(works.placeOf('수업'), place) // 보호를 켠 일은 완성한 문서의 사본을 둔다
+  await works.say(a.id, '이어서')
+  assert.ok(prompts.at(-1).includes(place.replaceAll('\\', '/')))
+  assert.deepEqual({...new Works(works.root, {desk: works.deskRoot, command: '없음'}).bases}, {수업: place})
+  // 보호를 끄면 그때부터 쓴다
+  await works.shield(shut.id, false)
+  assert.deepEqual(at(shut), [place])
+  works.setBase('예산', other)
+  works.moveProject(a.id, '예산')
+  assert.deepEqual(at(a), [other])
+  works.renameProject('예산', '올해 예산')
+  assert.deepEqual([at(a), works.bases['올해 예산'], works.bases['예산']], [[other], other, undefined])
+  works.setBase('올해 예산', place)
+  assert.deepEqual(at(a), [place])
+  // 이 일에서만 뺀 폴더는 이름을 바꿔도 다시 붙지 않는다
+  works.setFolders({id: a.id, folders: []})
+  works.renameProject('올해 예산', '예산')
+  await works.shield(a.id, true)
+  await works.shield(a.id, false)
+  await works.say(a.id, '이어서')
+  assert.deepEqual(at(a), [])
+  works.setBase('예산', null)
+  assert.deepEqual([works.bases['예산'], works.placeOf('예산')], [undefined, undefined])
+  works.dropProject('수업')
+  assert.deepEqual([at(shut), at(own), works.bases['수업']], [[], [other], undefined])
+})
+
+test('첫 답이나 말로 프로젝트가 정해져도 다음 말부터 그 폴더를 쓴다. 하던 말에는 사본을 남긴 폴더만 연다', async t => {
+  const {root, place, works} = setup(t)
+  const other = path.join(root, '예산')
+  fs.mkdirSync(other)
+  works.setBase('수업', place)
+  works.setBase('예산', other)
+  const {work, done} = works.start('정리해 줘', [], {protect: false})
+  await done
+  assert.deepEqual([work.project, works.folders.of(work)], ['수업', [place]])
+  const can = dir => works.folders.allows(work, {tool: 'write_file', path: path.join(dir, '글.txt'), args: {}})
+  works.ask = async (_, __, options) => {
+    options.onSend()
+    works._assignProject(work, '예산')
+    assert.deepEqual([can(place), can(other)], [true, false])
+    return '옮겼습니다.'
+  }
+  await works.say(work.id, '예산으로 옮겨 줘')
+  assert.deepEqual(works.folders.of(work), [other])
+})
+
+test('폴더가 끊겨 바뀐 파일을 적지 못한 사이 프로젝트의 폴더를 바꾸면, 다시 이은 뒤 적고 나서 새 폴더에서 일한다', async t => {
+  const {root, works} = setup(t)
+  const usb = path.join(root, 'USB')
+  const next = path.join(root, '다음')
+  const away = path.join(root, '뽑음')
+  fs.mkdirSync(path.join(usb, '자료'), {recursive: true})
+  fs.mkdirSync(next)
+  const a = path.join(usb, '자료')
+  fs.writeFileSync(path.join(a, '글.txt'), '원본')
+  works.setBase('수업', a)
+  works.folders.wait = 1e6
+  const seen = []
+  let work
+  works.ask = async (it, __, options) => {
+    options.onSend()
+    work = it
+    if (!seen.length) {
+      fs.writeFileSync(path.join(a, '글.txt'), '고침')
+      fs.renameSync(usb, away)
+    }
+    seen.push(
+      [a, next].map(d => works.folders.allows(it, {tool: 'write_file', path: path.join(d, '새.txt'), args: {}}))
+    )
+    return '했습니다.'
+  }
+  const {done} = works.start('정리해 줘', [], {project: '수업', protect: false})
+  await done
+  assert.ok(work.editing)
+  works.setBase('수업', next)
+  assert.deepEqual(works.folders.of(work), [a]) // 이을 수 없으면 여기서 뺄 수 있다
+  fs.renameSync(away, usb)
+  await works.say(work.id, '이어서')
+  assert.deepEqual([seen.at(-1), works.folders.of(work)], [[false, true], [next]])
+  assert.equal(work.edits[0].list[0].path, '자료/글.txt')
+})
+
+test('새 일에서 뺀 프로젝트의 폴더는 시작한 뒤에도 쓰지 않고, 다시 고르면 쓴다', async t => {
+  const {root, place, works} = setup(t)
+  works.setBase('수업', place)
+  const {work, done} = works.start('정리해 줘', [], {project: '수업', protect: false, without: [place]})
+  await done
+  assert.deepEqual(works.folders.of(work), [])
+  // 다른 프로젝트에 다녀와도 그대로다
+  const other = path.join(root, '예산')
+  const more = path.join(root, '더')
+  for (const at of [other, more]) fs.mkdirSync(at)
+  works.setBase('예산', other)
+  works.moveProject(work.id, '예산')
+  works.setFolders({id: work.id, folders: [other, more]})
+  works.moveProject(work.id, '수업')
+  assert.deepEqual(works.folders.of(work), [more])
+  works.setFolders({id: work.id, folders: [place]})
+  assert.deepEqual(works.folders.of(work), [place])
+})
+
+test('프로젝트의 폴더와 같은 곳을 다른 경로로 골라 두어도, 바뀐 것이 없으면 되돌릴 것도 없다', async t => {
+  const {root, place, works} = setup(t)
+  const twin = path.join(root, '연결')
+  fs.symlinkSync(place, twin, 'junction')
+  works.setBase('수업', place)
+  const {work, done} = works.start('봐 줘', [], {project: '수업', protect: false, folders: [twin]})
+  await done
+  assert.equal(work.edits, undefined)
+})
+
+test('프로젝트의 폴더를 적지 못하면 바꾸지 않는다', async t => {
+  const {root, place, works} = setup(t)
+  const other = path.join(root, '예산')
+  fs.mkdirSync(other)
+  works.setBase('수업', place)
+  works.basesFile = path.join(root, '없는 자리', '프로젝트 폴더.json')
+  fs.writeFileSync(path.join(root, '없는 자리'), '')
+  assert.throws(() => works.setBase('수업', other))
+  assert.deepEqual([works.bases['수업'], works.placeOf('수업')], [place, place])
+})
+
+test('프로젝트의 폴더는 앱의 폴더나 없는 폴더로 정하지 못하고, 그 프로젝트의 일이 하는 중이면 바꾸지 않는다', async t => {
+  const {root, place, works} = setup(t)
+  assert.throws(() => works.setBase('수업', root), /아테나가 쓰는 폴더/)
+  assert.throws(() => works.setBase('수업', path.join(root, '없음')), /찾지 못했습니다/)
+  assert.deepEqual([{...works.bases}, {...works.places}], [{}, {}])
+  const {done} = works.start('정리해 줘', [], {project: '수업', protect: false})
+  assert.throws(() => works.setBase('수업', place), /끝난 뒤에/)
+  await done
+  // 함께 저장할 폴더를 따로 골라 두었으면 폴더를 빼도 남는다
+  works.setBase('수업', place)
+  const other = path.join(root, '사본')
+  fs.mkdirSync(other)
+  works.setPlace('수업', other)
+  works.setBase('수업', null)
+  assert.equal(works.placeOf('수업'), other)
+  // 함께 저장만 끄면 프로젝트의 폴더에도 사본을 두지 않는다
+  works.setBase('수업', place)
+  works.setPlace('수업', null)
+  assert.ok(!works.placeOf('수업'))
+  assert.equal(works.bases['수업'], place)
+})
+
+test('보호를 끈 메인 대화가 프로젝트를 골라 시킨 일은 그 프로젝트의 폴더에서도 일한다', async t => {
+  const {root, place, works} = setup(t)
+  const main = works.get('main')
+  const other = path.join(root, '예산')
+  fs.mkdirSync(other)
+  works.setBase('예산', other)
+  await works.hub.open(works.desk(main, '앱.json'), 'main')
+  await works.shield('main', false)
+  works.setFolders({id: 'main', folders: [place]})
+  works.did = async work => {
+    if (work !== main) return
+    works.did = () => {}
+    await works.hub.answer({do: 'tell', text: '예산 정리', project: '예산'}, 'main')
+  }
+  await works.say('main', '예산 정리')
+  await until(() => !works.running.size)
+  assert.deepEqual(works.folders.of(works.get(main.messages.findLast(m => m.who === 'told').work)), [other, place])
+})

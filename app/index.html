@@ -73,10 +73,11 @@
   <section id="remote" aria-label="에이전트" hidden>
     <aside><button id="airnew" type="button">+ 새 대화</button><input id="airfind" type="search" aria-label="대화 찾기" placeholder="찾기"><div id="airlist"></div></aside>
     <div class="chat">
-      <header><h1 tabindex="-1"></h1><p id="airstate" role="status"></p><button id="airagain" type="button" hidden>다시 연결</button><button id="airset" type="button">연결 설정</button></header>
+      <header><button id="airlists" type="button">대화 목록</button><h1 tabindex="-1"></h1><p id="airstate" role="status"></p><button id="airagain" type="button" hidden>다시 연결</button><button id="airset" type="button">연결 설정</button></header>
       <div id="airtalk" role="log" aria-live="polite" tabindex="-1"></div>
+      <div id="airchecks"></div>
       <div id="airasks"></div>
-      <form><textarea id="airsay" rows="1" aria-label="에이전트에게 할 말" placeholder="에이전트에게 할 말. 파일을 끌어다 놓으면 이 PC의 경로가 적힙니다"></textarea><button id="airstop" type="button" hidden>멈추기</button><button id="airgo">보내기</button></form>
+      <form><div id="airfiles"></div><button id="airput" type="button" title="이 PC의 파일을 에이전트에게 줍니다. 끌어다 놓아도 됩니다">넣기</button><textarea id="airsay" rows="1" aria-label="에이전트에게 할 말" placeholder="에이전트에게 할 말. 파일은 끌어다 놓아도 됩니다"></textarea><button id="airbrain" type="button" popovertarget="airbrains" title="이 대화의 모델과 생각하는 깊이 고르기"></button><button id="airstop" type="button" hidden>멈추기</button><button id="airgo">보내기</button></form><div id="airbrains" popover aria-label="모델과 생각하는 깊이"></div>
     </div>
   </section>
   <section id="talk" aria-label="대화">
@@ -110,7 +111,7 @@
       <span id="size" role="group" aria-label="미리보기 크기"><button type="button" aria-label="작게" title="작게 (Ctrl+휠)">−</button><button type="button" title="창에 맞추기">맞춤</button><button type="button" aria-label="크게" title="크게 (Ctrl+휠)">+</button></span>
       <button id="checked" type="button" title="문서끼리 날짜, 인원, 금액이 맞는지 이 PC에서 맞춰 본 결과입니다. 누르면 확인할 곳으로 이동합니다" hidden></button>
       <button id="versus" type="button" aria-pressed="false" title="이전 버전과 이 버전을 나란히 놓고 바뀐 곳을 봅니다" hidden>이전과 비교</button>
-      <button id="versions" type="button" title="목록에서 버전 고르기"></button>
+      <button id="versions" type="button" title="목록에서 버전 고르기"></button><div id="versionlist" popover aria-label="버전 고르기"></div>
       <button id="restore" type="button" hidden>이 버전으로 되돌리기</button>
       <button id="open" type="button">한글에서 열기</button>
       <button id="saveas" type="button">다른 곳에 저장</button>

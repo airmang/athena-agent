@@ -1,6 +1,27 @@
 // 작업 폴더의 화면. 입력칸의 "작업 폴더" 단추와 메뉴, 대화에 붙는 "바꾼 파일"과 되돌리기. 하는 일은 folders.cjs에 있다.
 const name = folder => folder.split(/[\\/]/).filter(Boolean).pop() || folder
 
+// 일이나 쓰던 새 일(it)이 지금 쓸 작업 폴더. 프로젝트의 폴더(base)는 일에 베껴 두지 않고 쓸 때마다 더하므로, 프로젝트를
+// 옮기거나 폴더를 바꿔도 맞출 것이 없다. without: 이 일에서 뺀 프로젝트 폴더들. 바뀐 파일을 다 적기 전(editing)에는 그 말이
+// 쓴 폴더(based)를 그대로 쓴다.
+export function foldersOf(it, base) {
+  if (it.editing) base = it.based
+  const own = it.folders || []
+  return base && !it.without?.includes(base) ? [base, ...own.filter(f => f !== base)] : own
+}
+// 보이던 작업 폴더를 교사가 next로 바꾼 뒤 일에 적을 것
+export function refolder(it, base, next) {
+  if (it.editing) base = it.based
+  const shown = foldersOf(it, base)
+  return {
+    folders: next.filter(f => f !== base || it.folders?.includes(f)),
+    without: [
+      ...(it.without || []).filter(f => !next.includes(f)),
+      ...(shown.includes(base) && !next.includes(base) ? [base] : [])
+    ]
+  }
+}
+
 // 이 말(m) 아래에 붙일 바꾼 파일. 교사가 한 말의 때로 적혀 있어, 그 말에 이어진 마지막 답 아래에 보인다. 되돌린 것은
 // 되돌렸다는 말 아래에 보인다.
 export function editsAt(work, m) {
@@ -36,9 +57,9 @@ export function rewindable(work, at) {
 const LATE = '일이 도중에 끊겨, 그 뒤 직접 고치거나 새로 만든 파일도 함께 되돌아갈 수 있습니다'
 // 고쳐 다시 보내는 자리에서 묻는 말. 되돌릴 것이 없으면 빈 글이다. 하는 중인 말이 바꾼 것은 멈춘 뒤에야 알 수 있어 수
 // 없이 먼저 묻는다.
-export function rewinding(work, at) {
+export function rewinding(work, at, base) {
   const {n, docs} = rewindable(work, at)
-  if (work?.state === 'working' && (n || work.folders?.length || work.documents?.length))
+  if (work?.state === 'working' && (n || (!work.protect && foldersOf(work, base).length) || work.documents?.length))
     return '그사이 고친 파일과 문서도 그때로 되돌리기'
   const count = docs.filter(d => !d.mine).length
   const what = [...(n || work?.editing ? ['폴더의 파일'] : []), ...(count ? [`고친 문서 ${count}개`] : [])]
@@ -47,8 +68,8 @@ export function rewinding(work, at) {
     : ''
 }
 
-// now: 지금 보는 일, folders·setFolders: 새 일의 쓰던 글에 딸린 폴더, bare: 보호를 끈 새 일인지, hidden: 단추를 숨길
-// 때, permission: 명령 허락 방식(permit.mjs), count: 고른 폴더의 수를 알리는 일
+// now: 지금 보는 일, foldersIn: 그 일이나 쓰던 새 일의 작업 폴더, setFolders: 새 일의 것을 바꾸기, bare: 보호를 끈 새
+// 일인지, hidden: 단추를 숨길 때, permission: 명령 허락 방식(permit.mjs), count: 고른 폴더의 수를 알리는 일
 export function folding({
   $,
   el,
@@ -57,7 +78,7 @@ export function folding({
   notice,
   opened,
   now,
-  folders,
+  foldersIn,
   setFolders,
   bare,
   hidden,
@@ -69,7 +90,7 @@ export function folding({
   const button = $('folderpick')
   const menu = $('foldermenu')
   const open = () => (now() ? !now().protect : bare())
-  const list = () => (now() ? now().folders || [] : folders())
+  const list = () => foldersIn(now())
   const set = next =>
     now() ? call('setFolders', {id: now().id, folders: next}).then(reload) : Promise.resolve(setFolders(next))
   const undo = (id, n) => quiet(call('undoFolder', {id, n}).then(reload))

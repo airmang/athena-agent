@@ -1875,12 +1875,31 @@ test('프로젝트 관리: 다른 PC로 빈 프로젝트도 옮기고 사본 폴
   const file = path.join(old.root, '..', '시험.athena')
   old.addProject('새 학기')
   old.setPlace('새 학기', os.tmpdir())
+  // 이름이 같은 이 PC의 프로젝트 폴더를 가져온 일이 고치지 않게 비운다
+  fresh.setBase('새 학기', path.dirname(__dirname))
   await move.pack(old, file, '프로젝트 옮기기 시험', '0.1.0')
   const got = await move.unpack(fresh, file, '프로젝트 옮기기 시험', '0.1.0')
-  assert.deepEqual(await move.apply(fresh, got), [])
-  const next = reopenProjects(fresh)
+  // 바꾸다 꺼지면 다음에 켤 때 있던 것으로 되돌린다
+  const [kept, rename] = [fresh.basesFile, fs.renameSync]
+  const dead = () => {
+    throw new Error('꺼짐')
+  }
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    rename(from, to)
+    if (from !== kept) return
+    t.mock.method(fs, 'rmSync', dead)
+    dead()
+  })
+  await move.apply(fresh, got).catch(() => {})
+  t.mock.restoreAll()
+  assert.ok(!fs.existsSync(kept))
+  const back = reopenProjects(fresh)
+  assert.deepEqual({...back.bases}, {'새 학기': path.dirname(__dirname)})
+  const more = await move.unpack(back, file, '프로젝트 옮기기 시험', '0.1.0')
+  assert.deepEqual(await move.apply(back, more), [])
+  const next = reopenProjects(Object.assign(back, {reopened: fresh.reopened}))
   assert.deepEqual(next.projects(), ['새 학기'])
-  assert.ok(!Object.hasOwn(next.places, '새 학기'))
+  assert.deepEqual([{...next.bases}, {...next.places}], [{}, {}])
 })
 
 test('프로젝트 지침은 아직 받지 않은 대화와 바뀐 때에만 함께 가고, 고쳐서 다시 보내거나 줄이거나 새로 이으면 다시 간다', async t => {
@@ -2216,6 +2235,7 @@ test('프로젝트 관리: IPC가 인자를 넘기고 두 메뉴는 선택한 �
     get: () => work,
     list: () => [work],
     projects: () => ['행사', '수업'],
+    bases: {},
     start: (_text, _files, options) => {
       calls.push(options.project)
       return {work, done: Promise.resolve()}
@@ -2264,7 +2284,7 @@ test('프로젝트 관리: IPC가 인자를 넘기고 두 메뉴는 선택한 �
     ['이 프로젝트에서 새 일 시작', 'new'],
     ['이름 바꾸기', 'rename'],
     ['지침', 'direction'],
-    ['함께 저장할 폴더 정하기', 'place'],
+    ['폴더 정하기', 'base'],
     ['프로젝트만 없애기', 'drop'],
     ['안의 일 1개 모두 지우기…', 'empty']
   ]) {
@@ -2279,8 +2299,9 @@ test('프로젝트 관리: IPC가 인자를 넘기고 두 메뉴는 선택한 �
   assert.equal(await menu, 'rename')
   const project = commands.projectMenu({name: '행사'})
   assert.equal(item('프로젝트만 없애기').enabled, false)
-  item('함께 저장할 폴더 정하기').click()
-  assert.equal(await project, 'place')
+  assert.equal(item('폴더 정하기').enabled, false)
+  item('지침').click()
+  assert.equal(await project, 'direction')
 })
 
 test('프로젝트 사본은 교체 가능한 결과 파일 대신 불변 판에서 복사한다', async t => {
@@ -3656,6 +3677,7 @@ test('곁들이는 설정 파일이 깨져도 일이 되고, 깨진 것은 옮�
     'AI.json',
     '프로젝트.json',
     '사본 폴더.json',
+    '프로젝트 폴더.json',
     '학교 양식/목록.json',
     '학교 양식/자료/목록.json',
     '꺼 둔 것/목록.json',
@@ -3677,6 +3699,7 @@ test('곁들이는 설정 파일이 깨져도 일이 되고, 깨진 것은 옮�
     '꺼 둔 기억과 스킬 목록',
     '시간표',
     '프로젝트 목록',
+    '프로젝트 폴더',
     '학교 AI',
     '학교 양식 목록',
     '학사일정',
@@ -3694,7 +3717,7 @@ test('곁들이는 설정 파일이 깨져도 일이 되고, 깨진 것은 옮�
   assert.equal(work.state, 'done', work.messages.at(-1).text)
   await again.hermes.vet()
   again.hermes.learned()
-  assert.equal(fs.readdirSync(path.join(data, '깨진 파일')).length, 6)
+  assert.equal(fs.readdirSync(path.join(data, '깨진 파일')).length, 7)
   assert.equal(fs.readdirSync(path.join(data, '학교 양식/깨진 파일')).length, 1)
   // 다음에 켤 때는 다시 알리지 않는다
   assert.deepEqual(new Works(works.root, {desk: works.deskRoot, command: NO_HERMES}).spoiled, [])

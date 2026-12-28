@@ -1,7 +1,7 @@
 // 보호를 끈 일의 작업 폴더와 권한
 const {WorkError, now} = require('../document.cjs')
 const {undone} = require('../folders.cjs')
-const {rewindable} = require('../folders.mjs')
+const {rewindable, refolder} = require('../folders.mjs')
 const exam = require('./exam.cjs')
 const {redone} = require('./messages.cjs')
 
@@ -12,10 +12,16 @@ module.exports = Base =>
       const work = this.get(id)
       if (work.protect) throw new WorkError('보호를 켠 일은 원본을 만지지 않고 사본으로 일합니다.')
       if (this.running.has(id)) throw new WorkError('지금 하는 일이 끝나면 바꿔 주세요.')
-      if (folders.some(f => !work.folders?.includes(f))) folders = this.folders.fine(folders)
+      const shown = this.folders.of(work)
+      if (folders.some(f => !shown.includes(f))) folders = this.folders.fine(folders)
+      this._refolder(work, refolder(work, this.bases[work.project], folders))
+      this.save(work, work.updated)
+    }
+    _refolder(work, {folders, without}) {
       if (folders.length) work.folders = folders
       else delete work.folders
-      this.save(work, work.updated)
+      if (without.length) work.without = without
+      else delete work.without
     }
     // 되돌리며 바꾼 것(edit)의 back은 되돌렸으면 true, 되돌리기를 취소했으면 'off'다
     async undoFolder({id, n, at = now()}) {

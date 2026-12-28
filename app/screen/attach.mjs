@@ -584,8 +584,8 @@ export function hidden(out, files, bared = false) {
     (files.some(file => file.unread) ? ' · 그림이나 개체는 살피지 못함' : '')
   )
 }
-// 지금 보는 일의 자료 확인을 연다. soon: 다시 살피는 중이어도 열어 두고 끝나면 채운다. file: 먼저 보일 자료의 차례
-export function openCheck(soon = false, file = 0) {
+// 지금 보는 일의 자료 확인을 연다. soon: 다시 살피는 중이어도 열어 두고 끝나면 채운다. file: 펴 둘 자료의 차례, go: 그 자리로 내려간다
+export function openCheck(soon = false, file = 0, go = true) {
   const job = checks.get(ui.place)
   if ((!job?.out && !(soon && job?.ready && !job.done)) || panels.has(ui.place)) return
   // 오늘 화면과 내 페이지에서는 자료 확인이 가려진다
@@ -595,8 +595,8 @@ export function openCheck(soon = false, file = 0) {
     ui.paged = null
     draw()
   }
-  review(job.ask, {seat: ui.place, hide: ui.hides, free: ui.frees, ignored: ui.ignored})
-  if (file) panels.get(ui.place)?.box.querySelectorAll('.seen h3')[file]?.scrollIntoView()
+  review(job.ask, {seat: ui.place, hide: ui.hides, free: ui.frees, ignored: ui.ignored, file})
+  if (file && go) panels.get(ui.place)?.box.querySelectorAll('.seen > details')[file]?.scrollIntoView()
 }
 // 사진은 그림째 보낼지 읽은 글자만 보낼지 파일 옆에서 바꾼다
 export function how(file) {

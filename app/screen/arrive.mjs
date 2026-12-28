@@ -1,7 +1,21 @@
 // 메뉴의 단추, 앱이 보내 온 소식, 칸의 넓이
 import {ui} from './state.mjs'
 import {$} from './dom.mjs'
-import {sending, anew, before, lookIn, work, on, MAIN, notice, call, quiet, loadProjects, reload} from './base.mjs'
+import {
+  sending,
+  anew,
+  before,
+  lookIn,
+  work,
+  on,
+  MAIN,
+  notice,
+  call,
+  quiet,
+  loadProjects,
+  reload,
+  seeWorks
+} from './base.mjs'
 import {writing, filled, choose, hint} from './draft.mjs'
 import {draw} from './draw.mjs'
 import {toStudents} from './grades.mjs'
@@ -9,9 +23,10 @@ import {jot} from './verify.mjs'
 import {drawNudge, drawModel, drawLeaks} from './model.mjs'
 import {drawSide, nameIn} from './waits.mjs'
 import {saying, drawLive} from './talk.mjs'
-import {naming, pins, stash, doors, redrawRoom, retarget, drawWorks} from './works.mjs'
+import {naming, pins, stash, doors, redrawRoom, retarget, pickBase, drawWorks} from './works.mjs'
 import {tooled, webChanged, openTool} from './kits.mjs'
 import {way} from './compare.mjs'
+import {versionBox} from './document.mjs'
 import {hideWord, underline, add} from './send.mjs'
 import {leave, shut, showSkills, agentDrafts, showAgents, showLearned} from './agents.mjs'
 import {renewTimed} from './timed.mjs'
@@ -105,6 +120,7 @@ const midway = () => {
 export let calling = '' // 화면이 다 켜지기 전에 받은 이름
 export const openPane = asked => {
   if (!ui.ready) return (calling = asked)
+  if (asked.startsWith('base ')) return quiet(pickBase(asked.slice(5)))
   const [name, paper] = asked.split(' ') // 새로 만든 서식은 "shelf 번호"로 온다
   // 옆자리나 따로 뜨는 창이라 쓰던 것을 가리지 않는다
   if (name === 'float') return quiet(call('float'))
@@ -138,11 +154,6 @@ async function renew() {
     reload().then(() => {
       if (ui.current != null && !work()) choose(MAIN)
       else drawWorks()
-    })
-  )
-  quiet(
-    call('places').then(now => {
-      ui.places = now || {}
     })
   )
   quiet(drawLooks().then(() => $('agentroom').open && !agentDrafts.has(ui.picked_) && showAgents()))
@@ -274,12 +285,18 @@ export function start() {
   }
   // 판은 이력에서 고른다
   $('versions').onclick = () => {
+    // 원격 대화를 보는 동안은 왼쪽 목록이 없어 단추 아래에 편다
+    if (ui.board === 'remote') {
+      $('versionlist').replaceChildren(versionBox(work()))
+      return $('versionlist').showPopover({source: $('versions')})
+    }
     leave()
     ui.side = 'history'
     $('find').value = ''
     draw()
     $('works').querySelector('.versions [aria-current=true]')?.focus()
   }
+  $('versionlist').onclick = event => event.target.closest('button') && $('versionlist').hidePopover()
   $('restore').onclick = () =>
     quiet(
       call('restore', {id: ui.current, name: ui.doc, version: ui.version}).then(() => {
@@ -346,7 +363,7 @@ export function start() {
       ui.doc = null
       ui.version = null
     }
-    ui.works = [next, ...ui.works.filter(w => w.id !== next.id)].sort((a, b) => b.updated.localeCompare(a.updated))
+    seeWorks([next, ...ui.every.filter(w => w.id !== next.id)].sort((a, b) => b.updated.localeCompare(a.updated)))
     if (next.id === ui.current) underline()
     if (next.id === ui.current && next.messages.at(-1)?.documents?.length && next.state === 'done') ui.version = null
     if (next.state !== 'working') saying.delete(next.id)

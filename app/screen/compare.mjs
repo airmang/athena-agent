@@ -5,9 +5,9 @@ import {putting} from '../put.mjs'
 import {planOf} from '../plan.mjs'
 import {permission} from '../permit.mjs'
 import {showPeek} from '../peek.mjs'
-import {folding} from '../folders.mjs'
+import {folding, foldersOf, refolder} from '../folders.mjs'
 import {$, el} from './dom.mjs'
-import {sending, work, MAIN, hush, notice, call, quiet, reload} from './base.mjs'
+import {sending, work, MAIN, hush, notice, call, quiet, reload, seeWorks} from './base.mjs'
 import {saveDrafts, hint, cameLines, goneLines, mark} from './draft.mjs'
 import {draw} from './draw.mjs'
 import {card} from './grades.mjs'
@@ -213,7 +213,7 @@ export async function drawShelf(fresh) {
           quiet(
             call('skipForms', {id: work().id, skip: next}).then(
               async () => {
-                ui.works = await call('list')
+                seeWorks(await call('list'))
                 drawShelf()
               },
               error => {
@@ -261,7 +261,7 @@ export function useForm(key) {
   if (work())
     quiet(
       call('skipForms', {id: work().id, skip: next}).then(async () => {
-        ui.works = await call('list')
+        seeWorks(await call('list'))
         drawShelf()
       })
     )
@@ -406,6 +406,7 @@ export function start() {
   })
   quiet(drawShelf(true))
   // 보호를 끈 일에서 AI가 바로 일할 폴더(folders.mjs)
+  const fresh = () => ({folders: ui.foldersNew, without: ui.withoutNew})
   folders = folding({
     $,
     el,
@@ -414,9 +415,10 @@ export function start() {
     notice,
     opened,
     now: work,
-    folders: () => ui.foldersNew,
+    foldersIn: now => (now ? foldersOf(now, ui.bases[now.project]) : foldersOf(fresh(), ui.bases[ui.newProject])),
     setFolders: next => {
-      ui.foldersNew = next
+      const {folders, without} = refolder(fresh(), ui.bases[ui.newProject], next)
+      Object.assign(ui, {foldersNew: folders, withoutNew: without})
       saveDrafts()
     },
     bare: () => ui.place === 'bare',
@@ -426,12 +428,6 @@ export function start() {
     permission: () => (work() ? work().permission || '' : ui.permitNew),
     count: n => puts.draw(n)
   })
-  quiet(
-    call('places').then(now => {
-      ui.places = now || {}
-      draw()
-    })
-  )
   $('copyto').onclick = () => {
     const id = ui.current
     const name = ui.doc

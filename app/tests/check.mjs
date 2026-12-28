@@ -603,7 +603,9 @@ try {
                 text: rig.texts[name] || '',
                 ...(rig.late?.includes(name) && {raw: true})
               })),
-              questions: rig.words.filter(word => !hide.includes(word)).map(word => ({word, context: word + ' 둘레'}))
+              questions: rig.words
+                .filter(word => !hide.includes(word) && !a.ignored?.includes(word))
+                .map(word => ({word, context: word + ' 둘레'}))
             }
           }
           if (name === 'say') {
@@ -2004,6 +2006,87 @@ try {
     }
   )
 
+  await scene(
+    '프로젝트의 폴더는 제목 아래에서 고르고, 보호를 끈 새 일이 그 폴더로 시작한다. 뺀 폴더는 다시 붙지 않는다',
+    {
+      works: [work('main'), work('첫째', {project: '예산'})],
+      replies: {projects: ['예산', '행사'], bases: {}, pickBase: {예산: 'D:/예산 자료'}}
+    },
+    async ({page, rig, wait, text}) => {
+      const starts = () => rig(() => rig.bases)
+      await rig(() => {
+        const go = agent.do
+        rig.bases = []
+        agent.do = (name, a) => {
+          if (name === 'pickBase') rig.replies.bases = rig.replies.places = rig.replies.pickBase
+          if (name === 'start') rig.bases.push([a.project, a.folders, a.without])
+          return go(name, a)
+        }
+      })
+      if (await page.isHidden('#works')) await page.click('#top [data-side=history]')
+      await page.click('#works [data-project="예산"]')
+      await page.click('#project button:has-text("폴더 정하기")')
+      await wait(80)
+      assert.match(await text('#project'), /폴더: 예산 자료/)
+      assert.match(await text('#notice'), /완성한 문서의 사본/)
+      await page.evaluate(() => document.getElementById('protect').click())
+      assert.equal(await text('#folderpick'), '폴더: 예산 자료')
+      await page.fill('#input', '정리해 줘')
+      await page.keyboard.press('Enter')
+      await wait(100)
+      assert.deepEqual(await starts(), [['예산', [], []]])
+      // 글을 먼저 쓰고 보호를 꺼도 같다
+      await page.click('#works [data-project="예산"]')
+      await page.fill('#input', '쓰던 말')
+      await page.evaluate(() => document.getElementById('protect').click())
+      assert.equal(await text('#folderpick'), '폴더: 예산 자료')
+      await page.click('#folderpick')
+      await page.click('#foldermenu .place button')
+      await wait(50)
+      assert.equal(await text('#folderpick'), '작업 폴더')
+      await page.keyboard.press('Escape')
+      // 이 일에서 뺀 것은 보호를 켰다 꺼도, 시작한 뒤에도 그대로다
+      const flip = () => page.evaluate(() => document.getElementById('protect').click())
+      await flip()
+      await flip()
+      assert.equal(await text('#folderpick'), '작업 폴더')
+      await page.press('#input', 'Enter')
+      await wait(100)
+      assert.deepEqual((await starts()).at(-1), ['예산', [], ['D:/예산 자료']])
+      // 글을 쓰기 전에 빼도 같다
+      await page.click('#works [data-project="예산"]')
+      await flip()
+      await page.click('#folderpick')
+      await page.click('#foldermenu .place button')
+      await wait(50)
+      await page.keyboard.press('Escape')
+      await flip()
+      await page.fill('#input', '나중에 쓴 말')
+      await flip()
+      assert.equal(await text('#folderpick'), '작업 폴더')
+      await page.press('#input', 'Enter')
+      await wait(100)
+      assert.deepEqual((await starts()).at(-1), ['예산', [], ['D:/예산 자료']])
+      await page.click('#works [data-project="예산"]')
+      await page.fill('#input', '쓰던 말')
+      await flip()
+      assert.equal(await text('#folderpick'), '폴더: 예산 자료')
+      await page.click('#project button[title="프로젝트에 넣지 않기"]')
+      assert.equal(await text('#folderpick'), '작업 폴더')
+      // 보호를 도로 켠 사이 프로젝트를 빼면 그 폴더도 빠진다
+      await flip()
+      await page.fill('#input', '')
+      await page.click('#works [data-project="예산"]')
+      await page.fill('#input', '또 쓰던 말')
+      await flip()
+      assert.equal(await text('#folderpick'), '폴더: 예산 자료')
+      await flip()
+      await page.click('#project button[title="프로젝트에 넣지 않기"]')
+      await flip()
+      assert.equal(await text('#folderpick'), '작업 폴더')
+    }
+  )
+
   const two = {
     picks: ['가.txt', '나.txt', '다.txt'],
     words: ['하늘', '별빛'],
@@ -2170,6 +2253,122 @@ try {
     }
   )
 
+  await scene(
+    '남은 이름 물음에 한꺼번에 답하고 되돌린다',
+    {
+      works: works(),
+      picks: ['가.xlsx', '나.xlsx'],
+      words: ['하늘', '별빛', '구름'],
+      texts: {'가.xlsx': '하늘 별빛', '나.xlsx': '구름'}
+    },
+    async ({page, open, rig, wait, text, send}) => {
+      await open('첫째')
+      await page.click('#attach')
+      await page.click('#asking')
+      const last = key => rig(key => rig.asks.at(-1)[key], key)
+      const bulk = label => page.click(`.check.own .questions .all button:has-text("${label}")`)
+      await page
+        .locator('.check.own .questions > div', {hasText: '하늘'})
+        .locator('button:text-is("이름 아님")')
+        .click()
+      // 하나씩 답한 것은 두고 남은 것만 한 번에 살핀다
+      const n = await rig(() => rig.asks.length)
+      await bulk('남은 2개 모두 가리기')
+      await wait(400)
+      assert.equal(await rig(() => rig.asks.length), n + 1)
+      assert.deepEqual(await last('hide'), ['별빛', '구름'])
+      assert.equal(await page.isVisible('.check.own .questions'), false)
+      await page.click('#notice button:text-is("되돌리기")')
+      await wait(400)
+      assert.deepEqual(await last('hide'), [])
+      await bulk('남은 2개 모두 이름 아님')
+      await wait(50)
+      assert.equal(await page.isVisible('.check.own .questions'), false)
+      await page.click('#notice button:text-is("되돌리기")')
+      await wait(50)
+      assert.match(await text('.check.own .questions'), /별빛.*구름/)
+      await bulk('남은 2개 모두 이름 아님')
+      // 그 뒤에 직접 가린 말은 되돌려도 풀리지 않는다. 이름이 아니라고 한 말을 뺀 결과를 이미 받았어도 도로 묻는다
+      await page.fill('.check.own form input', '별빛')
+      await page.click('.check.own form button')
+      await wait(400)
+      assert.deepEqual(await last('ignored'), ['하늘', '별빛', '구름'])
+      await page.click('#notice button:text-is("되돌리기")')
+      await wait(400)
+      assert.deepEqual(await last('hide'), ['별빛'])
+      assert.match(await text('.check.own .questions'), /구름/)
+      await page.click('.check.own .go')
+      await send('보낼 말')
+      await wait(50)
+      assert.deepEqual(await rig(() => rig.said.map(a => [a.hide, a.free, a.ignored])), [[['별빛'], [], ['하늘']]])
+    }
+  )
+  await scene(
+    '한꺼번에 이름 아님으로 답해도 이미 가린 말은 풀지 않는다',
+    {works: works(), picks: ['가.xlsx'], words: ['하늘', '별빛'], texts: {'가.xlsx': '[학생1] 하늘색 별빛'}},
+    async ({page, open, rig, wait}) => {
+      await rig(() => {
+        const go = agent.do
+        agent.do = async (name, a) => {
+          const out = await go(name, a)
+          return name === 'check' ? {...out, pairs: [{real: '하늘', fake: '[학생1]', unsure: true}]} : out
+        }
+      })
+      await open('첫째')
+      await page.click('#attach')
+      await page.click('#files button:has-text("확인할 말")')
+      await page.click('.check.own .questions .all button:has-text("모두 이름 아님")')
+      await wait(400)
+      assert.deepEqual(await rig(() => rig.drafts.find(([seat]) => seat === '첫째')[1].free), [])
+      assert.match(await page.textContent('.check.own ul.unsure'), /하늘/)
+    }
+  )
+  await scene(
+    '접힌 제목도 그림째 가는 사진의 이름은 가려지지 않는다고 적고, 확인할 말이 든 파일을 편다',
+    {
+      works: works(),
+      raw: true,
+      picks: ['표.xlsx', '가.png'],
+      words: ['하늘'],
+      marks: ['[학생1]'],
+      texts: {'표.xlsx': '아무 말', '가.png': '[학생1] 하늘'}
+    },
+    async ({page, open, wait}) => {
+      await open('첫째')
+      await page.click('#attach')
+      await wait(100)
+      await page.click('#files button:has-text("확인할 말")')
+      const folds = page.locator('.check.own .seen > details')
+      assert.match(await folds.nth(1).locator('summary').textContent(), /사진 속 이름 1개는 가려지지 않음/)
+      assert.deepEqual(await folds.evaluateAll(list => list.map(d => d.open)), [false, true])
+      assert.equal(await page.locator('.check.own .body').evaluate(body => body.scrollTop), 0)
+    }
+  )
+  await scene(
+    '자료가 여럿이면 누른 것만 펴 두고 나머지는 접는다',
+    {
+      works: works(),
+      picks: ['가.xlsx', '나.xlsx', '다.xlsx'],
+      marks: ['[학생1]'],
+      texts: {'가.xlsx': '가의 글', '나.xlsx': '[학생1] 나의 글', '다.xlsx': '다의 글'}
+    },
+    async ({page, open, wait}) => {
+      await open('첫째')
+      await page.click('#attach')
+      await page.click('#files button:has-text("이름 1개 가림")')
+      const folds = page.locator('.check.own .seen > details')
+      const opened = () => folds.evaluateAll(list => list.map(d => d.open))
+      assert.deepEqual(await opened(), [false, true, false])
+      assert.equal(await folds.nth(1).locator('summary').textContent(), '자료: 나.xlsx이름 1개 가림')
+      await folds.nth(2).locator('summary').click()
+      await folds.nth(1).locator('summary').click()
+      // 다시 살펴도 펴 둔 것은 그대로다
+      await page.fill('.check.own form input', '글자')
+      await page.click('.check.own form button')
+      await wait(400)
+      assert.deepEqual(await opened(), [false, false, true])
+    }
+  )
   await scene(
     '위를 읽는 동안에는 새 말이 와도 끌어내리지 않는다',
     {works: [work('main'), work('첫째', {messages: talk(30)}), work('둘째')]},

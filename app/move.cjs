@@ -50,6 +50,9 @@ const seats = works => [
   ...DATA.map(name => [`data/${name}`, path.join(works.root, '..', name)]),
   ...ENGINE.map(name => [`engine/${name}`, works.hermes.home(...name.split('/'))])
 ]
+// 옮기지도 남기지도 않고 비우는 것. 프로젝트의 폴더는 일의 작업 폴더라, 이름만 같은 가져온 일이 이 PC의 폴더를 고치게 두지
+// 않는다
+const cleared = works => [['data/프로젝트 폴더.json', path.join(works.root, '..', '프로젝트 폴더.json')]]
 const key = (password, salt) =>
   crypto.scryptSync(String(password).normalize('NFC'), salt, 32, {N: 2 ** 17, r: 8, p: 1, maxmem: 2 ** 28})
 const newer = (a, b) => {
@@ -367,8 +370,20 @@ async function apply(works, {stage, looks, memos}) {
       // 시간표는 이 PC에서 정한 것으로 다시 놓고, 옛 PC에서 고른 명령 허락 방식은 따라오지 않는다. 작업 폴더도 새
       // PC에서 다시 고른다. 이름이 같은 남의 폴더일 수 있고, 사본을 옮기지 않아 되돌릴 수 없다. 다른 곳에 저장한 자리는
       // 옛 PC의 폴더다. 확정하기 전의 말은 켤 때 앞의 상태를 통째로 되살리므로 여기서 본 것이 헛일이 된다
-      const {clock, permission, edits, editing, folders, folderBig, savedTo, bundled, pendingReview, ...work} =
-        JSON.parse(fs.readFileSync(file, 'utf8'))
+      const {
+        clock,
+        permission,
+        edits,
+        editing,
+        folders,
+        based,
+        without,
+        folderBig,
+        savedTo,
+        bundled,
+        pendingReview,
+        ...work
+      } = JSON.parse(fs.readFileSync(file, 'utf8'))
       if (work.id !== id || !/^(main|[0-9a-f]{8})$/.test(id)) throw new Error('일의 번호가 폴더와 다르다')
       const docs = work.documents || []
       inside(docs.flatMap(d => [d.name, ...[...d.versions, d.pending].filter(Boolean).map(v => v.file)]))
@@ -470,7 +485,7 @@ async function apply(works, {stage, looks, memos}) {
   // 이제부터 이 PC의 옛 일을 적지 않는다. 바꾸는 동안 창으로 돌아오면 가져온 기록 위에 옛것이 덮인다. 끝나면 앱이 다시
   // 켜진다
   works.works.clear()
-  const pairs = seats(works)
+  const pairs = [...seats(works), ...cleared(works)]
     .filter(([rel]) => (looks || !LOOKS.includes(rel)) && (memos || rel !== MEMOS))
     .map(([rel, to]) => [path.join(stage, ...rel.split('/')), to])
   try {
@@ -535,7 +550,7 @@ function mend(works) {
       if (id && !undoes(works, id))
         for (const kind of ['폴더 사본', '브라우저']) rm(path.join(works.root, '..', kind, id))
     }
-  for (const [, to] of seats(works)) {
+  for (const [, to] of [...seats(works), ...cleared(works)]) {
     if (back && fs.existsSync(to + NONE)) rm(to)
     else if (back && fs.existsSync(to + OLD)) {
       rm(to)

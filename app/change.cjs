@@ -1288,7 +1288,7 @@ const ITEMS = {
     }
   },
   프로젝트: {
-    how: '새로 만들려면 name만(40자까지). 이름을 바꾸려면 name과 to(새 이름). 없애려면 name과 delete: true. 없애도 안의 일은 남고 묶음만 풀린다. 일을 옮기는 것은 일에서 한다.',
+    how: '새로 만들려면 name만(40자까지). 이름을 바꾸려면 name과 to(새 이름). 그 프로젝트의 일이 쓸 폴더를 정하거나 바꾸거나 빼려면 name과 folder: true(경로는 주지 않는다. 뜨는 창에서 교사가 고른다). 없애려면 name과 delete: true. 없애도 안의 일은 남고 묶음만 풀린다. 일을 옮기는 것은 일에서 한다.',
     // 보호를 끈 메인에는 보호를 켠 일이 든 프로젝트를 주지 않는다
     names: (works, work) =>
       work.id === 'main' && work.protect
@@ -1304,15 +1304,19 @@ const ITEMS = {
       const seen = reach(works, work)
       return ITEMS.프로젝트
         .names(works, work)
-        .map(name => ['일 ' + seen.filter(w => w.project === name).length + '개 | ', own(name)])
+        .map(name => [
+          `일 ${seen.filter(w => w.project === name).length}개 | `,
+          own(name),
+          works.bases[name] ? ' | 폴더를 정해 둠' : ''
+        ])
     },
-    async plan(works, {name, to, delete: drop}, _, work) {
+    async plan(works, {name, to, folder, delete: drop}, _, work) {
       name = text(name)
       to = to === undefined ? to : text(to).replace(/\s+/g, ' ')
       if (!name || name.length > 40 || (to !== undefined && (drop || !to || to.length > 40)))
         throw new WorkError('name과 to를 40자 안으로 준다. 이름 바꾸기와 없애기는 따로 한다.')
       const had = ITEMS.프로젝트.names(works, work).includes(name)
-      if (to === undefined && !drop) {
+      if (to === undefined && !drop && !folder) {
         if (had) throw new WorkError('이미 있는 프로젝트다.')
         return {
           title: '프로젝트를 만들까요?',
@@ -1328,6 +1332,14 @@ const ITEMS = {
             ? '그런 프로젝트가 없다. app_read로 이름을 확인한다.'
             : '다른 프로젝트는 메인 대화에서만 고친다. 메인 대화에서 말해 달라고 한다.'
         )
+      if (folder)
+        return {
+          free: true,
+          run() {
+            if (!app(works).open(`base ${name}`)) throw new WorkError('아테나 창이 닫혀 있어 폴더를 고르지 못했다.')
+          },
+          done: '폴더를 고르는 창을 띄웠다. 아직 정해지지 않았고, 교사가 창에서 고르면 정해진다.'
+        }
       if (to && works.projects().some(p => p !== name && p.toLowerCase() === to.toLowerCase()))
         throw new WorkError('같은 이름의 프로젝트가 이미 있다. 일을 그 프로젝트로 옮긴다.')
       const inside = works.list().filter(w => w.project === name)

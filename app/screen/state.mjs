@@ -11,6 +11,7 @@ export const ui = {
   ignored: [],
   skipNew: [],
   foldersNew: [],
+  withoutNew: [], // 새 일에서 뺀 프로젝트 폴더들
   planNew: undefined,
   letters: [],
   carry: [],
@@ -27,7 +28,8 @@ export const ui = {
   gots: [], // 다른 선생님에게서 파일로 받은 도구
   naming2: false,
   paged: null, // 내 페이지(pages.mjs의 drawPages). paged: 가운데에 띄운 도구·견본 페이지
-  works: [],
+  works: [], // 화면에 보일 일. base.mjs의 seeWorks가 every에서 고른다
+  every: [],
   current: null,
   doc: null,
   version: null,
@@ -42,6 +44,7 @@ export const ui = {
   pastAll: false, // 오늘 화면의 작년 이맘때를 모두 폈는지
   // 메인 대화 위에 보이는 것: 'today' 오늘 화면, 'pad' 교무수첩, 'remote' 에이전트(개발자 모드), 없으면 ''
   board: '',
+  far: '', // 연결한 원격 에이전트(서버와 이름). 일의 remote.at과 견준다
   desk: null,
   loaded: 0, // desk: 오늘 화면에 쓸 자료와 받은 때(loaded)
   // newAgent: 지금 여는 새 일을 맡을 에이전트의 자리. newProject처럼 쓰던 글과 한 묶음으로 옮긴다
@@ -100,8 +103,9 @@ export const ui = {
   lead: null,
   pair: null,
   went: null,
-  // 프로젝트마다 고른 사본 폴더
+  // 프로젝트마다 고른 사본 폴더와 일할 폴더
   places: {},
+  bases: {},
   // 한글, 엑셀, 발표 자료가 아닌 파일은 짚어 고치지 않고 미리보기(peek.mjs)로만 보인다.
   peeked: null,
   tip: undefined,

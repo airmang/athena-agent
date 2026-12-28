@@ -1,6 +1,7 @@
 // AI의 물음, 허락, 계획에 답하는 상자
 import {ui} from './state.mjs'
 import {planOf} from '../plan.mjs'
+import {foldersOf} from '../folders.mjs'
 import {$, el} from './dom.mjs'
 import {drafts, sends, work, lost, MAIN, notice, call, quiet} from './base.mjs'
 import {draft, writing, filled, choose, hint} from './draft.mjs'
@@ -124,7 +125,9 @@ export const permitBox = w =>
       el(
         'small',
         `${w.permission === 'always' && !why ? '늘 묻기로 해 두어' : '지우거나 덮어쓰는 것처럼 되돌리기 어려울 수 있는 일이라'} 멈추고 기다립니다. 30분 동안 답이 없으면 하지 않습니다.` +
-          (w.folders?.length ? ' 작업 폴더 안의 파일은 사본이 있어 되돌릴 수 있습니다(100MB가 넘는 파일은 빼고).' : '')
+          (foldersOf(w, ui.bases[w.project]).length
+            ? ' 작업 폴더 안의 파일은 사본이 있어 되돌릴 수 있습니다(100MB가 넘는 파일은 빼고).'
+            : '')
       ),
       row
     )

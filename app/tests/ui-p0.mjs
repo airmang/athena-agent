@@ -296,6 +296,21 @@ try {
     assert.equal(badge.covered, 0)
   })
 
+  // 1c-2. 원격 데스크톱으로 접속하면 윈도의 '애니메이션 효과'가 꺼진 것으로 보인다. 그때도 캐릭터는 움직인다
+  await page.emulateMedia({reducedMotion: 'reduce'})
+  await page.reload()
+  await page.waitForSelector('#athena canvas')
+  const moving = await page.evaluate(async () => {
+    const shots = new Set()
+    for (let i = 0; i < 8; i++) {
+      shots.add(document.querySelector('#athena canvas').toDataURL())
+      await new Promise(done => setTimeout(done, 500))
+    }
+    return shots.size
+  })
+  await page.emulateMedia({reducedMotion: null})
+  check('1c-2. 애니메이션 효과를 끈 PC에서도 캐릭터가 움직인다', () => assert.ok(moving > 2, `그림 ${moving}장`))
+
   // 1d. 왼쪽 내 페이지의 줄은 다른 줄과 같이 안쪽으로 들여 쓰고, 빠진 수업의 "빠짐"에는 줄을 긋지 않는다
   const looks = await page.evaluate(() => {
     const row = document.createElement('button')

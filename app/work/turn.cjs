@@ -147,10 +147,10 @@ module.exports = Base =>
         this.absorb(work)
         await this._reseat(work)
         await this._widen(work)
-        if (!work.protect && work.folders?.length) {
+        while (!work.protect && (this.folders.of(work).length || work.editing)) {
           // 사본을 남기지 못하면 여기서 멈춘다
           // 같은 폴더를 만지는 일이 있거나 이 일의 끊긴 말을 늦게 적는 중이면(late) 그것이 끝난 뒤에 한다
-          for (let other; (other = this.folders.busy.get(work.id) || this.folders.taken(work.folders));) {
+          for (let other; (other = this.folders.busy.get(work.id) || this.folders.taken(this.folders.of(work)));) {
             // 메인이 스스로 시킨 일이면 기다리지 않는다. 기다리면 그 일을 살피거나 멈추라는 말도 듣지 못한다. 사본이
             // 없으므로 이번 말에는 폴더를 바로 고치지 못한다
             if (work.id === MAIN && !work.editing && work.messages.some(m => m.who === 'told' && m.work === other.id)) {
@@ -161,7 +161,15 @@ module.exports = Base =>
             await Promise.race([other.done, new Promise(done => setTimeout(done, 300))])
             if (run.stopped) throw new WorkError('일을 멈췄습니다.')
           }
-          if (!run.beside) letGo = this.folders.hold(work)
+          if (run.beside) break
+          letGo = this.folders.hold(work)
+          if (!work.editing) break
+          // 앱이 꺼지거나 폴더가 끊겨 적지 못한 말을 먼저 적는다. 적고 나면 그사이 바뀐 프로젝트의 폴더를 쓴다
+          await this.folders.after(work, {late: true})
+          letGo()
+          letGo = null
+        }
+        if (letGo || run.beside) {
           const text =
             !run.beside &&
             (await this.folders.before(work, {

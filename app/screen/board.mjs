@@ -9,6 +9,7 @@ import {receiving} from '../inbox.mjs'
 import {notebook} from '../pad.mjs'
 import {$, el} from './dom.mjs'
 import {lookIn, work, isNew, MAIN, kept, when, day, pass, notice, call, quiet} from './base.mjs'
+import {farSeat} from './remote.mjs'
 import {choose, saveDrafts} from './draft.mjs'
 import {draw} from './draw.mjs'
 import {todoOf, SETUP} from './verify.mjs'
@@ -57,7 +58,7 @@ export function showBoard(focus = true, kind = 'today') {
   $('seek').hidden = true
   $('seeker').setAttribute('aria-expanded', false)
   lookFor() // 오늘 화면에는 찾을 대화가 없어 찾기 칸을 닫는다
-  choose(MAIN)
+  choose(kind === 'remote' ? farSeat() : MAIN)
   ui.board = kind
   draw()
   quiet(loadBoard())

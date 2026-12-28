@@ -147,6 +147,8 @@ module.exports = Base =>
       } = {}
     ) {
       const work = this.get(id)
+      if (work.remote)
+        throw new WorkError('원격 에이전트와 하는 일입니다. 왼쪽 메뉴의 그 에이전트 대화에서 말해 주세요.')
       if (again) plan = planOnly(work) // 이어서 하는 말은 앞의 말이 하던 대로 한다
       if (id === MAIN && !via && !again) this.dawn(true)
       try {

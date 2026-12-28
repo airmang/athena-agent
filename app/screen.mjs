@@ -15,7 +15,6 @@ import {touched, panes} from './screen/keys.mjs'
 import {drawCampus} from './screen/settings.mjs'
 import {quickText, showWork, arrived, handed, calling, openPane} from './screen/arrive.mjs'
 import {start as startBase} from './screen/base.mjs'
-import {start as startFaces} from './screen/faces.mjs'
 import {start as startDraw} from './screen/draw.mjs'
 import {start as startGrades} from './screen/grades.mjs'
 import {start as startVerify} from './screen/verify.mjs'
@@ -45,7 +44,6 @@ import {start as startRemote} from './screen/remote.mjs'
 // 단추와 창의 소식을 잇는다. 같은 누름을 여럿이 들으므로 차례를 지킨다
 for (const start of [
   startBase,
-  startFaces,
   startDraw,
   startGrades,
   startVerify,

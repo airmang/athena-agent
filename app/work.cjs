@@ -174,7 +174,8 @@ class Works extends PARTS.reduce((base, part) => part(base), EventEmitter) {
       own: [data, this.deskRoot],
       left: files => this.emit('took', files),
       idle: work => this.works.get(work.id) === work && !this.closing && !this.running.has(work.id),
-      settled: work => this.save(work, work.updated)
+      settled: work => this.save(work, work.updated),
+      base: work => this.bases[work.project]
     })
     Object.assign(this, {pipes: new Set(), connecting: new Map()}) // 켜 둔 연결, 여는 중인 대화
     this.pages = new Map() // 그려 둔 미리보기
@@ -251,11 +252,17 @@ class Works extends PARTS.reduce((base, part) => part(base), EventEmitter) {
     // 프로젝트마다 고른 폴더. 적용될 때마다 결과의 사본을 거기에도 둔다
     this.copiesFile = path.join(data, '사본 지문.txt')
     this.placesFile = path.join(data, '사본 폴더.json')
-    this.places = Object.create(null)
-    for (const [project, folder] of Object.entries(
-      load(this.placesFile, {}, () => this.spoiled.push('함께 저장할 폴더')) || {}
-    ))
-      if (typeof folder === 'string') this.places[project] = folder
+    const foldersIn = (file, what) =>
+      Object.assign(
+        Object.create(null),
+        Object.fromEntries(
+          Object.entries(load(file, {}, () => this.spoiled.push(what)) || {}).filter(([, at]) => typeof at === 'string')
+        )
+      )
+    this.places = foldersIn(this.placesFile, '함께 저장할 폴더')
+    // 프로젝트마다 정한 폴더. 보호를 끈 일이 거기서 바로 일한다
+    this.basesFile = path.join(data, '프로젝트 폴더.json')
+    this.bases = foldersIn(this.basesFile, '프로젝트 폴더')
     this.directionsFile = path.join(data, '프로젝트 지침.json')
     this.ai = 'chatgpt' // 새로 맡기는 일을 할 AI
     // 구독(ChatGPT, Claude)에서 교사가 고른 모델과, 헤르메스가 대화를 열며 고를 수 있다고 알려 준 모델들. 헤르메스가

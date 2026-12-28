@@ -38,7 +38,7 @@ function turn(work, on, said = SAID[on]) {
     work.messages.push({
       who: 'app',
       at: now(),
-      text: said + (on && work.folders?.length ? ' 보호를 끌 때까지 작업 폴더는 쓰지 않습니다.' : ''),
+      text: said + (on && (work.folders?.length || work.based) ? ' 보호를 끌 때까지 작업 폴더는 쓰지 않습니다.' : ''),
       shield: on
     })
 }

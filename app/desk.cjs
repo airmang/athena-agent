@@ -182,6 +182,7 @@ function draftsOf(list, stored = false) {
         ignored: words(d.ignored),
         skip: words(d.skip),
         folders: words(d.folders).filter(f => picked.has(f)),
+        without: words(d.without),
         called: (Array.isArray(d.called) ? d.called : []).filter(c => typeof c?.call === 'string'),
         ...(typeof d.redo === 'string' && {redo: d.redo}),
         ...(typeof d.aside === 'string' && {aside: d.aside}),
@@ -199,7 +200,8 @@ function draftsOf(list, stored = false) {
         d.free.length ||
         d.ignored.length ||
         d.skip.length ||
-        d.folders.length
+        d.folders.length ||
+        d.without.length
     )
 }
 // 일이 받은 말을 쓰던 글에서 뺀다. 보내는 사이에 더 쓴 글과 자료, 고치기 전에 쓰던 글은 남긴다.

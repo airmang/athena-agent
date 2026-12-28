@@ -408,6 +408,8 @@ module.exports = Base =>
         return '멈추라고 했다. 만들던 것은 그 일에 남는다.'
       }
       if (what !== 'tell') throw new WorkError('할 수 없는 요청이다.')
+      if (work?.remote)
+        throw new WorkError('그 일은 원격 에이전트와 하는 대화라 시킬 수 없다. 교사가 거기서 직접 말해야 한다.')
       // 멈추는 중인 일은 줄 세운 말을 전하지 않는다. 다 멈춘 뒤에 새로 시킨다.
       while (work && this.running.get(id)?.stopped) await this.running.get(id).over
       const busy = () => Boolean(work && (this.running.has(id) || (this.cutting.has(id) && work.state === 'done')))

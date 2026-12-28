@@ -246,15 +246,10 @@ function didBox(id, sent, took = null) {
 let painted = null
 let tail = []
 export const saying = new Map() // 일마다 AI가 지금 쓰고 있는 답. 다 쓰면 대화의 답이 대신한다
-// 답 옆의 그림. 움직이지 않는 첫 칸만
-const lookFace = who =>
-  (who ? who.drawn : ui.looks?.rest)
-    ? [el('span', '', {className: who ? `look at-${who.seat}` : 'look', ariaHidden: 'true'})]
-    : []
 const live = now => {
   const who = now.id === MAIN ? null : faceOf(now.agent)
   const box = el('div', '', {className: 'message agent live'})
-  box.append(...lookFace(who), el('span', who?.name || '아테나', {className: 'by'}))
+  box.append(el('span', who?.name || '아테나', {className: 'by'}))
   box.setAttribute('aria-live', 'off')
   return box
 }
@@ -486,8 +481,6 @@ export function drawMessages(now) {
             : now.id === MAIN
               ? null
               : faceOf(now.agent)
-        // 올려 둔 모습이 있으면 답 옆에 둔다
-        if (['agent', 'work'].includes(m.who) || (m.who === 'app' && m.fail)) item.append(...lookFace(who))
         if ((m.who !== 'app' || m.fail) && m.who !== 'told' && !m.passed && !m.auto)
           item.append(
             el('span', m.who === 'teacher' ? (m.via ? '아테나' : '선생님') : who?.name || '아테나', {className: 'by'})

@@ -297,25 +297,30 @@ const removeWorks = ids =>
       redrawRoom()
       if (gone) notice(gone > 1 ? `일 ${gone}개를 지웠습니다.` : '지웠습니다.')
     })
+// 프로젝트의 폴더를 고른다
+export async function pickBase(name) {
+  const old = ui.bases[name]
+  const next = (await call('pickBase', {project: name}))?.[name]
+  if (next === old) return
+  await reload()
+  draw()
+  notice(
+    next
+      ? `"${name}" 프로젝트의 폴더를 정했습니다. 보호를 끈 일은 이 폴더의 파일을 바로 ${ui.places[name] === next ? '고치고, 보호를 켠 일은 완성한 문서의 사본을 여기에 둡니다.' : '고칩니다. 완성한 문서의 사본은 따로 정해 두신 대로 합니다.'}`
+      : `"${name}" 프로젝트에서 폴더를 뺐습니다. 안의 파일은 그대로 있습니다.`
+  )
+}
 async function projectMenu(name) {
   const pick = await call('projectMenu', {name}).catch(() => '')
   const refresh = async to => {
     retarget(name, to)
-    await Promise.all([
-      reload(),
-      call('places').then(now => {
-        ui.places = now || {}
-      })
-    ])
+    await reload()
     draw()
     redrawRoom()
   }
   if (pick === 'new') return newIn(name)
   if (pick === 'direction') return editDirection(name)
-  if (pick === 'place') {
-    ui.places = (await call('pickPlace', {project: name})) || {}
-    return draw()
-  }
+  if (pick === 'base') return pickBase(name)
   if (pick === 'rename')
     return askProject({
       title: '프로젝트 이름 바꾸기',
@@ -376,13 +381,13 @@ async function keepTalk(id, masked) {
 function groupHead(name) {
   if (typeof name === 'symbol') return el('h3', name.description)
   const head = el('h3', '', {
-    title: '오른쪽 단추로 지침을 적거나 이름을 바꿉니다',
+    title: '오른쪽 단추로 지침을 적거나 폴더를 정하거나 이름을 바꿉니다',
     oncontextmenu: event => {
       event.preventDefault()
       quiet(projectMenu(name))
     }
   })
-  const more = dots(`${name} 프로젝트`, '지침, 이름 바꾸기, 없애기 등', () => quiet(projectMenu(name)))
+  const more = dots(`${name} 프로젝트`, '지침, 폴더, 이름 바꾸기, 없애기 등', () => quiet(projectMenu(name)))
   const plus = el('button', '+', {
     type: 'button',
     title: '이 프로젝트에서 새 일 시작',
@@ -485,7 +490,7 @@ export function drawWorks() {
               : [])
   )
   // 흔한 말로 수백 개가 맞으면 다 그리느라 타자가 밀린다
-  const every = ui.works.filter(w => w !== main && has(w))
+  const every = ui.works.filter(w => w !== main && !w.remote && has(w))
   const found = words.length && wide !== $('find').value ? every.slice(0, 60) : every
   const rest = every.slice(found.length)
   const mainHit = words.length > 0 && main && has(main)

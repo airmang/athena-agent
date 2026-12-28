@@ -2,7 +2,7 @@
 import {ui} from './state.mjs'
 import {$, el} from './dom.mjs'
 import {sends, checks, panels, sending, hush, seatNotice, notice, call, quiet, earlier} from './base.mjs'
-import {saidNow, saveDrafts, hint} from './draft.mjs'
+import {saidNow, saveDrafts, hint, writing} from './draft.mjs'
 import {draw, drawChecks} from './draw.mjs'
 import {toCheck} from './asks.mjs'
 import {tell} from './waits.mjs'
@@ -46,7 +46,9 @@ export function drawFiles() {
   const given = send ? [] : [...ui.files]
   const folders = new Map()
   const plain = file =>
-    guarded(seat) && !ui.letters.includes(file) && (plainFiles.has(file) || out?.raw?.some(r => r.file === file))
+    guarded(seat) &&
+    !ui.letters.includes(file) &&
+    (PHOTO.test(file) || plainFiles.has(file) || out?.raw?.some(r => r.file === file))
   // 물음은 그 말이 든 파일에만 센다. 모두 몇 개인지는 보내기 옆에서 한 번 알린다.
   const asks = list => asking.filter(q => out.files.length === 1 || list.some(f => f.text?.includes(q.word))).length
   const state = (list, name, bared = false) => {
@@ -65,7 +67,7 @@ export function drawFiles() {
           notice(job.error.message, true)
           discard(seat)
           draw()
-        } else openCheck(false, n ? 0 : out.files.indexOf(list[0])) // 확인할 말은 맨 위에 모여 있다
+        } else openCheck(false, out.files.indexOf(list[0]), !n) // 확인할 말은 맨 위에 모여 있다
       }
     })
   }
@@ -208,13 +210,14 @@ function leftovers(out, most = 10) {
 // 예약과 공통 자료는 이 창에서 확정한다. 일반 자료는 이미 살핀 값을 펴서 본다.
 export function review(
   ask,
-  {keep = false, scheduled = false, bound = false, hide = [], free = [], ignored = [], seat} = {}
+  {keep = false, scheduled = false, bound = false, hide = [], free = [], ignored = [], seat, file = 0} = {}
 ) {
   const own = !keep && !scheduled
   const at = ask.at || ''
   const box = $('check').cloneNode(true)
   const LINES = 200
   let closed = false
+  const spread = new Set([file]) // 자료가 여럿이면 하나씩 접어 두고, 편 것은 다시 살펴도 펴 둔다
   box.removeAttribute('id')
   // freeable: 여기서 풀 수 있는 가명. unsure: 이름인지 애매한 말의 가명. 글에서 노랗게 보인다. tally: 베타 기록에 셀
   // 애매한 말의 수
@@ -293,6 +296,38 @@ export function review(
     const left = () =>
       [...asked.keys()].filter(word => found.has(word) && !hide.includes(word) && !ignored.includes(word))
     const openSplits = () => splits.filter(q => !ignored.includes(q.key || q.word))
+    // 이름이 아니라고 한 말. loose: 노란 상자에도 있어 거기서도 푸는 말
+    const dismiss = (words, loose = []) => {
+      ignored.push(...words)
+      free.push(...loose)
+      if (!loose.length && (later.has(seat) || !checks.get(seat)?.out)) {
+        saveDrafts()
+        drawFiles()
+        drawQuestions()
+      } else look()
+    }
+    // 남은 물음에 한꺼번에 답한다. 이미 가린 말은 풀지 않고, 되돌리기는 이번에 더한 답만 거둔다.
+    const answerAll = (words, masking) => {
+      if (masking) addWords(words)
+      else dismiss(words)
+      const list = masking ? hide : ignored
+      notice(
+        masking
+          ? `${words.length}개를 모두 가리기로 했습니다.`
+          : `${words.length}개를 모두 이름이 아닌 것으로 두었습니다.`,
+        'here',
+        () => {
+          for (const word of words) {
+            if (list.includes(word)) list.splice(list.indexOf(word), 1)
+            if (masking) added.delete(word)
+          }
+          discard(seat) // 답한 말을 빼고 살핀 결과를 그대로 쓰면 물음이 돌아오지 않는다
+          flush(seat)
+          look()
+        },
+        '되돌리기'
+      )
+    }
     const drawQuestions = () => {
       const list = box.querySelector('.questions')
       const open = left()
@@ -302,10 +337,17 @@ export function review(
         ({word}) => open.includes(word) || hide.includes(word) || ignored.includes(word)
       )
       list.hidden = !open.length && !broken.length
+      const bulk = el('p', '', {className: 'all'})
+      bulk.append(
+        el('button', `남은 ${open.length}개 모두 가리기`, {type: 'button', onclick: () => answerAll(open, true)}),
+        el('button', `남은 ${open.length}개 모두 이름 아님`, {type: 'button', onclick: () => answerAll(open, false)})
+      )
       list.replaceChildren(
         ...(open.length
           ? [
               el('h3', '혹시 이름인가요?'),
+              el('p', '답하지 않고 보내셔도 됩니다. 답하지 않은 말은 가리지 않고 보냅니다.'),
+              ...(open.length > 1 ? [bulk] : []),
               ...rows.map(({word, context}) => {
                 const row = el('div')
                 const line = el('span')
@@ -319,17 +361,10 @@ export function review(
                   line,
                   ...(open.includes(word)
                     ? [
-                        button('가리기', () => addWord(word)),
-                        button('이름 아님', () => {
-                          ignored.push(word)
-                          const also = doubted.has(word)
-                          /* 아래 노란 상자에도 있는 말이면 거기서도 푼다 */ if (also) free.push(word)
-                          if (!also && (later.has(seat) || !checks.get(seat)?.out)) {
-                            saveDrafts()
-                            drawFiles()
-                            drawQuestions()
-                          } else look()
-                        })
+                        button('가리기', () => addWords([word])),
+                        button('이름 아님', () =>
+                          dismiss([word], doubted.has(word) && !free.includes(word) ? [word] : [])
+                        )
                       ]
                     : [el('em', hide.includes(word) ? '가리기로 함' : '이름 아님으로 둠')])
                 )
@@ -514,18 +549,26 @@ export function review(
           })
       )
       box.querySelector('.unsure').hidden = !unsure.size
-      box
-        .querySelector('.seen')
-        .replaceChildren(
-          ...(scheduled ? [el('h3', '하신 말'), marked(out.text, true)] : []),
-          ...out.files.flatMap(f => [
-            el(
-              'h3',
-              `자료: ${f.name.replace(/(\.\w+)\.md$/, '$1')}${out.scanned.some(name => f.name.startsWith(name)) ? ' (그림에서 읽은 글이라 이름을 틀리게 읽어 놓쳤을 수 있습니다)' : ''}${f.raw ? ' (가리지 못함. 원본 그대로 갑니다)' : f.unread ? ' (그림이나 끼워 넣은 개체는 살피지 못했습니다)' : ''}`
-            ),
-            ...shown(f.text)
-          ])
-        )
+      // 그림째 가는 사진
+      const given = own ? sends.get(seat)?.draft || writing(seat) : {}
+      const whole = n => {
+        const file = given.files?.[n]
+        return PHOTO.test(file || '') && !given.letters?.includes(file)
+      }
+      box.querySelector('.seen').replaceChildren(
+        ...(scheduled ? [el('h3', '하신 말'), marked(out.text, true)] : []),
+        ...out.files.flatMap((f, n) => {
+          const name = `자료: ${f.name.replace(/(\.\w+)\.md$/, '$1')}${out.scanned.some(name => f.name.startsWith(name)) ? ' (그림에서 읽은 글이라 이름을 틀리게 읽어 놓쳤을 수 있습니다)' : ''}${f.raw ? ' (가리지 못함. 원본 그대로 갑니다)' : f.unread ? ' (그림이나 끼워 넣은 개체는 살피지 못했습니다)' : ''}`
+          if (out.files.length === 1) return [el('h3', name), ...shown(f.text)]
+          const fold = el('details', '', {open: spread.has(n)})
+          const title = el('summary')
+          title.append(el('h3', name))
+          if (!f.raw) title.append(el('small', hidden(out, [f], whole(n))))
+          fold.ontoggle = () => (fold.open ? spread.add(n) : spread.delete(n))
+          fold.append(title, ...shown(f.text))
+          return [fold]
+        })
+      )
       // 가려진 표시를 누르면 아래에 그 말을 풀 단추를 띄운다. 앞서 가려 보낸 표시는 여기서 풀 수 없어 눌리지 않는다
       box.querySelector('.seen').onclick = event => {
         if (!getSelection().isCollapsed) return // 끌어서 고른 말은 '이 말 가리기'가 받는다
@@ -562,7 +605,7 @@ export function review(
             return row
           })
       )
-      box.querySelector('details').hidden = !out.pairs.length
+      box.querySelector('.body > details').hidden = !out.pairs.length
       box.querySelector('.find').hidden = out.pairs.length < 10
       box.querySelector('.find').oninput()
       if (!later.has(seat)) box.removeAttribute('aria-busy')
@@ -581,19 +624,23 @@ export function review(
       const word = box.querySelector('.find').value.trim()
       for (const row of box.querySelectorAll('tr')) row.hidden = Boolean(word) && !row.textContent.includes(word)
     }
-    box.querySelector('details').ontoggle = () => {
-      if (box.querySelector('details').open) box.querySelector('summary').scrollIntoView({block: 'start'})
+    box.querySelector('.body > details').ontoggle = () => {
+      if (box.querySelector('.body > details').open)
+        box.querySelector('.body > details > summary').scrollIntoView({block: 'start'})
     }
-    box.querySelector('details').open = false
+    box.querySelector('.body > details').open = false
     box.querySelector('form input').value = ''
     clear()
     // 답한 것은 바로 보이고 다시 살피기는 잠깐 모은다. 더 물을 것이 없으면 기다릴 까닭이 없어 바로 살핀다.
-    const addWord = word => {
-      if (!hide.includes(word)) added.add(word)
-      hideWord(word, hide, free)
+    const addWords = words => {
+      for (const word of words) {
+        if (!hide.includes(word)) added.add(word)
+        hideWord(word, hide, free)
+      }
       if (!own) return look()
       box.setAttribute('aria-busy', 'true')
-      box.querySelector('.count').textContent = `“${word}”도 가려 다시 살피는 중입니다. 이어서 고르셔도 됩니다.`
+      box.querySelector('.count').textContent =
+        `${words.length > 1 ? words.length + '개를 더' : `“${words[0]}”도`} 가려 다시 살피는 중입니다. 이어서 고르셔도 됩니다.`
       drawQuestions()
       recheck(seat)
       saveDrafts()
@@ -613,7 +660,7 @@ export function review(
       input.value = ''
       if (saidNow(ABSENT)) hush()
       if (own && !ui.works.some(w => w.id === seat)) wrote.set(seat, [...(wrote.get(seat) || []), word])
-      addWord(word)
+      addWords([word])
     }
     box.querySelector('.back').onclick = () => done(null)
     // 입력 칸에서 누르고 있던 Enter로는 보내지 않는다
@@ -658,7 +705,7 @@ export function review(
           if (word.includes('\n'))
             return notice('한 줄 안에서 골라 주세요. 여러 줄을 함께 가리면 다른 자료의 줄까지 합쳐질 수 있습니다.')
           button.hidden = true
-          addWord(word)
+          addWords([word])
         }
       }
       box.classList.add('own')

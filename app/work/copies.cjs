@@ -19,8 +19,14 @@ module.exports = Base =>
       if (folder && this.inside(path.join(folder, 'x')))
         throw new WorkError('아테나가 쓰는 폴더에는 사본을 둘 수 없습니다. 다른 폴더를 골라 주세요.')
       if (folder) this.places[project] = folder
+      else if (this.bases[project])
+        this.places[project] = '' // 프로젝트의 폴더에도 두지 않는다
       else delete this.places[project]
       this._savePlaces()
+    }
+    // 프로젝트의 문서를 함께 저장할 폴더. 따로 정하지 않았으면 프로젝트의 폴더다
+    placeOf(project) {
+      return this.places[project] ?? this.bases[project]
     }
     // 헤르메스가 대화의 앞부분을 요약으로 줄였으면(school-guard가 .squeezed로 알린다) 앞에서 한 번만 준 글을 다음 말에
     // 다시 준다. 무엇을 다시 줄지는 여기서만 정한다.
@@ -35,7 +41,7 @@ module.exports = Base =>
     // 교사의 결과 폴더에 놓은 판을 프로젝트의 사본 폴더에도 둔다. 거기 같은 이름의 파일이 아테나가 둔 것이 아니면
     // 덮어쓰지 않고 다른 이름으로 둔다.
     _copyOut(work, doc, version) {
-      const folder = work.project && this.places[work.project]
+      const folder = work.project && this.placeOf(work.project)
       const source = this.folder(work, VERSIONS, version.file)
       if (!folder || isTool(doc)) return
       // 세특 초안은 통째로 내보내지 않는다(다른 곳에 저장과 같다). 엑셀은 열어 보고 세특이 아닐 때만 둔다.
