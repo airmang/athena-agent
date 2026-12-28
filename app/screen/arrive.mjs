@@ -283,6 +283,7 @@ export function start() {
     draw()
     $('input').focus()
   }
+  $('newtop').onclick = () => $('new').click()
   // 판은 이력에서 고른다
   $('versions').onclick = () => {
     // 원격 대화를 보는 동안은 왼쪽 목록이 없어 단추 아래에 편다

@@ -81,7 +81,7 @@ try {
     w.unmaximize()
     w.setContentSize(1366, 768)
   })
-  await page.waitForSelector('#works button')
+  await page.waitForSelector('#works [data-id]')
   const size = async (w, h) => {
     await app.evaluate(({BrowserWindow}, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [w, h])
     await page.waitForTimeout(400)

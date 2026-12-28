@@ -389,14 +389,14 @@ body:has(:popover-open, dialog:modal) :is(#top, #rail, #side > header) { -webkit
   opacity: 0.85;
   pointer-events: none;
 }
-#top > [data-side], #seeker, #beside {
+#top > [data-side], #newtop, #seeker, #beside {
   min-height: 32px;
   padding: 0 8px;
   border-radius: 7px;
   color: var(--soft);
   font-size: 13px;
 }
-:is(#top > [data-side], #seeker, #beside):hover:enabled {
+:is(#top > [data-side], #newtop, #seeker, #beside):hover:enabled {
   background: var(--hover);
   color: var(--ink);
   text-decoration: none;
@@ -416,7 +416,6 @@ body { --rail: 60px; padding-left: var(--rail); } body.joining { padding-left: 0
 #rail > button::before { content: ''; width: 20px; height: 20px; background: currentColor; mask: var(--icon) center / contain no-repeat; }
 #rail > button:hover:enabled { background: var(--hover); color: var(--ink); } #rail > button:is([aria-current=true], [aria-expanded=true]), #rail:has(> :popover-open) > #foldmenu { background: var(--active); color: var(--brand); font-weight: 600; }
 #rail > #foldmenu { margin-top: auto; } #rail small { font-size: 10.5px; } #rail small.new { color: var(--green); } #rail small.fail { color: var(--fail); }
-#rail > #new { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E"); }
 #rail > #today { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'/%3E%3C/svg%3E"); }
 #rail > #browse { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h6l2 2h10v11H3z'/%3E%3C/svg%3E"); }
 #rail > #main { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11H11l-5 4v-4H4z'/%3E%3C/svg%3E"); }
@@ -934,10 +933,14 @@ dialog:not(.room):not(.own) { border-radius: 14px; border-color: var(--hairline)
 .stand form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .stand form :is(input, select) { flex: 1 1 240px; min-width: 0; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--sheet); } .stand .empty { padding: 72px 0; } .stand .empty h2 { margin: 0 0 6px; font-size: 20px; } .stand .empty p { margin: 0 0 14px; color: var(--soft); }
 .stand .add { position: relative; flex: none; } .stand .add > div { position: absolute; z-index: 3; top: 44px; right: 0; width: 320px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); box-shadow: 0 10px 28px var(--shadow-lg); } .stand .add > div[hidden] { display: none; } .stand .add > div button { display: block; width: 100%; white-space: normal; height: auto; padding: 10px 12px; border: 0; background: none; text-align: left; } .stand .add > div button:hover:enabled { background: var(--hover); } .stand .add b { display: block; }
 @container (width < 640px) { .stand .pair { grid-template-columns: minmax(0, 1fr); } .stand .pair figure { order: 2; } }
-/* 아테나와 그 아래의 시킨 일. 가는 선으로 이어 어디서 나온 일인지 보인다 */
+/* 아테나와 그 아래의 새 일, 연 일, 시킨 일. 가는 선으로 잇는다 */
 #side #works .errand { position: relative; width: auto; margin-left: 22px; }
 #works .errand::after { content: ''; position: absolute; left: -12px; top: -2px; bottom: calc(100% - 17px); width: 9px; border: solid var(--muted); border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 5px; }
-#works .errand:has(+ .errand) > span::before { content: ''; position: absolute; left: -12px; top: -2px; bottom: -4px; border-left: 1.5px solid var(--muted); }
+#side #works .errand::before { content: none; }
+#side #works .errand:has(~ .errand)::before { content: ''; position: absolute; left: -12px; top: -2px; bottom: -4px; width: 0; border-left: 1.5px solid var(--muted); border-radius: 0; background: none; }
+#side #works #new { color: var(--soft); } #side #works #new[aria-current=true] { color: var(--ink); }
+#new[hidden] { display: none; }
+#newtop { flex: none; border: 0; } body:not(:has(#side[hidden], #history[hidden])) #newtop, body.joining #newtop { display: none; }
 /* 대화 안의 시킨 일 한 줄 */
 .message .errand { display: flex; align-items: baseline; gap: 12px; width: 100%; padding: 10px 0; border: solid var(--line); border-width: 1px 0; border-radius: 0; font-size: 16px; text-decoration: none; }
 .message .errand:hover:enabled { text-decoration: none; }

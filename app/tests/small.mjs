@@ -95,7 +95,7 @@ const running = app.process()
 try {
   const page = await app.firstWindow()
   page.setDefaultTimeout(15_000)
-  await page.waitForSelector('#works button')
+  await page.waitForSelector('#works [data-id]')
   const look = () =>
     page.evaluate(() => {
       const box = at => {
@@ -152,7 +152,7 @@ try {
       [w, h]
     )
     await page.reload()
-    await page.waitForSelector('#works button')
+    await page.waitForSelector('#works [data-id]')
     const check = (name, f) => {
       try {
         f()
@@ -255,7 +255,7 @@ try {
     await tell(false)
     const quick = await page.evaluate(() => [
       document.getElementById('side').checkVisibility(),
-      document.getElementById('new').checkVisibility()
+      document.getElementById('newtop').checkVisibility()
     ])
     check('문서를 열어 목록이 접혀도 새 일을 시작할 단추가 보인다', () => assert.deepEqual(quick, [false, true]))
     if (quick[1]) {
@@ -263,17 +263,17 @@ try {
       await page.waitForTimeout(300)
       const tight = await page.evaluate(() => {
         const top = document.getElementById('top')
-        return [document.getElementById('new').checkVisibility(), top.scrollWidth <= top.clientWidth, innerWidth]
+        return [document.getElementById('newtop').checkVisibility(), top.scrollWidth <= top.clientWidth, innerWidth]
       })
       await shot('좁은 문서')
       check('가장 좁은 창에서도 위 줄이 넘치지 않는다', () => assert.deepEqual(tight, [true, true, 900]))
       await app.evaluate(({BrowserWindow}, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [w, h])
       await page.waitForTimeout(300)
-      await page.click('#new')
+      await page.click('#newtop')
       await page.waitForTimeout(300)
       const at = await page.evaluate(() => [
-        document.getElementById('new').getAttribute('aria-current'),
-        document.getElementById('new').checkVisibility()
+        document.getElementById('newtop').getAttribute('aria-current'),
+        ['new', 'newtop'].some(id => document.getElementById(id).checkVisibility())
       ])
       check('그 단추로 새 일이 열린다', () => assert.deepEqual(at, ['true', true]))
       await open('문서 있는 일')

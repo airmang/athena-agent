@@ -227,7 +227,7 @@ try {
     w.unmaximize()
     w.setContentSize(1366, 720)
   })
-  await page.waitForSelector('#works button')
+  await page.waitForSelector('#works [data-id]')
 
   // 1. 대화·문서 경계 드래그(#work > .grip)가 #talk 폭을 실제로 조절해야 한다
   // 두 줄인 일(정할 것 N개)이 있고 목록이 길어 자리가 모자라도, 줄을 눌러 겹치지 않고 굴려 본다
@@ -649,7 +649,7 @@ try {
     }).observe(document, {subtree: true, childList: true})
   })
   await page.reload()
-  await page.waitForSelector('#works button')
+  await page.waitForSelector('#works [data-id]')
   await page.waitForFunction(
     () =>
       document.documentElement.dataset.mode === 'dark' &&

@@ -37,12 +37,9 @@ import {pad} from './board.mjs'
 
 export let naming = false // 지난 일의 이름을 고치는 중. 그동안 목록을 다시 그리지 않는다
 // 맨 위에 고정한 일. 이 PC의 화면 설정으로 기억한다(영역 넓이와 같은 자리).
-// 교사가 "새 일"로 직접 열고 프로젝트에 넣지 않은 것
-const DIRECT = Symbol('직접 연 일')
-const direct = w => !w.timed && !w.messages[0]?.via
-const ACTIVE = Symbol('진행 중')
-// 맨 위의 아테나 줄과 그 아래에 잇는 바로가기. 일은 제 묶음에 그대로 있고, 고정이나 옮기기는 거기서 한다
-const ERRANDS = Symbol('아테나')
+// 맨 위의 아테나. 그 아래에 새 일을 여는 줄, 프로젝트에 넣지 않은 일, 프로젝트에 든 일 가운데 아테나가 시킨 것의
+// 바로가기를 잇는다. 바로가기의 고정이나 옮기기는 제 묶음에서 한다
+const HOME = Symbol('아테나')
 // 아테나가 시킨 일 가운데 하는 중이거나 선생님이 처리할 것이 남은 것, 그리고 마지막 말로 시킨 것. 열어 보았다고 자리를
 // 바꾸지 않는다
 const errandsOf = main => {
@@ -62,7 +59,6 @@ const errandsOf = main => {
         ui.held.some(x => x.w.id === w.id))
   )
 }
-export const LOOSE = Symbol('프로젝트 없음')
 const PINNED = Symbol('고정') // 프로젝트 이름이 "고정"이어도 섞이지 않는다
 export const pins = new Set(
   (() => {
@@ -143,12 +139,7 @@ export const visit = (...to) => {
   leave()
   choose(...to)
 } // 왼쪽 목록에서 일을 고르면 메뉴 화면을 닫고 그 일로 간다
-const groupOf = w =>
-  stashed(w)
-    ? ARCHIVED
-    : pins.has(w.id)
-      ? PINNED
-      : w.project || (direct(w) ? DIRECT : w.state === 'working' ? ACTIVE : LOOSE)
+const groupOf = w => (stashed(w) ? ARCHIVED : pins.has(w.id) ? PINNED : w.project || HOME)
 // 이름을 적거나 한 번 확인받는 작은 창. value가 null이면 확인만 받는다. go가 실패하면 까닭(call이 알린다)을 보고 고칠
 // 수 있게 창을 그대로 둔다.
 export function askProject({
@@ -487,9 +478,12 @@ export function drawWorks() {
   $('main').setAttribute('aria-current', !room && ui.current === MAIN && !ui.board && !ui.paged)
   $('today').setAttribute('aria-current', !room && ui.board === 'today')
   $('remotes').setAttribute('aria-current', !room && ui.board === 'remote')
-  $('new').setAttribute('aria-current', !room && ui.current == null)
-  $('new').replaceChildren(
-    '새 일',
+  for (const id of ['new', 'newtop']) $(id).setAttribute('aria-current', !room && ui.current == null)
+  const fresh = $('new')
+  const held = document.activeElement === fresh
+  fresh.hidden = words.length > 0
+  fresh.replaceChildren(
+    '+ 새 일',
     ...(toCheck(null) && ui.place !== null
       ? [el('small', '살피는 중', {title: toCheck(null)})]
       : missed.has(null) || missed.has('bare')
@@ -516,11 +510,12 @@ export function drawWorks() {
   const rest = every.slice(found.length)
   const mainHit = words.length > 0 && main && has(main)
   const errands = main && !words.length ? errandsOf(main) : []
-  if (main && (mainHit || !words.length)) groups.set(ERRANDS, errands)
-  for (const key of [PINNED, DIRECT]) if (found.some(w => groupOf(w) === key)) groups.set(key, [])
+  const home = found.filter(w => groupOf(w) === HOME || errands.includes(w))
+  if (home.length || !words.length || mainHit) groups.set(HOME, home)
+  if (found.some(w => groupOf(w) === PINNED)) groups.set(PINNED, [])
   for (const w of found) {
     const key = groupOf(w)
-    groups.set(key, [...(groups.get(key) || []), w])
+    if (key !== HOME) groups.set(key, [...(groups.get(key) || []), w])
   }
   // 여기에 보일 일이 없는 프로젝트
   for (const name of projects)
@@ -571,14 +566,16 @@ export function drawWorks() {
                 : []
   }
   // short: 아테나 아래의 바로가기. 보는 일이면 제 묶음의 줄 대신 이 줄을 짚는다
-  const workRow = (w, short) => {
+  const shortcut = (w, name) => name === HOME && groupOf(w) !== HOME
+  const workRow = (w, name) => {
+    const short = shortcut(w, name)
     const button = el('button', '', {
       type: 'button',
       title: `${w.title}\n${when(w.updated)}`,
-      className: short ? 'errand' : '',
+      className: name === HOME ? 'errand' : '',
       onclick: () => go(w.id)
     })
-    button.setAttribute('aria-current', !room && w.id === ui.current && (short || !errands.includes(w)))
+    button.setAttribute('aria-current', !room && w.id === ui.current && (name === HOME || !errands.includes(w)))
     button.dataset[short ? 'errand' : 'id'] = w.id
     button.append(
       el('b', w.title),
@@ -595,21 +592,29 @@ export function drawWorks() {
   $('works').replaceChildren(
     ...(words.length && !groups.size ? [el('p', '찾는 말이 들어간 일이 없습니다.')] : []),
     ...[...groups].flatMap(([name, list]) => {
-      // 프로젝트마다 최근 3개만 보인다. 보고 있는 일, 하는 중이거나 끝내지 못한 일은 늘 보인다. 보관한 일은 아직 보지
+      // 프로젝트마다 최근 3개, 아테나 아래에는 5개만 보인다. 보고 있는 일, 하는 중이거나 끝내지 못한 일은 늘 보이고, 아테나 아래에서는
+      // 처리할 것이 남은 일과 바로가기도 늘 보인다. 보관한 일은 아직 보지
       // 않은 답이나 실패가 있을 때만 보인다.
+      const most = name === HOME ? 5 : 3
       const all = words.length > 0 || opened.has(name) || name === PINNED
+      const recent = list.filter(w => !shortcut(w, name)).slice(0, most)
       const seen = list.filter(
-        (w, n) =>
+        w =>
           all ||
           missed.has(w.id) ||
-          (name === ARCHIVED ? isNew(w) : n < 3 || w.id === ui.current || ['working', 'failed'].includes(w.state))
+          (name === HOME && (errands.includes(w) || ui.held.some(x => x.w.id === w.id))) ||
+          (name === ARCHIVED
+            ? isNew(w)
+            : recent.includes(w) || w.id === ui.current || ['working', 'failed'].includes(w.state))
       )
       const rest = list.filter(w => !seen.includes(w))
       const left = rest.reduce((sum, w) => sum + asksOf(w).length, 0)
+      let year = thisYear
       const label = typeof name === 'symbol' ? name.description : name
       return [
-        name === ERRANDS ? mainRow() : groupHead(name),
-        ...(list.length || name === ERRANDS
+        name === HOME && main && (mainHit || !words.length) ? mainRow() : groupHead(name),
+        ...(name === HOME && !words.length ? [fresh] : []),
+        ...(list.length || name === HOME
           ? []
           : [
               el(
@@ -620,9 +625,9 @@ export function drawWorks() {
                 {className: 'none'}
               )
             ]),
-        ...seen.flatMap((w, n) => {
-          const button = workRow(w, name === ERRANDS)
-          if (name === ERRANDS) return [button]
+        ...seen.flatMap(w => {
+          const button = workRow(w, name)
+          if (shortcut(w, name)) return [button]
           // 오른쪽 단추: 이름 바꾸기와 지우기. 이름은 그 자리에서 고치고 Enter로 정한다.
           const menu = async () => {
             const pick = await call('workMenu', {id: w.id, pinned: pins.has(w.id), archived: stash.has(w.id)}).catch(
@@ -698,19 +703,19 @@ export function drawWorks() {
             menu()
           }
           // 지난 학년도의 일은 그 학년도 이름 아래에 둔다. 올해 일만 있으면 아무것도 붙지 않는다.
+          const turned = yearOf(w) !== year
+          year = yearOf(w)
           return [
-            ...(yearOf(w) !== (n ? yearOf(seen[n - 1]) : thisYear)
-              ? [el('small', `${yearOf(w)}학년도`, {className: 'year'})]
-              : []),
+            ...(turned ? [el('small', `${yearOf(w)}학년도`, {className: 'year'})] : []),
             button,
             ...(w.id === ui.current && !room ? [dots(w.title, '이름 바꾸기, 옮기기, 지우기 등', menu)] : []),
             ...(w.id === ui.current && w.documents.some(layered) ? [versionBox(w)] : [])
           ]
         }),
-        ...(name === ERRANDS && groups.size === 1 && !words.length
+        ...(name === HOME && groups.size === 1 && !list.length && !words.length
           ? [el('p', '맡기신 일이 프로젝트별로 여기에 쌓입니다.')]
           : []),
-        ...(rest.length || (all && !words.length && (list.length > 3 || name === ARCHIVED) && name !== PINNED)
+        ...(rest.length || (all && !words.length && (list.length > most || name === ARCHIVED) && name !== PINNED)
           ? [
               el(
                 'button',
@@ -721,7 +726,7 @@ export function drawWorks() {
                     : '최근 것만 보기',
                 {
                   type: 'button',
-                  className: 'rest',
+                  className: name === HOME ? 'rest errand' : 'rest',
                   onclick: () => {
                     all ? opened.delete(name) : opened.add(name)
                     drawWorks()
@@ -747,7 +752,9 @@ export function drawWorks() {
         }
       })
     )
-  if (words.length) $('works').append(...foundElse(words))
+  // 찾는 동안에는 감추되 단축키로 누를 수 있게 남긴다
+  if (words.length) $('works').append(...foundElse(words), fresh)
+  if (held) fresh.focus({preventScroll: true})
   sat = {id: ui.current, group}
   if (followed) row()?.scrollIntoView({block: 'nearest'})
 }

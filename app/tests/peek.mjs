@@ -214,7 +214,7 @@ try {
       global.went.push(url)
     }
   })
-  await page.waitForSelector('#works button')
+  await page.waitForSelector('#works [data-id]')
   const frame = page.frameLocator('#media iframe')
   const shot = async name => {
     if (out) {

@@ -143,7 +143,7 @@ try {
     await page.click(`#works button[data-id]:has-text("${title}")`)
   }
   await size(1366, 860)
-  await page.waitForSelector('#works button')
+  await page.waitForSelector('#works [data-id]')
 
   await open('체험학습')
   await shot('1-닫힘')
@@ -245,7 +245,7 @@ try {
     console.log('  알림:', await page.textContent('#websaid'))
   })
   await check('새 일로 가도 옆 칸이 남고, 거기서 닫을 수 있다', async () => {
-    await page.click('#new')
+    await page.locator('#new:visible, #newtop:visible').click()
     await page.waitForFunction(() => !document.querySelector('#messages').innerText.includes('정리해 두었습니다'))
     assert.equal(await page.isVisible('#webbox'), true)
   })

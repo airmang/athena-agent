@@ -4,7 +4,7 @@ import {$, el} from './dom.mjs'
 import {MAIN, day, notice, call, quiet} from './base.mjs'
 import {choose} from './draft.mjs'
 import {draw} from './draw.mjs'
-import {LOOSE, doors, markMenu, dots, pressing} from './works.mjs'
+import {doors, markMenu, dots, pressing} from './works.mjs'
 import {isTool, closeTool, openTool} from './kits.mjs'
 import {roomRow, leave, enter, showLearned} from './agents.mjs'
 
@@ -73,7 +73,7 @@ export function showDocs(again) {
   const allGot = toolsOnly ? ui.gots : []
   const gots = allGot.filter(p => has([p.name, '받은 도구']))
   for (const item of found) {
-    const key = item.w.project || LOOSE.description
+    const key = item.w.project || '프로젝트 없음'
     groups.set(key, [...(groups.get(key) || []), item])
   }
   box.querySelector('header b').textContent = words.length

@@ -68,7 +68,7 @@ const whole = {mode: 'dark', theme: 'clay', font: 'maruburi', today: true, works
 try {
   const page = await app.firstWindow()
   page.setDefaultTimeout(15_000)
-  await page.waitForSelector('#works button')
+  await page.waitForSelector('#works [data-id]')
   await page.addInitScript(watch)
   await page.reload()
   await page.waitForFunction(() => window.firstSeen)

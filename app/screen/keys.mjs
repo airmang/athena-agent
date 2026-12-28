@@ -215,7 +215,7 @@ export function start() {
   // 찾은 것은 화살표로 오가고 Enter로 맨 위의 것을 연다. Esc는 목록을 닫기 전에 찾는 말부터 지운다.
   $('find').onkeydown = $('works').onkeydown = event => {
     if (event.isComposing || !$('find').value.trim()) return
-    const rows = [$('find'), ...$('works').querySelectorAll(':scope > button:not(.dots, .rest)')]
+    const rows = [$('find'), ...$('works').querySelectorAll(':scope > button:not(.dots, .rest, [hidden])')]
     const at = rows.indexOf(event.target)
     const step = {ArrowDown: 1, ArrowUp: -1}[event.key]
     if (at < 0) return

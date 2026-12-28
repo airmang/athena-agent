@@ -146,7 +146,7 @@ try {
       name === 'say' ? (globalThis.said.push(args.text), []) : real(event, name, args)
     )
   })
-  await page.waitForSelector('#works button')
+  await page.waitForSelector('#works [data-id]')
   const said = async () => {
     await page.waitForTimeout(400)
     return app.evaluate(() => globalThis.said.splice(0))

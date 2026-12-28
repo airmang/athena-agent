@@ -745,7 +745,7 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
     event.dataTransfer?.types.includes(CARRY)
       ? pane
         ? event.target.closest?.('#form')
-        : event.target.closest?.('#new, #main, #works button[data-id]')
+        : event.target.closest?.('#new, #newtop, #main, #works button[data-id]')
       : null
   const mark = (node = null) => {
     for (const old of document.querySelectorAll('.drop-here')) if (old !== node) old.classList.remove('drop-here')
@@ -790,7 +790,9 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
     mark()
     if (seat) {
       event.preventDefault()
-      send(pane ? undefined : seat.id === 'new' ? 'new' : seat.id === 'main' ? 'main' : seat.dataset.id)
+      send(
+        pane ? undefined : ['new', 'newtop'].includes(seat.id) ? 'new' : seat.id === 'main' ? 'main' : seat.dataset.id
+      )
     }
   })
   window.addEventListener('focus', () => {

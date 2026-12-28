@@ -47,7 +47,7 @@ const gone = new Promise(resolve => app.process().once('exit', resolve))
 try {
   const page = await app.firstWindow()
   page.setDefaultTimeout(5000)
-  await page.waitForSelector('#works button')
+  await page.waitForSelector('#works [data-id]')
   // 끄는 자리는 겹친 순서를 따지지 않으므로, 보이는 단추가 끄는 자리로 물려받았는지와 떠 있는 것 아래에 끄는 자리가 남았는지를 함께 본다
   const blocked = () =>
     page.evaluate(() => {

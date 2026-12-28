@@ -1913,24 +1913,25 @@ try {
           project: '예산',
           messages: [{who: 'teacher', at, via: true, text: '하나'}]
         }),
-        work('둘째', {messages: [{who: 'teacher', at, text: '직접 연 말'}]}),
-        work('셋째', {messages: [{who: 'teacher', at, via: true, text: '지난 일'}]}),
+        work('둘째', {project: '예산', messages: [{who: 'teacher', at, text: '직접 연 말'}]}),
+        work('셋째', {project: '예산', messages: [{who: 'teacher', at, via: true, text: '지난 일'}]}),
         work('넷째', {
+          project: '예산',
           messages: [
             {who: 'teacher', at, via: true, text: '정할 일'},
             {who: 'agent', at, text: '끝', asks: [{ask: '언제?', choices: []}]}
           ]
         }),
         work('다섯째'),
-        work('여섯째', {documents: [{name: '가.hwpx', versions: [{n: 1}], pending: {n: 2}}]})
+        work('여섯째', {project: '예산', documents: [{name: '가.hwpx', versions: [{n: 1}], pending: {n: 2}}]})
       ],
       replies: {projects: ['예산']}
     },
     async ({page, rig, wait, text}) => {
-      const names = () => page.locator('#works .errand b').allTextContents()
+      const names = () => page.locator('#works [data-errand] b').allTextContents()
       await page.click('#main')
       await wait(50)
-      assert.deepEqual((await names()).sort(), ['넷째', '둘째', '첫째'])
+      assert.deepEqual((await names()).sort(), ['넷째', '둘째', '여섯째', '첫째'])
       assert.equal(await page.locator('#works [data-id="첫째"]').count(), 1) // 프로젝트에도 그대로 있다
       // 결과가 온 말은 한 줄로만 보이고, 같은 일에 시켜 아직 기다리는 말은 남는다
       const rows = page.locator('#messages .errand:visible')
@@ -1952,7 +1953,7 @@ try {
       assert.equal(await rig(() => window.copied), '했습니다')
       await page.click('#works [data-errand="둘째"]')
       assert.equal(await text('#title'), '둘째')
-      assert.deepEqual((await names()).sort(), ['넷째', '둘째', '첫째']) // 열어 보았다고 빠지지 않는다
+      assert.deepEqual((await names()).sort(), ['넷째', '둘째', '여섯째', '첫째']) // 열어 보았다고 빠지지 않는다
       assert.equal(await page.isVisible('#fromnote'), false) // 선생님이 연 일이다
       await page.click('#works [data-errand="첫째"]')
       assert.match(await text('#fromnote'), /아테나가 시킨 일입니다/)
@@ -1969,6 +1970,58 @@ try {
       })
       await wait(80)
       assert.deepEqual((await names()).sort(), ['넷째', '여섯째', '첫째']) // 적용을 기다리는 문서도 남은 것이다
+    }
+  )
+
+  await scene(
+    '새 일은 메뉴가 아니라 아테나 아래에서 열고, 프로젝트에 넣지 않은 일도 거기에 있으며, 목록을 접어도 열 수 있다',
+    {
+      works: [
+        work('main'),
+        ...['첫째', '둘째', '셋째', '넷째', '다섯째', '여섯째'].map(id => work(id)),
+        work('물음', {messages: [{who: 'agent', at, text: '끝', asks: [{ask: '언제?', choices: []}]}]}),
+        work('일곱째', {project: '학급'})
+      ],
+      replies: {projects: ['학급']}
+    },
+    async ({page, rig, text}) => {
+      assert.equal(await rig(() => document.querySelector('#rail > button:not([hidden])').id), 'main')
+      const rows = () =>
+        rig(() => {
+          const all = [...document.querySelectorAll('#works > :not(.dots)')]
+          return all
+            .slice(
+              0,
+              all.findIndex(n => n.localName === 'h3')
+            )
+            .map(n => n.querySelector('b')?.textContent || n.textContent)
+        })
+      assert.deepEqual(await rows(), [
+        '아테나',
+        '+ 새 일',
+        '첫째',
+        '둘째',
+        '셋째',
+        '넷째',
+        '다섯째',
+        '물음',
+        '그 밖의 1개'
+      ])
+      await page.click('#works #new')
+      assert.equal(await text('#title'), '새 일')
+      assert.equal(await page.getAttribute('#new', 'aria-current'), 'true')
+      assert.equal(await page.isVisible('#newtop'), false)
+      await page.fill('#find', '일곱째')
+      assert.equal(await page.isVisible('#new'), false)
+      await page.click('#works [data-id="일곱째"]')
+      await page.keyboard.press('Control+n')
+      assert.equal(await text('#title'), '새 일')
+      assert.equal(await page.isVisible('#new'), true)
+      await page.click('#main')
+      await page.click('[data-side=history]')
+      await page.click('#newtop')
+      assert.equal(await page.getAttribute('#newtop', 'aria-current'), 'true')
+      assert.equal(await text('#title'), '새 일')
     }
   )
 
