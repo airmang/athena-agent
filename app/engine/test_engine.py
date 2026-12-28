@@ -3685,6 +3685,7 @@ def test_open_reads_sheet_once(tmp_path, monkeypatch):
     import openpyxl
     import setuk
     import sheets
+    from openpyxl.chart import BarChart
 
     book = openpyxl.Workbook()
     sheet = book.active
@@ -3695,9 +3696,11 @@ def test_open_reads_sheet_once(tmp_path, monkeypatch):
         sheet.append(row)
     sheet.merge_cells("A4:C5")
     book.create_sheet("빈 시트")
+    book.create_chartsheet("차트", 0).add_chart(BarChart())  # 칸이 없어 미리보기에서 세지 않는다
     book.save(tmp_path / "a.xlsx")
     data, reads, load = (tmp_path / "a.xlsx").read_bytes(), [], sheets.load_workbook
     apart = {"html": sheets.render(data), "spots": sheets.read(data), "setuk": setuk.check(data), "grade": None}
+    apart["sheets"] = [sheet.title, "빈 시트"]
     monkeypatch.setattr(sheets, "load_workbook", lambda *a, **k: reads.append(1) or load(*a, **k))
     monkeypatch.setattr(setuk, "load_workbook", sheets.load_workbook)
     assert cli.answer({"do": "open", "path": str(tmp_path / "a.xlsx")}) == apart and len(reads) == 1

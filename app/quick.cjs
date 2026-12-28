@@ -24,7 +24,7 @@ async function send(works, {text, files = [], to = 'main', protect, letters = []
   const id = to === 'new' ? null : 'main'
   const ask = {id, text, files, protect, materials: true, at: '작은 입력창'}
   if (id && files.length && works.running.has(id))
-    throw new WorkError('메인 대화가 일하는 중이라 자료를 받지 못합니다. 새 일로 보내거나 끝난 뒤에 보내 주세요.')
+    throw new WorkError('아테나가 일하는 중이라 자료를 받지 못합니다. 새 일로 보내거나 끝난 뒤에 보내 주세요.')
   let pass
   if (protect && works.toSee(ask))
     try {

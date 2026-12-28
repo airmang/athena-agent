@@ -1,7 +1,7 @@
 // 개발자 모드 시험. 진짜 헤르메스 게이트웨이와 가짜 AI가 있어야 해서 독립 실행한다:
 // AIR_URL=http://127.0.0.1:9119 AIR_USER=… AIR_PASS=… AIR_PROFILE=… node app/tests/remote.mjs (SHOTS에 폴더를 주면 그림을 남긴다)
 // 메인 대화는 먼저 remote-seed.py로 심는다. 가짜 AI는 말에 든 이 PC(교무수첩 읽기), 명령, 물어, 길게, 파일 줘, 생각, 할일을 알아듣고 그 일을 흉내 낸다. 모델은 fake와 fake-2 둘을 준다.
-// "표를 만들어"와 "표를 고쳐"에는 같은 이름의 다른 엑셀을 MEDIA:로 주고, "자료를 이 폴더에"에는 받은 자료를 알려 준 폴더에 베낀다
+// "표를 만들어"와 "표를 고쳐"에는 같은 이름의 다른 엑셀을 MEDIA:로 주고, "자료를 이 폴더에"에는 받은 자료를 알려 준 폴더에 베끼고, "세특을 써"에는 setuk 스킬을 읽고 sheet_build로 두 학생의 초안을 만든다
 // AIR_PROJECT에 대화가 든 헤르메스 프로젝트의 이름을 주면 묶어 보이는 것도 본다
 import {_electron as electron} from 'playwright'
 import assert from 'node:assert/strict'
@@ -265,7 +265,7 @@ try {
     await say('모델을 고른 새 대화')
     await last('받은 말')
     await shows('fake-2 · 얕게')
-    await page.locator('#airlist > button', {hasText: '안녕하세요'}).first().click()
+    await page.locator('#airlist > :is(button, .line)', {hasText: '안녕하세요'}).first().click()
     // 옛 방식의 서버는 모델을 바꾸면 깊이를 처음으로 되돌린다
     await page.waitForFunction(() => /^fake( · 깊게)?$/.test(document.querySelector('#airbrain').textContent))
     await page.waitForFunction(() => !document.querySelector('#airgo').disabled)
@@ -273,11 +273,11 @@ try {
   if (AIR_PROJECT)
     await check('헤르메스의 프로젝트에 든 대화를 프로젝트로 묶어 보인다', async () => {
       const box = page.locator('#airlist details', {hasText: AIR_PROJECT})
-      const inside = box.locator('button:not(.link)')
+      const inside = box.locator('button:not(.link, .dots)')
       assert.equal(await inside.first().isVisible(), false)
       await box.locator('summary').click()
       const title = await inside.first().locator('b').innerText()
-      const rows = page.locator('#airlist > button:not(.link)')
+      const rows = page.locator('#airlist > button:not(.link), #airlist > .line > button:first-child')
       assert.equal((await rows.locator('b').allInnerTexts()).includes(title), false)
       await shot('15-프로젝트')
       await inside.first().click()
@@ -293,6 +293,163 @@ try {
       await page.waitForFunction(() => /고른 모델로 한 마디/.test(document.querySelector('#airtalk').textContent))
       await page.waitForFunction(() => !document.querySelector('#airgo').disabled)
     })
+  // 대화를 고치는 것은 새 방식의 서버에서만 된다
+  if (await page.locator('#airlist .dots').count())
+    await check('답을 복사하고, 고쳐서 다시 보내고, 갈라 열고, 이름을 바꾸고 보관한다', async () => {
+      const talk = page.locator('#airtalk')
+      const head = page.locator('#remote h1')
+      await page.click('#airnew')
+      await page.waitForFunction(() => /할 말을 적어/.test(document.querySelector('#airtalk').textContent))
+      await page.waitForFunction(() => !document.querySelector('#airgo').disabled)
+      await say('첫째 말입니다')
+      await last('첫째 말입니다')
+      await talk.getByRole('button', {name: '답 복사'}).first().click()
+      await talk.getByRole('button', {name: '복사했습니다'}).waitFor()
+      assert.match(await app.evaluate(({clipboard}) => clipboard.readText()), /첫째 말입니다/)
+      await say('둘째 말입니다')
+      await page.waitForFunction(() => document.querySelectorAll('#airtalk > :first-child > .remote').length === 2)
+      await last('둘째 말입니다')
+      // 첫 답까지 갈라 연다
+      const old = await page.evaluate(() => agent.do('air').then(now => now.view.key))
+      await talk.getByRole('button', {name: '여기까지 복사해 새 대화 열기'}).first().click()
+      await page.waitForFunction(k => agent.do('air').then(now => now.view.key !== k), old)
+      await page.waitForFunction(() => document.querySelectorAll('#airtalk .me').length === 1)
+      // 쓰던 글은 고쳐 보내기를 그만두면 돌아온다
+      await page.fill('#airsay', '쓰던 글')
+      await talk.getByRole('button', {name: '고쳐서 다시 보내기'}).click()
+      assert.equal(await page.inputValue('#airsay'), '첫째 말입니다')
+      await shot('19-고쳐서-다시')
+      await page.keyboard.press('Escape')
+      assert.equal(await page.inputValue('#airsay'), '쓰던 글')
+      assert.equal(await page.locator('#airredo').isVisible(), false)
+      // 손댄 글은 단추를 다시 눌러도, 그만두어도 남는다
+      await talk.getByRole('button', {name: '고쳐서 다시 보내기'}).click()
+      await page.fill('#airsay', '손댄 글')
+      await talk.getByRole('button', {name: '고쳐서 다시 보내기'}).click()
+      assert.equal(await page.inputValue('#airsay'), '손댄 글')
+      // 다른 대화를 보고 와도 고치던 그대로다
+      const here = page.locator('#airlist .line:has([aria-current=true])')
+      const mine = await here.locator('b').innerText()
+      await page.locator('#airlist > .main').click()
+      await page.waitForFunction(() => document.querySelector('#airsay').value === '')
+      assert.equal(await page.locator('#airredo').isVisible(), false)
+      await page.locator('#airlist .line', {hasText: mine}).first().click()
+      await page.waitForFunction(() => document.querySelector('#airsay').value === '손댄 글')
+      assert.equal(await page.locator('#airredo').isVisible(), true)
+      await page.waitForFunction(() => !document.querySelector('#airgo').disabled)
+      await page.keyboard.press('Escape')
+      assert.equal(await page.inputValue('#airsay'), '쓰던 글\n손댄 글')
+      // 지운 뒤에 보내지 못하면 고친 말과 쓰던 글을 섞지 않고, 다시 보내면 새 말로 간다
+      await page.fill('#airsay', '쓰던 글')
+      await talk.getByRole('button', {name: '고쳐서 다시 보내기'}).click()
+      await app.evaluate(
+        (_, file) => {
+          const {Chat} = process.mainModule.require(file)
+          const real = Chat.prototype.send
+          Chat.prototype.send = async () => {
+            Chat.prototype.send = real
+            throw Object.assign(new Error('서버가 이 말을 받지 않았습니다.'), {cut: true})
+          }
+        },
+        path.join(import.meta.dirname, '../dev/chat.cjs')
+      )
+      await say('못 보낸 말')
+      await page.waitForFunction(() => /이미 지웠고/.test(document.querySelector('#airredo').textContent))
+      assert.equal(await page.inputValue('#airsay'), '못 보낸 말')
+      await page.fill('#airsay', '첫째 말입니다')
+      await page.keyboard.press('Escape')
+      await page.fill('#airsay', '')
+      await talk.getByRole('button', {name: '고쳐서 다시 보내기'}).click()
+      await say('고친 말입니다')
+      await last('고친 말입니다')
+      assert.equal(await talk.locator('.me').count(), 1)
+      assert.doesNotMatch(await talk.innerText(), /첫째 말입니다/)
+      const named = `이름을 바꾼 대화 ${Date.now()}` // 같은 이름은 서버가 받지 않는다
+      // 메뉴는 윈도의 것이라 고른 것으로 흉내 낸다
+      const choose = label =>
+        app.evaluate(({Menu}, label) => {
+          const real = Menu.buildFromTemplate
+          Menu.buildFromTemplate = items => ({
+            popup: () => {
+              Menu.buildFromTemplate = real
+              items
+                .flatMap(item => [item, ...(item.submenu || [])])
+                .find(item => item.label === label)
+                .click()
+            }
+          })
+        }, label)
+      const now = page.locator('#airlist .line:has([aria-current=true])')
+      await now.waitFor()
+      await choose('이름 바꾸기')
+      await now.locator('.dots').click()
+      await page.fill('#projectbox input', named)
+      await page.press('#projectbox input', 'Enter')
+      await page.waitForFunction(t => document.querySelector('#remote h1').textContent === t, named)
+      await now.getByText(named).waitFor()
+      await shot('20-이름-바꾸기')
+      if (AIR_PROJECT) {
+        const inside = page.locator('#airlist details', {hasText: AIR_PROJECT}).locator('.line', {hasText: named})
+        await choose(AIR_PROJECT)
+        await now.locator('.dots').click()
+        await inside.waitFor()
+        await choose('프로젝트에서 빼기')
+        await inside.locator('.dots').click()
+        await page.locator('#airlist > .line', {hasText: named}).waitFor()
+        await page.locator('#airlist details[open] > summary').click()
+      }
+      // 대화와 목록에서 찾고, Esc 두 번으로 멈춘다
+      await page.keyboard.press('Control+f')
+      await page.fill('#seekword', '고친 말입니다')
+      assert.match(await page.locator('#seek [role=status]').innerText(), /^1 \/ /)
+      await shot('21-찾기')
+      await page.keyboard.press('Escape')
+      assert.equal(await page.locator('#seek').isVisible(), false)
+      // 찾기를 연 채 메인 대화로 가면 닫힌다
+      await page.keyboard.press('Control+f')
+      await page.click('#main')
+      assert.equal(await page.evaluate(() => document.querySelector('#seek').hidden), true)
+      await page.click('#remotes')
+      await page.keyboard.press('Control+k')
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'airfind')
+      await say('길게 써 주세요 멈출 말')
+      await page.waitForFunction(() => !document.querySelector('#airstop').hidden)
+      await page.keyboard.press('Escape')
+      assert.equal(await page.locator('#airstop').isVisible(), true)
+      await page.keyboard.press('Escape')
+      await last('여기서 멈췄습니다')
+      await choose('보관하기')
+      await now.locator('.dots').click()
+      await page.waitForFunction(t => document.querySelector('#remote h1').textContent !== t, named)
+      await page.waitForFunction(t => !document.querySelector('#airlist').textContent.includes(t), named)
+      await page.keyboard.press('Control+n')
+      await page.waitForFunction(() => /할 말을 적어/.test(document.querySelector('#airtalk').textContent))
+      await page.locator('#airlist > :is(button, .line)', {hasText: '안녕하세요'}).first().click()
+      await page.waitForFunction(() => /고른 모델로 한 마디/.test(document.querySelector('#airtalk').textContent))
+      await page.waitForFunction(() => !document.querySelector('#airgo').disabled)
+    })
+  await check('대화 목록의 넓이를 끌어 바꾸고, 접었다 편다', async () => {
+    const wide = () =>
+      page.evaluate(() => Math.round(document.querySelector('#remote > aside').getBoundingClientRect().width))
+    const grip = page.locator('#remote > .grip')
+    const box = await grip.boundingBox()
+    assert.equal(await wide(), 264)
+    await page.mouse.move(box.x + 6, box.y + 200)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 106, box.y + 200, {steps: 4})
+    await shot('23-목록-넓이')
+    await page.mouse.up()
+    assert.ok(Math.abs((await wide()) - 364) < 4, String(await wide()))
+    await grip.press('ArrowLeft')
+    assert.ok(Math.abs((await wide()) - 348) < 4)
+    await grip.press('Home')
+    assert.equal(await wide(), 264)
+    await page.click('#airfold')
+    assert.equal(await page.locator('#airlist').isVisible(), false)
+    await shot('24-목록-접음')
+    await page.click('#airlists')
+    assert.equal(await page.locator('#airlist').isVisible(), true)
+  })
   await check('명령 허락을 거절한다', async () => {
     await say('명령 해 주세요')
     await page.waitForSelector('#airasks .ask pre')
@@ -300,7 +457,7 @@ try {
     // 다른 대화를 보고 와도 물음이 남아 있다
     await page.click('#airnew')
     await page.waitForFunction(() => /할 말을 적어/.test(document.querySelector('#airtalk').textContent))
-    await page.locator('#airlist > button', {hasText: '안녕하세요'}).first().click()
+    await page.locator('#airlist > :is(button, .line)', {hasText: '안녕하세요'}).first().click()
     await page.waitForSelector('#airasks .ask pre')
     await page.click('#airasks button:text-is("거절")')
     await last('도구 결과')
@@ -354,7 +511,7 @@ try {
   await check('다른 대화로 갔다가 돌아온다', async () => {
     await page.click('#airnew')
     await page.waitForFunction(() => /할 말을 적어/.test(document.querySelector('#airtalk').textContent))
-    await page.locator('#airlist > button', {hasText: '안녕하세요'}).first().click()
+    await page.locator('#airlist > :is(button, .line)', {hasText: '안녕하세요'}).first().click()
     await page.waitForFunction(() => document.querySelectorAll('#airtalk .me').length === 10)
   })
   await check('답이 나오는 중에 다른 대화를 보고 와도 앞부분이 빠지지 않는다', async () => {
@@ -363,15 +520,15 @@ try {
     await page.waitForFunction(() => /긴 답입니다/.test(document.querySelector('#airtalk > :last-child').textContent))
     await page.locator('#airlist > .main').click()
     await page.waitForFunction(() => /회의 자료 만들어/.test(document.querySelector('#airtalk').textContent))
-    await page.locator('#airlist > button', {hasText: '답하는 중'}).waitFor()
+    await page.locator('#airlist > :is(button, .line)', {hasText: '답하는 중'}).waitFor()
     await page.waitForTimeout(1500)
     await shot('12-답하는-중')
-    await page.locator('#airlist > button', {hasText: '답하는 중'}).click()
+    await page.locator('#airlist > :is(button, .line)', {hasText: '답하는 중'}).click()
     await page.waitForFunction(() => /긴 답입니다/.test(document.querySelector('#airtalk > :last-child').textContent))
     assert.match(await written(), /다시 길게 써 주세요\s+긴 답입니다\. 긴 답입니다\./)
     assert.equal(await page.locator('#airstop').isVisible(), true)
     await last('긴 답입니다')
-    assert.equal(await page.locator('#airlist > button', {hasText: '답하는 중'}).count(), 0)
+    assert.equal(await page.locator('#airlist > :is(button, .line)', {hasText: '답하는 중'}).count(), 0)
   })
   await check('끊기면 알리고 저절로 다시 잇는다. 간 말은 그대로, 가지 않은 말은 묻는다', async () => {
     mute = true
@@ -443,6 +600,73 @@ try {
     // 왼쪽 지난 일 목록에는 없다
     assert.doesNotMatch(await page.locator('#works').textContent(), /체험학습 예산|원격 대화/)
   })
+  await check('문서 칸과의 경계를 끌어 대화의 넓이를 바꾼다', async () => {
+    const wide = () => page.evaluate(() => Math.round(document.querySelector('#remote').getBoundingClientRect().width))
+    const grip = page.locator('#work > .grip')
+    const was = await wide()
+    const box = await grip.boundingBox()
+    await page.mouse.move(box.x + 6, box.y + 200)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 86, box.y + 200, {steps: 4})
+    await page.mouse.up()
+    assert.ok(Math.abs((await wide()) - was - 80) < 4, `${was} → ${await wide()}`)
+    await grip.dblclick()
+    assert.equal(await wide(), was)
+    // 대화 자리에 편 목록은 대화를 고르지 않아도 접는다
+    await page.click('#airlists')
+    await page.click('#airfold')
+    assert.equal(await page.locator('#airsay').isVisible(), true)
+  })
+  await check('문서에서 짚은 곳은 이 대화의 입력칸에 붙고, 함께 보내면 말 아래에 남는다', async () => {
+    const cell = () => paper.getByText('150000').or(paper.getByText('150,000')).first()
+    await cell().click()
+    await page.locator('#remote #spot span button').first().waitFor()
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'airsay')
+    await shot('20-짚은-곳')
+    await say('이 칸을 160000으로 고쳐 줘')
+    await last('160000으로 고칠 칸을 봤습니다')
+    assert.equal(await page.locator('#spot').isVisible(), false)
+    assert.match(
+      await page.locator('#airtalk .me').last().innerText(),
+      /^이 칸을 160000으로 고쳐 줘\s+짚은 곳: 예산!B3 \| "150000"/
+    )
+    // 보내지 못하면 말과 자리가 함께 돌아온다. 그사이 쓴 말과 섞이면 어느 말의 자리인지 모르므로 푼다
+    const gone = path.join(home, '없어질 자료.txt')
+    fs.writeFileSync(gone, '자료')
+    await app.evaluate(({dialog}, f) => (dialog.showOpenDialog = async () => ({filePaths: [f]})), gone)
+    await page.click('#airput')
+    await page.locator('#airfiles button').waitFor()
+    fs.rmSync(gone)
+    await cell().click()
+    await page.locator('#spot span button').first().waitFor()
+    const fail = more =>
+      page.evaluate(more => {
+        const box = document.querySelector('#airsay')
+        box.value = '못 보낼 말'
+        document.querySelector('#airgo').click()
+        box.value = more
+      }, more)
+    const back = text =>
+      page.waitForFunction(
+        text => document.querySelector('#airsay').value === text && !document.querySelector('#airgo').dataset.busy,
+        text
+      )
+    await fail('')
+    await back('못 보낼 말')
+    assert.equal(await page.locator('#spot span button').count(), 1)
+    await fail('다음 말')
+    await back('못 보낼 말\n다음 말')
+    assert.equal(await page.locator('#spot').isVisible(), false)
+    assert.match(await page.locator('#notice').textContent(), /짚은 자리를 풀었습니다/)
+    await page.locator('#airfiles button').click()
+    await page.fill('#airsay', '')
+    // 말로 시키지 않고 바로 고치기
+    await cell().dblclick()
+    await page.locator('#spot .spot-edit textarea').fill('170000')
+    await page.locator('#spot .spot-edit button', {hasText: '적용'}).click()
+    await page.waitForFunction(() => /버전 3/.test(document.querySelector('#versions').textContent))
+    assert.equal(await page.locator('#remote').isVisible(), true)
+  })
   await check('넣은 자료는 이름만 보이고, 에이전트가 이 PC의 폴더에 저장한 것도 문서 칸에 들어간다', async () => {
     assert.equal(await command('devHands', {on: true}), '')
     const file = path.join(home, '학급 예산.xlsx')
@@ -460,6 +684,47 @@ try {
     assert.equal(await page.locator('#remote').isVisible(), true)
     await shot('16-이-PC에-저장')
   })
+  await check('에이전트가 아테나의 도구로 세특 초안을 만들고, 확인한 학생만 내보낸다', async () => {
+    await page.click('#airlists')
+    await page.click('#airnew')
+    await page.waitForFunction(() => /할 말을 적어/.test(document.querySelector('#airtalk').textContent))
+    await say('과학 세특을 써 줘')
+    await last('도구 결과')
+    assert.match(await page.locator('#airtalk').textContent(), /name: setuk[^]*과학 세특 초안\.xlsx을 만들었습니다/)
+    await page.locator('#talktabs [data-tab=check]').click()
+    const checks = page.locator('#airchecks')
+    await checks.getByText('김가상').first().waitFor()
+    await shot('18-세특')
+    const out = path.join(home, '확인한 세특.xlsx')
+    await app.evaluate(({dialog}, filePath) => (dialog.showSaveDialog = async () => ({filePath})), out)
+    const save = checks.getByRole('button', {name: /확인한 학생만 엑셀로/})
+    assert.equal(await save.isDisabled(), true)
+    await checks.locator('.students li').first().getByRole('button', {name: /확인/}).first().click()
+    await page.waitForFunction(
+      () => ![...document.querySelectorAll('#airchecks button')].find(b => /확인한 학생만/.test(b.textContent)).disabled
+    )
+    await save.click()
+    await page.waitForFunction(() => /1명/.test(document.querySelector('.notice, #notice')?.textContent || ''))
+    assert.ok(fs.statSync(out).size)
+    await shot('19-세특-내보내기')
+  })
+  await check('채점표가 화면에 뜨고, 말로 정한 점수는 눌러야 정해진다', async () => {
+    await page.click('#airlists')
+    await page.click('#airnew')
+    await page.waitForFunction(() => /할 말을 적어/.test(document.querySelector('#airtalk').textContent))
+    await say('과학 답안을 채점해 줘')
+    await last('도구 결과')
+    await page.locator('#talktabs [data-tab=check]').click()
+    const checks = page.locator('#airchecks')
+    await checks.getByText('말씀하신 점수 1개').waitFor()
+    await shot('21-채점')
+    await checks.getByRole('button', {name: '이대로 정하기'}).click()
+    await checks.getByText('말씀하신 점수 1개').waitFor({state: 'detached'})
+    await checks.locator('.students li').first().click()
+    await page.locator('#setukview .grade-card').waitFor()
+    await shot('22-채점-한-답안')
+    assert.equal(await checks.getByRole('button', {name: '정한 점수만 엑셀로 내보내기'}).isDisabled(), false)
+  })
   await check('다른 대화로 가면 문서 칸이 접히고, 만든 문서에서 누르면 그 대화로 돌아온다', async () => {
     await page.click('#airlists')
     await page.locator('#airlist > .main').click()
@@ -474,7 +739,7 @@ try {
     await page.evaluate(() => document.querySelector('#made').click())
     await page.locator('#docs').getByText('체험학습 예산.xlsx').first().click()
     await page.waitForFunction(() => /고쳤습니다/.test(document.querySelector('#airtalk').textContent))
-    await paper.getByText('150000').or(paper.getByText('150,000')).first().waitFor()
+    await paper.getByText('170000').or(paper.getByText('170,000')).first().waitFor()
   })
   await check('앱을 다시 켠 것처럼 다시 붙어도 로그인이 남는다', async () => {
     assert.equal(await command('devHere'), '')

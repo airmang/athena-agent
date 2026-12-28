@@ -166,7 +166,7 @@ const lateBox = all => {
   )
   return [box]
 }
-export const nameIn = w => (w.id === MAIN ? '메인 대화' : w.title)
+export const nameIn = w => (w.id === MAIN ? '아테나' : w.title)
 // 알림 자리에 같은 글을 거듭 쓰면 화면 읽기 프로그램이 거듭 읽는다
 export const tell = (node, text) => {
   if (node.textContent !== text) node.textContent = text

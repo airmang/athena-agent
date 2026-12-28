@@ -94,7 +94,7 @@ class Athena(Guard):
         if method in ("scope/close", "scope/delete"):
             self.status.pop(scope, None)
         elif method in ("discard", "commit") and scope in self.status and scope not in self.drafts:
-            self.status[scope]["questions"] = []
+            self.status[scope].update(questions=[], historic=[])
         if method == "initialize":
             result["extensions"] = [name + "@1" for name in EXTENSIONS]
         if method == "commit" or method == "mask" and not p.get("draft"):
@@ -106,6 +106,7 @@ class Athena(Guard):
             "local": out["local"],
             "unsure": out.get("unsure", []),
             "questions": out.get("questions", []),
+            "historic": out.get("historic", []),
         }
 
     def underline(self, p):

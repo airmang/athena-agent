@@ -32,7 +32,7 @@ def _drafts(data) -> dict:
     import setuk
 
     book = setuk.opened(data)
-    return {"setuk": setuk.check(book), "grade": grade.check(book)}
+    return {"setuk": setuk.check(book), "grade": grade.check(book), "sheets": [s.title for s in book.worksheets]}
 
 
 def answer(ask: dict) -> dict:

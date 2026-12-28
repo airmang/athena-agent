@@ -1462,6 +1462,47 @@ def test_이름_후보는_두_글자부터_40자까지만_묻는다(monkeypatch)
     assert {q["word"] for q in questions} == {"하늘", limit}
 
 
+def test_역사_인물로_보이는_이름은_가린_채_모아_보인다(tmp_path):
+    def look(text, free=(), roster="", kind=".md"):
+        path = tmp_path / f"글{kind}"
+        path.write_text(text, encoding="utf-8")
+        files = [{"path": str(path), "name": path.name, "folder": str(tmp_path / "ai")}]
+        out = privacy.preview(str(tmp_path / "b.json"), True, {}, files, free=list(free), roster=roster)
+        real = {p["fake"]: p["real"] for p in out["pairs"]}
+        return {real[h["fake"]]: h for h in out["historic"]}, out["files"][0]["text"]
+
+    history = "김옥균과 홍영식은 갑신정변을 일으켰다.\n우정총국 축하 자리에서 김옥균이 신호를 보냈다.\n"
+    found, shown = look(history)
+    assert {*found} == {"김옥균", "홍영식"} and "김옥균" not in shown  # 모으기만 하고 가림은 그대로다
+    assert found["김옥균"]["count"] == 2
+    assert [("신호" in c, "\n" in c) for c in found["김옥균"]["contexts"]] == [(False, False), (True, False)]
+    found, shown = look(history, free=["김옥균"])
+    assert {*found} == {"홍영식"} and shown.count("김옥균") == 2
+    # 한 곳이라도 학교 사람으로 적혔으면 모으지 않는다
+    for said in (
+        "2반 김옥균 결석",
+        "김옥균 학생 결석",
+        "김옥균 어머니와 통화",
+        "담임: 김옥균",
+        "선생님: 김옥균",
+        "어머니: 김옥균",
+        "20317 김옥균 지각",
+        "작성자: 김옥균, 2317",
+        "김옥균 010-1234-5678",
+        "학생: 옥균",  # 김옥균을 풀면 성을 뗀 이름도 풀린다
+    ):
+        assert "김옥균" not in look(history + said)[0], said
+    assert not look("번호,이름\n1,김옥균\n2,홍영식\n", kind=".csv")[0]
+    listed = tmp_path / "명단.json"
+    listed.write_text(json.dumps({"lists": [{"people": [{"name": "김옥균"}]}], "words": []}), encoding="utf-8")
+    assert "김옥균" not in look(history, roster=str(listed))[0]
+    # 띄어 적어도 명단이나 이름 칸의 사람이다
+    assert not look("김 옥 균 결석\n김옥균 지각", roster=str(listed))[0]
+    assert not look("번호,이름,비고\n1,김옥균,김 옥 균 지각\n", kind=".csv")[0]
+    # 목록에 없는 이름은 모으지 않는다
+    assert "윤가온" not in look(history + "윤가온이 발표를 맡았다.")[0]
+
+
 def test_미리_보기는_아무것도_남기지_않고_가리지_말라는_말은_새로_찾은_것만_푼다(tmp_path):
     (tmp_path / "메모.txt").write_text("김도윤 학생 010-1234-5678, 지필 점수 정리", encoding="utf-8")
     (tmp_path / "ai").mkdir()
@@ -5484,3 +5525,35 @@ def test_파일의_비밀번호도_가려_놓는다(tmp_path, ext):
     (file,) = privacy.send(str(tmp_path / "b.json"), True, {}, job)["files"]
     sent = str(privacy.extract(tmp_path / "ai" / file["name"]))
     assert "nuri2468!" not in sent and "739124" not in sent and "[비밀번호1]" in sent and "누리터" in sent
+
+
+def test_이름이_대부분인_열에서_놓친_칸은_묻는다():
+    def ask(grid):
+        book = privacy.Book()
+        found = privacy._questions(book, privacy.find(book, [], [grid]))
+        return book, [q["word"] for q in found]
+
+    talks = {"은하": "진로", "마루": "교우 관계", "보람": "학교생활", "가람": "가람 근처 등굣길", "별": "별자리"}
+    jobs = {"하늘": "칠판", "바다": "환기", "새봄": "새봄맞이 화분", "단비": "우유 나누기", "별": "별자리 책 정리"}
+    for head, people in (("학생", talks), ("맡은 학생", jobs)):
+        book, words = ask([[head, "내용"], *([name, text] for name, text in people.items())])
+        assert all(name in book._real or name in words for name in people)
+        assert {*words} <= {*people}
+    # 답하면 홀로 적힌 곳만 가린다
+    book.add("별", "이름", explicit=True)
+    assert "별" not in book.mask("도서 | 별 | 책").replace("학생", "") and book.mask("별자리") == "별자리"
+    # 이름이 대부분이 아닌 열과 이름 열이 아닌 열은 묻지 않는다
+    assert ask([["학생", "주제"], ["도서", "책"], ["칠판", "청소"], ["김서연", "우유"]])[1] == []
+    assert ask([["학생", "역할"], ["김서연", "도서"], ["박지훈", "칠판"], ["없음", "우유"]])[1] == []
+    # 머리글과 칸을 적는 여러 꼴
+    people = [["김서연 학생", "상담"], ["박지훈(전입)", "상담"], ["이도윤", "상담"]]
+    for head in ("학생명", "이름*", "성명(한글)"):
+        _, words = ask([[head, "내용"], *people, ["별(전입)", "상담"], ["봄/솔", "상담"]])
+        assert {*words} == {"별", "봄", "솔"}
+    # 같은 학생이 되풀이되면 칸의 수로 센다
+    _, words = ask([["학생", "내용"], *people[1:], *people[1:], ["별", "상담"], ["봄", "상담"]])
+    assert {*words} == {"별", "봄"}
+    # 다른 자료에서 호칭으로만 가린 이름도 칸에 남으면 묻고, 물을 때는 그 칸의 앞뒤를 보인다
+    book, grid = privacy.Book(), [["주제", "정리"], ["별", "우주 탐구"], ["학생", "내용"], *people, ["별", "진로"]]
+    (found,) = privacy._questions(book, privacy.find(book, ["별 학생이 발표함"], [grid]))
+    assert found["word"] == "별" and "별 | 진로" in found["context"]

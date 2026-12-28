@@ -265,7 +265,7 @@ test('메인 대화는 켜진 채 열리고, 끄면 메인에서 바로 문서�
   assert.doesNotMatch(works.lastTold('main'), /\[분류\] 프로젝트 이름|이 일의 분류/)
   assert.deepEqual(
     [main.documents.map(d => d.name), main.title, main.project, main.messages.at(-1).next],
-    [['안내.hwpx'], '메인 대화', '', ['표도 넣어 줘']]
+    [['안내.hwpx'], '아테나', '', ['표도 넣어 줘']]
   )
   assert.match(visible(works, main), /박서윤/)
   const next = await works.reopen()

@@ -59,7 +59,7 @@ module.exports = Base =>
     async remove(ids) {
       const list = [...new Set(ids)].map(id => this.get(id))
       const main = this.get(MAIN)
-      if (!list.length || list.includes(main)) throw new WorkError('메인 대화는 지울 수 없습니다.')
+      if (!list.length || list.includes(main)) throw new WorkError('아테나와의 대화는 지울 수 없습니다.')
       // 일을 지우면 이름표도 없어진다. 지침이 있으면 그 일이 알던 이름을 먼저 받아 둔다. 지침 파일이 깨졌어도 적힌 글자와
       // 견준다.
       const names = new Map()
@@ -136,6 +136,8 @@ module.exports = Base =>
         const line = this.lines.get(work.id)
         this.lines.delete(work.id)
         await line?.close()
+        await this.rooms.get(work.id)?.close()
+        this.rooms.delete(work.id)
         // 엔진에 남은 대화. 놓친 이름이 들어 있을 수 있다. 앞의 엔진이 아직 쥐고 있으면 다음에 켤 때 지운다
         for (const session of [...(work.past || []), work.session].filter(Boolean))
           if ((await this.hermes.dropSession(this.command, session)) !== 0) {

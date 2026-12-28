@@ -339,7 +339,7 @@ export function drawFirst(now) {
   const does = who && ui.agents.find(a => a.seat === ui.newAgent)?.does
   $('first').firstElementChild.textContent = who
     ? `${who.name}에게 맡깁니다.${does ? ` 맡길 일: ${does}` : ''}`
-    : `${ui.current !== MAIN && goingTo() ? `"${goingTo()}" 프로젝트에서 새 일을 엽니다. ` : ''}무엇이든 말로 맡기세요. 한글, 엑셀, PDF 파일은 창에 끌어다 놓으면 됩니다.${ui.current === MAIN ? ' 올해 맡으신 업무를 말씀해 주시면 기억합니다.' : ''}`
+    : `${ui.current !== MAIN && goingTo() ? `"${goingTo()}" 프로젝트에서 ` : ''}${ui.current === MAIN ? '무엇이든 말로 맡기세요.' : '한 가지 일을 따로 시작합니다.'} 한글, 엑셀, PDF 파일은 창에 끌어다 놓으면 됩니다.${ui.current === MAIN ? ' 올해 맡으신 업무를 말씀해 주시면 기억합니다.' : ''}`
   if ($('hints').dataset.day !== dayKey(new Date())) drawHints() // 날이 바뀌면 본보기도 바뀐다
   drawNudge()
   const rows =

@@ -1065,7 +1065,7 @@ test('AI는 말로 정한 점수를 올리기만 하고, 교사가 눌러야 정
       ['이서연', '1번', 4, true]
     ]
   )
-  assert.deepEqual(await works.scoreAsked({id, name}), {done: 2, left: []})
+  assert.deepEqual(await works.scoreAsked({id, name, seen: work.asked[name]}), {done: 2, left: []})
   assert.deepEqual([await state(), work.asked?.[name]], [[3, 4], undefined])
   works.score({id, name, row: (await works.view(id, name)).grade.rows[1], score: 0, off: true})
   works.answer = async work => {
@@ -3045,7 +3045,7 @@ test('일을 지우면 자료와 문서, AI가 보던 사본, 메인 대화에 �
     {who: 'work', work: work.id, text: '만들었습니다.', at: 'x'},
     {who: 'work', work: other.id, text: '남는 일', at: 'x'}
   )
-  await assert.rejects(works.remove(['main']), /메인 대화/)
+  await assert.rejects(works.remove(['main']), /아테나와의 대화는 지울 수 없습니다/)
   const hold = works.start('하는 중')
   await assert.rejects(works.remove([hold.work.id]), /끝나거나 멈춘 뒤/)
   await hold.done
@@ -10138,10 +10138,10 @@ test('메인 대화의 첫 말을 고쳐 보내도 메인 대화의 이름은 �
   }
   await say('안녕')
   await say('인사만', {redo: main.messages[0].at})
-  assert.deepEqual([main.messages[0].text, main.title], ['인사만', '메인 대화'])
+  assert.deepEqual([main.messages[0].text, main.title], ['인사만', '아테나'])
   main.title = '전에 바뀐 이름'
   works.save(main)
-  assert.equal(new Works(works.root, {desk: works.deskRoot, command: works.command}).get('main').title, '메인 대화')
+  assert.equal(new Works(works.root, {desk: works.deskRoot, command: works.command}).get('main').title, '아테나')
 })
 test('헤르메스가 알린 대화의 찬 정도를 일에 적는다', async t => {
   const works = setup(t)
@@ -14165,7 +14165,7 @@ test('"왜 안 돼?"에는 이 대화의 지금 상태로 답한다: 보호에 �
   assert.match(see[open.work.id], /끝내지 못한 것: 없음/)
   assert.doesNotMatch(see[open.work.id], /김민준/)
   await works.say('main', '왜 멈췄어?')
-  assert.match(see.main, /메인 대화, 개인정보 보호 켬/)
+  assert.match(see.main, /메인 대화\(화면에는 "아테나"로 보인다\), 개인정보 보호 켬/)
   assert.match(see.main, /\[학생\d*\] 상담 \| ChatGPT 사용량이 다 찼습니다/)
   assert.doesNotMatch(see.main, /김민준/)
   assert.match(see.main, /그 일을 열어 "[^"]+"를 누르면 된다/)
@@ -18850,6 +18850,25 @@ test('확인 창에서 본 것은 본 그대로일 때만 보낸다', async t =>
   assert.throws(() => works.approve({...ask, seal: freed.seal}), /다시 확인/)
   const sick = await works.check({text: '상담 기록을 정리해 줘'})
   assert.ok(sick.sensitive)
+  works.uncheck()
+})
+test('역사 인물로 보이는 이름은 가린 채 표시만 하고 고른 것만 푼다', async t => {
+  const works = setup(t)
+  const note = path.join(works.root, '수업.txt')
+  fs.writeFileSync(note, '김옥균과 홍영식은 갑신정변을 일으켰다.\n2반 윤가온 학생이 발표했다.\n')
+  const ask = {files: [note], materials: true, at: '자료/new'}
+  const out = await works.check(ask)
+  const people = out.pairs.filter(p => p.historic)
+  assert.deepEqual(
+    people.map(p => p.real),
+    ['김옥균', '홍영식']
+  )
+  assert.equal(people[0].historic.count, 1)
+  assert.match(people[0].historic.contexts[0], /갑신정변/)
+  assert.doesNotMatch(out.files[0].text, /김옥균|홍영식|윤가온/)
+  const freed = await works.check({...ask, free: ['김옥균']})
+  assert.match(freed.files[0].text, /김옥균/)
+  assert.doesNotMatch(freed.files[0].text, /홍영식|윤가온/)
   works.uncheck()
 })
 test('줄 세운 말을 하는 일에 끼워 넣으면 가려서 바로 전하고, 답과 보낸 기록에 남는다', async t => {

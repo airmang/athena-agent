@@ -33,7 +33,7 @@ import {
   reload
 } from './base.mjs'
 import {writing, together, take, undone, choose, setSpot, hint, paste} from './draft.mjs'
-import {draw, faceOf, latest, finalOf, asksOf} from './draw.mjs'
+import {brief, draw, faceOf, latest, finalOf} from './draw.mjs'
 import {planBox, differBox, rulesOf, permitBox, notReply, questionBox, ruleBox, askBox, numberBox} from './asks.mjs'
 import {jot} from './verify.mjs'
 import {span, titled, stepBox, counted, stuck, opened} from './waits.mjs'
@@ -45,86 +45,15 @@ import {enter} from './agents.mjs'
 import {consent, sender, join} from './connect.mjs'
 import {showPane} from './settings.mjs'
 
-// 메인 대화에서 끝난 일은 맡긴 말과 결과 한 줄로 접는다. 마지막에 한 말, 하는 중이거나 끝내지 못한 일은 펼쳐 둔다.
-function folded(now, items) {
-  if (ui.current !== MAIN || !items.length) return items
-  const groups = []
-  const lastSaid = now.messages.findLastIndex(m => m.who === 'teacher')
-  now.messages.forEach((m, n) => {
-    if (m.who === 'teacher' || !groups.length) groups.push({list: [], items: []})
-    // 늦게 온 결과는 맨 아래에 보이다가, 다음 말을 하면 맡긴 말 아래로 간다
-    const group =
-      (m.who === 'work' &&
-        n < lastSaid &&
-        groups.findLast(g => g.list.some(o => o.who === 'told' && o.work === m.work))) ||
-      groups.at(-1)
-    group.list.push(m)
-    group.items.push(items[n])
-  })
-  // 결과가 아직 맨 아래에 보인다. 끼워 넣은 말은 따로 오는 결과가 없어 수로 견주지 않는다
-  const late = m =>
-    m.who === 'told' &&
-    now.messages.findIndex((o, n) => o.who === 'work' && o.work === m.work && n > now.messages.indexOf(m)) > lastSaid
+// 여러 날 이어지는 메인 대화에는 날이 바뀌는 자리에 날짜를 넣는다. 주고받은 말은 접지 않고 한 차례대로 둔다
+function dated(now, items) {
+  if (ui.current !== MAIN || !items.length || now.messages.filter(m => m.who === 'teacher').length < 2) return items
   let date = ''
-  // 답한 뒤에 붙은 앱의 말(되돌렸다는 말 따위)은 그 말의 끝이 아니다. 답 없이 앱의 말로 끝났으면 멈춘 것이다.
-  return groups.flatMap(({list, items}, n) => {
-    const said = list[0]
-    const label = day(said.at)
-    const head = groups.length > 1 && label !== date ? [el('h2', label, {className: 'by day'})] : []
+  return items.flatMap((item, n) => {
+    const label = day(now.messages[n].at)
+    if (label === date) return [item]
     date = label
-    const reports = list.filter(m => m.who === 'work')
-    if (said.who !== 'teacher' || n === groups.length - 1 || list.some(late) || list.some(m => m.open || stuck(m, now)))
-      return [...head, ...items]
-    const ends = list.filter(m =>
-      m.who === 'work'
-        ? reports.findLast(o => o.work === m.work) === m
-        : m ===
-          list.findLast(
-            o =>
-              o.who === 'agent' ||
-              (o.who === 'app' && o.shield === undefined && (o.fail || !list.some(a => a.who === 'agent')))
-          )
-    )
-    const bad = ends.find(m => m.fail)
-    // 여기서 새로 만든 문서인지
-    const docs = new Map()
-    for (const m of reports)
-      for (const d of m.documents) {
-        const key = m.work + d.name
-        docs.set(key, docs.get(key) || d.version === 1)
-      }
-    const made = [...docs.values()].filter(Boolean).length
-    const fixed = docs.size - made
-    const asks = ends.reduce((sum, m) => {
-      const job = ui.works.find(w => w.id === (m.work || now.id))
-      return (
-        sum +
-        (now.messages.findLast(o => o.who === m.who && o.work === m.work) === m && finalOf(job)?.text === m.text
-          ? asksOf(job).length
-          : 0)
-      )
-    }, 0)
-    const told = [
-      ...(docs.size
-        ? [`문서 ${[...(made ? [`${made}개 만듦`] : []), ...(fixed ? [`${fixed}개 고침`] : [])].join(', ')}`]
-        : []),
-      ...(bad
-        ? [el('span', bad.fail.short, {className: 'fail'})]
-        : ends.some(m => m.state === 'unsent')
-          ? [kept.unsent]
-          : ends.some(m => m.state === 'stopped' || m.who === 'app')
-            ? [kept.stopped]
-            : []),
-      ...(asks ? [el('em', `정할 것 ${asks}개`)] : [])
-    ]
-    const box = el('details', '', {className: 'past', open: opened.has(said.at)})
-    const row = el('summary', '', {onclick: () => (opened.has(said.at) ? opened.delete(said.at) : opened.add(said.at))})
-    const result = el('span')
-    result.append(...(told.length ? told.flatMap((t, k) => (k ? [', ', t] : [t])) : ['답함']))
-    row.dataset.at = said.at
-    row.append(el('b', said.passed || said.text), result)
-    box.append(row, ...items)
-    return [...head, box]
+    return [el('h2', label, {className: 'by day', made: label}), item]
   })
 }
 // 도중에 한 말, 돌린 것과 결과, 연 파일과 주소를 차례대로. 폈을 때만 읽어 오고, 하는 동안에는 펴 둔 사이 이어서 새로
@@ -436,8 +365,49 @@ function joined(now, n) {
         : list[n] === asked
     })
 }
-export const joinedAs = via =>
-  via === 'ask' ? '물음에 한 답' : via ? '메인 대화에서 전한 말' : '일하는 중에 덧붙인 말'
+export const joinedAs = via => (via === 'ask' ? '물음에 한 답' : via ? '아테나가 전한 말' : '일하는 중에 덧붙인 말')
+// 시킨 일 하나를 한 줄로. 하는 동안에는 지금 하는 것을, 끝나면 어떻게 끝났는지를 보인다
+const gistOf = m => {
+  const text = (m.text || '').trim()
+  return !m.fail && text.length <= 60 && !/[\n|`*#[\]<]|:\/\/|www\./.test(text) ? text : ''
+}
+// 그 시킨 말의 결과인지
+const answers = (o, told) =>
+  o.who === 'work' &&
+  o.work === told.work &&
+  (o.tells && told.key ? o.tells.includes(told.key) : o.turns?.includes(told.turn))
+// 에이전트에게 시킨 말은 접어 둔다. 무엇을 시켰는지는 일 이름이 말한다
+function orderBox(m) {
+  const text = (m.text || '').trim()
+  if (!text) return []
+  const key = `told/${m.at}`
+  const more = el('details', '', {className: 'did', open: opened.has(key)})
+  more.append(el('summary', '에이전트에게 시킨 말'), el('div', text))
+  more.ontoggle = () => (more.open ? opened.add(key) : opened.delete(key))
+  return [more]
+}
+function errandRow(m, gist) {
+  const on = ui.works.find(w => w.id === m.work)
+  const state =
+    m.who === 'told'
+      ? !m.open
+        ? ''
+        : on?.state === 'working'
+          ? [kept.working, brief(on.status)].filter(Boolean).join(' · ')
+          : '차례를 기다리는 중'
+      : m.fail
+        ? kept.failed
+        : m.plan
+          ? '계획을 세움'
+          : m.naming
+            ? '이름을 물음'
+            : m.state === 'unsent'
+              ? '말을 전하지 못함'
+              : kept[m.state] || '끝남'
+  const row = el('button', '', {type: 'button', className: 'go errand', onclick: () => choose(m.work)})
+  row.append(el('b', on?.title || ''), ' ', el('span', [state, gist].filter(Boolean).join(' · ')), ' ', el('u', '열기'))
+  return row
+}
 export function drawMessages(now) {
   // 다른 일을 열었거나 새 말을 따라가는 중이면 새 말로 가고, 위를 읽는 중이면 그대로 두고 "새 답"만 알린다.
   // 읽던 곳에서 다른 일로 갔다가 돌아왔고 그 사이 새 말이 없으면 읽던 자리로 돌아간다.
@@ -485,23 +455,9 @@ export function drawMessages(now) {
           item.append(
             el('span', m.who === 'teacher' ? (m.via ? '아테나' : '선생님') : who?.name || '아테나', {className: 'by'})
           )
-        if (m.via && !m.passed) item.append(el('span', m.auto || '메인 대화에서 전한 말', {className: 'quote'}))
-        if (m.work) {
-          const on = ui.works.find(w => w.id === m.work)
-          item.append(
-            el(
-              'button',
-              `${m.who === 'told' ? '시킨 일' : m.fail ? '끝내지 못한 일' : m.plan ? '계획을 세운 일' : m.naming ? '이름을 물은 일' : kept[m.state] || '끝난 일'}: ${on?.title || ''}`,
-              {type: 'button', className: 'go', onclick: () => choose(m.work)}
-            )
-          )
-          if (m.who === 'told' && m.open)
-            item.append(
-              on?.state === 'working'
-                ? stepBox(on)
-                : el('span', '아직 전하지 않고 그 일에서 기다리는 말', {className: 'quote'})
-            )
-        }
+        if (m.via && !m.passed) item.append(el('span', m.auto || '아테나가 맡긴 말', {className: 'quote'}))
+        const gist = m.who === 'work' && gistOf(m)
+        if (m.work) item.append(errandRow(m, gist))
         // 이미 다시 해서 지난 실패와 그때의 말, 마지막 답보다 앞서 주고받은 말. "확인할 것"에서는 뺀다
         if (n < now.messages.indexOf(latest(now)) && (m.fail ? !stuck(m, now) : m.answered === false || n < turn))
           item.classList.add('over')
@@ -519,20 +475,23 @@ export function drawMessages(now) {
           ? `이 일은 이제 ${nameOf(job.ai || 'chatgpt')}에서 합니다. "${m.fail.kind === 'login' ? '다시 하기' : m.fail.again}"를 누르면 이어집니다.`
           : job && m.fail.kind === 'login' && !cut
             ? '다시 연결했습니다. 다시 하기를 누르면 이 일을 이어서 합니다.'
-            : m.passed || m.text
-        if (m.who === 'told' && text.trim()) {
-          // 담당에게 시킨 말은 접어 둔다. 무엇을 시켰는지는 위의 일 이름이 말한다
-          const key = `told/${m.at}`
-          const more = el('details', '', {className: 'did', open: opened.has(key)})
-          more.append(el('summary', '에이전트에게 시킨 말'), el('div', text.trim()))
-          more.ontoggle = () => (more.open ? opened.add(key) : opened.delete(key))
-          item.append(more)
+            : gist
+              ? ''
+              : m.passed || m.text
+        if (m.who === 'told') {
+          // 결과가 왔으면 그 줄 하나로 보인다. 덧붙인 말이 아래에 달린 줄은 말한 차례가 읽히게 둔다
+          const to = joined(now, n).length ? -1 : now.messages.findIndex(o => answers(o, m))
+          if (to < 0) item.append(...orderBox(m))
+          else Object.assign(item, {hidden: true}).dataset.to = to
         } else if (text.trim())
           item.append(
             ...(said
               ? rich(text.trim(), paste, pictures(m.work ? ui.works.find(w => w.id === m.work) : now, m.documents))
               : [el('div', text.trim())])
           )
+        if (m.who === 'work')
+          for (const told of now.messages.filter((o, k) => o.who === 'told' && answers(m, o) && !joined(now, k).length))
+            item.append(...orderBox(told))
         for (const more of joined(now, n)) {
           const row = el('p', '', {className: 'joined'})
           row.dataset.of = more.of
@@ -675,7 +634,7 @@ export function drawMessages(now) {
             className: 'link',
             onclick: () =>
               quiet(
-                call('copy', {text: plain(text.trim())}).then(() => {
+                call('copy', {text: plain(gist || text.trim())}).then(() => {
                   button.textContent = '복사했습니다'
                   setTimeout(() => (button.textContent = '답 복사'), 2000)
                 })
@@ -931,7 +890,7 @@ export function drawMessages(now) {
     if (last) last.replaceWith(items.at(-1))
   } else if (!same) {
     // 말을 보내거나 답이 끝나면 앞의 말은 대개 그대로다. 같은 말이고 모양도 같으면 그린 것을 두어 자리를 다시 잡지 않는다
-    const nodes = folded(now, items)
+    const nodes = dated(now, items)
     const old = [...list.children].slice(0, cursor ? [...list.children].indexOf(cursor) : undefined)
     while (!switched && old[0]?.made && old[0].made === nodes[0]?.made && old[0].isEqualNode(nodes[0])) {
       old.shift()

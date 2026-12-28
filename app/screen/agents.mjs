@@ -199,7 +199,7 @@ export async function showAgents() {
   const base = team.filter(a => !a.made)
   const called = a => ui.crew.find(f => f.seat === a.seat)?.name || a.title
   // 처음부터 함께하는 기본 에이전트. 정하는 곳은 설정이라 여기서는 그리로 잇는다
-  const me = {seat: 'athena', title: '아테나', does: '메인 대화를 맡고, 맞는 에이전트에게 일을 시킵니다.'}
+  const me = {seat: 'athena', title: '아테나', does: '선생님과 이야기하고, 맞는 에이전트에게 일을 시킵니다.'}
   const chosen = ui.picked_ === '' ? null : team.find(a => a.seat === ui.picked_) || me
   ui.picked_ = chosen?.seat || ''
   const row = a => {
@@ -220,7 +220,7 @@ export async function showAgents() {
   $('addagent').setAttribute('aria-current', !chosen)
   head.textContent = chosen ? called(chosen) : '새 에이전트'
   talk.hidden = !chosen
-  talk.textContent = chosen === me ? '메인 대화로 가기' : '대화 시작'
+  talk.textContent = chosen === me ? '아테나와 대화하기' : '대화 시작'
   talk.onclick = () => {
     leave()
     if (chosen === me) return choose(MAIN)

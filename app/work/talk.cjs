@@ -589,6 +589,7 @@ module.exports = Base =>
             who: 'work',
             work: work.id,
             turns: [told.turn],
+            tells: [told.key],
             state: 'unsent',
             row: `${work.id} | ${this._row(work).text}`,
             text: `아직 전하지 못한 말: ${told.text}\n\n${item.held} 일을 열어 그 말을 다시 보내거나 빼 주세요.`,
@@ -619,6 +620,7 @@ module.exports = Base =>
         who: 'work',
         work: work.id,
         turns: tolds.map(t => t.turn),
+        tells: tolds.map(t => t.key), // 한 말에서 같은 일에 여러 번 시켰어도 어느 것의 결과인지
         state: work.state,
         row: `${work.id} | ${this._row(work).text}`,
         text: last.text,

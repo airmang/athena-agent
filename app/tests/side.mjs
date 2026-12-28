@@ -38,7 +38,7 @@ const work = (id, title, project, n, more = {}) =>
     updated: at(n),
     ...more
   })
-work('main', '메인 대화', '', 0)
+work('main', '아테나', '', 0)
 const names = {
   체험학습: ['가정통신문', '운영 계획서', '버스 계약 확인표'],
   과학실: ['실험 준비물 목록', '안전 점검표', '예산 요구서'],

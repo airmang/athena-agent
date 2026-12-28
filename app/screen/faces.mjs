@@ -55,6 +55,7 @@ export function drawSeats(seats = []) {
 let reel
 let film
 let rolled = 0
+export let rolling = null // 마지막으로 놓은 모습의 그림을 푸는 중
 async function roll(box, look, once) {
   const turn = ++rolled
   const image = Object.assign(new Image(), {src: look.src})
@@ -90,7 +91,7 @@ export function pose(name) {
   ui.posed = name
   const look = ui.looks?.[name] || ui.looks?.rest
   const box = $('athena').firstChild
-  if (look?.n > 1) quiet(roll(box, look, name === 'done'))
+  if (look?.n > 1) rolling = quiet(roll(box, look, name === 'done'))
   else {
     clearInterval(reel)
     rolled++

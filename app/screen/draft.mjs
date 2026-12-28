@@ -16,7 +16,8 @@ import {
   call,
   quiet,
   earlier,
-  isFar
+  isFar,
+  sayBox
 } from './base.mjs'
 import {visit} from './remote.mjs'
 import {draw} from './draw.mjs'
@@ -137,6 +138,7 @@ export function choose(id, {name = null, n = null, bare = false, project, agent,
   calm()
   if (ui.board || ui.paged) pass()
   const far = isFar(ui.works.find(w => w.id === id))
+  const was = ui.board
   ui.board = board ?? (far ? 'remote' : '')
   ui.paged = null
   if (changed) {
@@ -158,9 +160,11 @@ export function choose(id, {name = null, n = null, bare = false, project, agent,
   if (changed) {
     if (!hold) take(to)
     ui.side = null
+  } else sayLost()
+  if (changed || (was === 'remote') !== (ui.board === 'remote')) {
     $('seek').hidden = true
     $('seeker').setAttribute('aria-expanded', false)
-  } else sayLost()
+  }
   if (id == null && project != null) ui.newProject = project
   if (id == null && agent != null) ui.newAgent = agent
   draw()
@@ -202,7 +206,7 @@ export function setSpot(next) {
   const without = k => {
     const [head, ...more] = all.filter((_, i) => i !== k).map(({more, ...p}) => p)
     setSpot(head ? {document: ui.spot.document, version: ui.spot.version, ...head, more} : null)
-    $('input').focus()
+    sayBox().focus()
   }
   $('spot')
     .querySelector('span')
@@ -224,10 +228,21 @@ export function setSpot(next) {
   hint()
   drawSpotActs()
 }
+// 보내지 못한 말을 그 일의 쓰던 글(mixed: 그사이 쓴 것이 있다)에 되돌린 뒤, 함께 보낸 자리도 되돌린다. 두 말이 섞이면
+// 어느 말의 자리인지 알 수 없으므로 모두 풀고 알린다.
+export function giveBack(seat, spot, mixed) {
+  const here = seat === ui.place
+  const now = here ? ui.spot : drafts.get(seat)?.spot
+  if (!spot && !now) return
+  const next = now || mixed ? null : spot
+  if (here) setSpot(next)
+  else drafts.set(seat, {...drafts.get(seat), spot: next})
+  if (!next) notice('보내지 못한 말을 쓰시던 말에 합치며 짚은 자리를 풀었습니다. 다시 눌러 주세요.', true)
+}
 // 보던 문서나 버전이 바뀌면 짚은 자리를 푼다. 쓰던 말이 있으면 자리 없이 보내지 않게 알린다. 하지 못한 까닭(firm)이 떠
 // 있으면 덮지 않는다.
 export function dropSpot() {
-  if (ui.spot && $('input').value.trim() && !(firm && !$('notice').hidden))
+  if (ui.spot && sayBox().value.trim() && !(firm && !$('notice').hidden))
     notice('보던 문서가 바뀌어 짚은 자리가 풀렸습니다. 다시 눌러 주세요.')
   setSpot(null)
 }
@@ -305,7 +320,7 @@ export function drawSpotActs() {
     if (ui.spot === at) setSpot(null)
     draw()
     notice(loose ? MIXED : told, loose)
-    if (ui.current === id) $('input').focus()
+    if (ui.current === id) sayBox().focus()
   }
   const close = () => {
     box.querySelector('.spot-edit')?.remove()

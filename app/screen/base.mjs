@@ -55,6 +55,8 @@ export const lookIn = name => {
 
 export const work = () => ui.works.find(w => w.id === ui.current)
 // 지금 연결한 원격 에이전트와 하는 일(개발자 모드). 원격 대화 옆에서만 보인다
+// 지금 말을 적는 칸
+export const sayBox = () => $(ui.board === 'remote' ? 'airsay' : 'input')
 export const isFar = w => Boolean(w?.remote && w.remote.at === ui.far)
 // 원격 대화에 이은 일은 그 서버와 에이전트에 연결했을 때만 보인다(기준.md)
 export function seeWorks(every = ui.every) {

@@ -209,7 +209,7 @@ test('저장한 대화에는 메인 대화에서 전한 말이 선생님의 말�
     documents: [{name: '가.xlsx', versions: [{n: 1}]}]
   }
   const page = () => String(talkPage(talkOf(work)))
-  assert.match(page(), /<h2>아테나\(메인 대화에서 전한 말\) /)
+  assert.match(page(), /<h2>아테나\(맡긴 말\) /)
   assert.doesNotMatch(page(), /선생님|세특/)
   work.documents[0].versions.push({n: 2, setuk: true})
   for (const masked of [false, true])
@@ -246,7 +246,7 @@ test('앱이 AI에게 보낸 지시문은 선생님의 말로 적지 않고, 스
       ['agent', undefined, '묶었습니다.']
     ]
   )
-  assert.doesNotMatch(html, /선생님|앱이 전하는 말|메인 대화에서 전한 말/)
+  assert.doesNotMatch(html, /선생님|앱이 전하는 말|맡긴 말/)
   assert.match(html, /시킨 일이 끝나 이어서 합니다/)
 })
 test('답 속의 그림은 결과에 있는 파일만 보이고 바깥 주소는 링크로 둔다', () => {

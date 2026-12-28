@@ -7,7 +7,7 @@ const path = require('node:path')
 const {execFileSync} = require('node:child_process')
 delete process.env.SCHOOL_ENGINE_HOME
 const {Works, document} = require('../work.cjs')
-const {RESULTS, VERSIONS} = require('../document.cjs')
+const {SOURCES, RESULTS, VERSIONS} = require('../document.cjs')
 const {Papers, split} = require('../dev/papers.cjs')
 const {Door} = require('../dev/door.cjs')
 const python = path.join(
@@ -23,6 +23,7 @@ function setup(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'papers-')))
   const works = new Works(path.join(root, 'works'), {desk: path.join(root, 'desk'), command: '부르지-않는-헤르메스'})
   t.after(async () => {
+    await works.closeLines() // 윈도에서는 켜진 도구가 쓰는 폴더를 지우지 못한다
     await works.guard.close()
     fs.rmSync(root, {recursive: true, force: true, maxRetries: 5})
   })
@@ -34,6 +35,7 @@ function setup(t) {
     notes: [],
     rootOf: view => chat.roots[view.key] || view.key,
     viewOf: session => (session === view.id ? view : undefined),
+    views: () => [view],
     note: (_, text) => chat.notes.push(text),
     file: async (where, to) => fs.writeFileSync(to, far[where])
   }
@@ -75,7 +77,7 @@ test('답에 붙여 준 문서는 새 버전이 되고, 이미 본 답의 것은
   const mine = works.desk(work, RESULTS, '안내.hwp')
   assert.equal(fs.readFileSync(mine, 'utf8'), '선생님')
   assert.ok(packed.includes(`선생님이 고친 문서: ${mine}`))
-  assert.deepEqual(split(packed), {text: '이어서', given: []})
+  assert.deepEqual(split(packed), {text: '이어서', given: [], spots: []})
   papers.told(view)
   assert.equal(await papers.pack(view, '또'), '또')
   // 이 PC의 폴더에서 고친 것
@@ -111,7 +113,7 @@ test('넣은 자료는 사본의 자리로 알리고, 같은 파일은 다시 �
   fs.writeFileSync(file, '가')
   const at = said => said.match(/자료: (.*)/)[1]
   const first = await papers.pack(view, '봐 줘', [file])
-  assert.deepEqual(split(first), {text: '봐 줘', given: ['명단.hwp']})
+  assert.deepEqual(split(first), {text: '봐 줘', given: ['명단.hwp'], spots: []})
   assert.equal(fs.readFileSync(at(first), 'utf8'), '가')
   assert.equal(at(await papers.pack(view, '다시', [file])), at(first))
   fs.writeFileSync(file, '나')
@@ -365,4 +367,214 @@ test('버린 뒤 선생님이 고친 문서 위에는 올리지 않고, 끊겨�
   await papers.gather(view)
   assert.deepEqual(all().at(-1), ['표.hwp', ['표']])
   assert.deepEqual(work.remote.late, [])
+})
+
+test('에이전트가 아테나의 문서 도구로 이 대화의 폴더에 만든 것이 문서가 된다', async t => {
+  const {root, works, view, papers, all} = setup(t)
+  const door = new Door(works, path.join(root, 'athena'))
+  door.papers = papers
+  const ask = (what, gone) => door.answer({ask: what, talk: view.id}, gone)
+  assert.match(await ask({do: 'tools'}), /- sheet_build: /)
+  assert.doesNotMatch(await ask({do: 'tools'}), /app_change|works_past/)
+  assert.match(await ask({do: 'tools', find: 'sheet_build'}), /JSON Schema[^]*"path"/)
+  const sheets = [
+    {
+      name: '명단',
+      header: ['번호', '이름'],
+      rows: [
+        [2, '이가상'],
+        [1, '김가상']
+      ]
+    }
+  ]
+  assert.match(await ask({do: 'tool', name: 'sheet_build', with: {path: '명단.xlsx', sheets}}), /만들었습니다/)
+  // 앱에 묻는 도구도 된다
+  const sort = {path: '명단.xlsx', sheet: '명단', header_row: 1, by: ['번호']}
+  assert.match(await ask({do: 'tool', name: 'sheet_sort', with: sort}), /줄 세웠습니다/)
+  await assert.rejects(ask({do: 'tool', name: 'sheet_sort', with: {path: '명단.xlsx'}}), /Field required/)
+  await assert.rejects(ask({do: 'tool', name: 'app_change', with: {}}), /그런 도구가 없다/)
+  await assert.rejects(
+    ask({do: 'tool', name: 'sheet_read', with: {path: '명단.xlsx'}}, () => true),
+    /떠나 하지 않았다/
+  )
+  assert.equal(works.running.size, 0)
+  await assert.rejects(ask({do: 'tool', name: 'sheet_build', with: {path: '\ufffd.xlsx', sheets}}), /깨져서 왔다/)
+  works.moving = true
+  await assert.rejects(ask({do: 'tool', name: 'sheet_build', with: {path: '둘.xlsx', sheets}}), /옮기거나 끝내는/)
+  works.moving = false
+  await papers.settle(view)
+  assert.deepEqual(
+    all().map(([name]) => name),
+    ['명단.xlsx']
+  )
+  // 일을 지우면 도구도 꺼진다
+  const work = papers.find(view)
+  const room = works.rooms.get(work.id)
+  await works.rooms.get(work.id).close()
+  assert.equal(room.closed, true)
+  assert.match(await ask({do: 'tool', name: 'work_files'}), /명단\.xlsx/)
+})
+
+test('켜지다 멈춘 도구는 부탁한 쪽이 떠나면 바로 풀리고, 겹친 부탁은 방 하나를 함께 쓴다', async t => {
+  const {works, view, papers} = setup(t)
+  const rooms = []
+  works.tools.room = () => {
+    let stop
+    const stuck = new Promise((_, no) => (stop = no))
+    const room = {
+      closed: false,
+      list: async () => ({tools: [{name: 'work_files', description: '', inputSchema: {}}]}),
+      answer: () => stuck,
+      close: async () => {
+        room.closed = true
+        stop(new Error('꺼졌다'))
+      }
+    }
+    rooms.push(room)
+    return room
+  }
+  let left = false
+  const call = papers.kit.call(view.id, 'work_files', {}, () => left)
+  await papers.kit.list(view.id)
+  assert.equal(rooms.length, 1)
+  while (!works.running.size) await new Promise(resolve => setTimeout(resolve, 10))
+  view.running = true
+  assert.equal(await papers.pack(view, '하나 더'), '하나 더') // 도구를 기다리지 않는다
+  left = true
+  await assert.rejects(call, /꺼졌다/)
+  assert.equal(works.running.size, 0)
+})
+
+test('앞의 부탁이 떠나도 기다리던 부탁은 새 방에서 하고, 옮기는 중에는 일을 만들지 않는다', async t => {
+  const {works, view, papers} = setup(t)
+  works.moving = true
+  await assert.rejects(papers.kit.list(view.id), /옮기거나 끝내는/)
+  assert.equal(papers.find(view), undefined)
+  works.moving = false
+  let made = 0
+  works.tools.room = () => {
+    const first = !made++
+    let stop
+    const stuck = new Promise((_, no) => (stop = no))
+    stuck.catch(() => {})
+    const room = {
+      closed: false,
+      list: async () => ({tools: [{name: 'work_files', description: '', inputSchema: {}}]}),
+      answer: async () => (first ? stuck : {result: {content: [{text: '둘째'}]}}),
+      close: async () => {
+        room.closed = true
+        stop(new Error('꺼졌다'))
+      }
+    }
+    return room
+  }
+  let left = false
+  const one = papers.kit.call(view.id, 'work_files', {}, () => left)
+  const two = papers.kit.call(view.id, 'work_files')
+  while (!works.running.size) await new Promise(resolve => setTimeout(resolve, 10))
+  left = true
+  await assert.rejects(one, /꺼졌다|떠나/)
+  assert.equal(await two, '둘째')
+})
+
+test('스킬은 이름으로 읽고, 그 스킬에 든 파일만 준다', async t => {
+  const {works, papers} = setup(t)
+  const at = works.hermes.home('skills')
+  const add = (name, file, text) => {
+    fs.mkdirSync(path.dirname(path.join(at, name, file)), {recursive: true})
+    fs.writeFileSync(path.join(at, name, file), text)
+  }
+  add('setuk', 'SKILL.md', '---\nname: setuk\ndescription: 세특을 쓴다\n---\n\n쓰는 법')
+  add('setuk', 'references/banned.md', '쓰지 않는 말')
+  add('role-data', 'SKILL.md', '---\nname: role-data\ndescription: 자료 담당\n---\n')
+  const {kit} = papers
+  assert.match(kit.skill(), /- setuk: 세특을 쓴다/)
+  assert.doesNotMatch(kit.skill(), /role-data/)
+  assert.match(kit.skill('setuk'), /쓰는 법[^]*references\/banned\.md/)
+  assert.equal(kit.skill('setuk', 'references/banned.md'), '쓰지 않는 말')
+  assert.throws(() => kit.skill('setuk', '../role-data/SKILL.md'), /그 스킬에 든 파일은/)
+  assert.match(kit.skill('문서 안내'), /^## 문서마다[^]*## 한글 문서 고치기/)
+})
+
+const kit = (works, papers, view, root) => {
+  const door = new Door(works, path.join(root, 'athena'))
+  door.papers = papers
+  return (name, given) => door.answer({ask: {do: 'tool', name, with: given}, talk: view.id})
+}
+
+test('문서에서 짚은 곳은 자리와 지금 글, 세특이면 학생까지 말 끝에 적어 보낸다', async t => {
+  const {root, works, view, papers, chat} = setup(t)
+  const tool = kit(works, papers, view, root)
+  const rows = [
+    ['20101', '김가상', '실험을 정리함.', '중', '보고서', ''],
+    ['20102', '이가상', '오차를 찾음.', '강', '보고서', '']
+  ]
+  const header = ['학번', '이름', '세특', '근거 수준', '근거', '검토할 점']
+  await tool('sheet_build', {path: '세특.xlsx', sheets: [{name: '세특', header, rows}]})
+  await papers.settle(view)
+  const work = papers.find(view)
+  const seen = await works._setuk(work, '세특.xlsx')
+  const [first, second] = seen.rows.map(r => ({spot: r.spot, text: r['세특']}))
+  const spot = {work: work.id, document: '세특.xlsx', version: 1, ...first, more: [second]}
+  const text = await papers.pack(view, '더 짧게', [], spot)
+  const at = works.desk(work, RESULTS, '세특.xlsx')
+  assert.ok(text.includes(`20101 김가상 학생, 세특!${first.spot.split('!')[1]} | "실험을 정리함."`))
+  assert.ok(text.includes(at) && fs.existsSync(at))
+  const {spots, ...bare} = split(text)
+  assert.deepEqual(bare, {text: '더 짧게', given: []})
+  assert.equal(spots.length, 2)
+  // 다른 PC에서 옮겨 온 일에는 에이전트가 볼 폴더가 없다. 글만 보내도 문서를 다시 놓는다
+  await works.closeLines()
+  fs.rmSync(works.desk(work), {recursive: true, maxRetries: 5})
+  work.desk.files = {}
+  await papers.pack(view, '글만')
+  assert.ok(fs.existsSync(at))
+  // 서버가 이어 보낸 말과 하나로 합쳐도 뒤의 말이 남는다
+  assert.equal(split(`${text}\n아니, 더 길게`).text, '더 짧게\n아니, 더 길게')
+  // 그새 바뀐 문서와 일하는 중에는 보내지 않는다
+  await assert.rejects(papers.pack(view, '더', [], {...spot, version: 2}), /그사이 바뀌었습니다/)
+  await assert.rejects(papers.pack(view, '더', [], {...spot, work: '다른 일'}), /그사이 바뀌었습니다/)
+  // 엑셀을 읽는 사이 고쳐도 옛 자리를 보내지 않고, 보내지 않은 말의 자료는 에이전트의 폴더에 두지 않는다
+  const file = path.join(root, '덧붙임.hwp')
+  fs.writeFileSync(file, '덧붙임')
+  const {versions} = work.documents[0]
+  const real = works._doc
+  works._doc = (...given) => {
+    works._doc = real
+    setImmediate(() => versions.push({...versions[0], n: 2}))
+    return real.apply(works, given)
+  }
+  await assert.rejects(papers.pack(view, '더', [file], spot), /그사이 바뀌었습니다/)
+  versions.pop()
+  assert.equal(fs.existsSync(works.desk(work, SOURCES, '덧붙임.hwp')), false)
+  view.running = true
+  await assert.rejects(papers.pack(view, '더', [], spot), /답이 끝난 뒤/)
+  assert.deepEqual(chat.notes, [])
+})
+
+test('채점표를 만들고, 말로 정한 점수는 올려 두기만 하고, 정한 점수를 읽는다', async t => {
+  const {root, works, view, papers} = setup(t)
+  const tool = kit(works, papers, view, root)
+  const sheets = [
+    {name: '기준', header: ['항목', '배점', '채점 기준'], rows: [['1번', 5, '까닭을 두 가지 쓴다']]},
+    {
+      name: '채점',
+      header: ['학번', '이름', '항목', '답안', '제안 점수', '근거', '검토할 점'],
+      rows: [['20101', '김가상', '1번', '비가 와서', 3, '“비가 와서” 한 가지', '']]
+    }
+  ]
+  await tool('sheet_build', {path: '과학 채점표.xlsx', sheets})
+  await tool('grade_check', {path: '과학 채점표.xlsx'})
+  await papers.settle(view)
+  const rows = [{number: '20101', name: '김가상', item: '1번', score: 4}]
+  assert.match(await tool('score_ask', {path: '과학 채점표.xlsx', rows}), /아직 정해지지 않았다/)
+  assert.match(await tool('score_read', {path: '과학 채점표.xlsx'}), /정함 0/)
+  const work = papers.find(view)
+  const ask = {id: work.id, name: '과학 채점표.xlsx', seen: structuredClone(work.asked['과학 채점표.xlsx'])}
+  // 화면이 바뀌기 전에 다른 점수가 올라왔으면 보지 못한 점수를 정하지 않는다
+  await tool('score_ask', {path: '과학 채점표.xlsx', rows: [{...rows[0], score: 1}]})
+  await assert.rejects(works.scoreAsked(ask), /바뀐 점수입니다/)
+  await tool('score_ask', {path: '과학 채점표.xlsx', rows})
+  assert.deepEqual(await works.scoreAsked(ask), {done: 1, left: []})
+  assert.match(await tool('score_read', {path: '과학 채점표.xlsx'}), /정함 1[^]*4 \/ 3/)
 })

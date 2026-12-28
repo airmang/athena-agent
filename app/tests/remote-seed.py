@@ -17,7 +17,13 @@ c.row_factory = sqlite3.Row
 if c.execute("select 1 from sessions where title='Bot Chat'").fetchone():
     print("이미 있음")
     raise SystemExit
-src = dict(c.execute("select * from sessions where source='gui' order by started_at desc limit 1").fetchone())
+# 갈라 연 대화를 본뜨면 서버가 메인 대화로 찾지 않는다
+src = dict(
+    c.execute(
+        "select * from sessions where source='gui' and coalesce(model_config, '') not like '%_branched_from%'"
+        " order by started_at desc limit 1"
+    ).fetchone()
+)
 now = time.time() - 90000
 sid = f"{time.strftime('%Y%m%d_%H%M%S')}_aabbcc"
 # 본뜬 대화의 번호를 담은 칸(session_key 등)이 남으면 서버가 두 대화를 하나로 본다
@@ -27,6 +33,7 @@ src.update(
     title="Bot Chat",
     title_source="user",
     hidden=1,
+    archived=0,
     started_at=now,
     ended_at=None,
     end_reason=None,

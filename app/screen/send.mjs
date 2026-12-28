@@ -72,7 +72,7 @@ export function restore(seat, send, error, check = false) {
   if (check && !away) openCheck(true) // 알림이 그 창 안에 보이도록 먼저 연다
   if (away)
     notice(
-      `${seat === MAIN ? '메인 대화' : w ? `${w.title} 일` : '새 일'}의 말을 보내지 못했습니다. ${error.message}`,
+      `${seat === MAIN ? '아테나에게 하신' : w ? `${w.title} 일의` : '새 일의'} 말을 보내지 못했습니다. ${error.message}`,
       true,
       () => {
         $('sent').close()

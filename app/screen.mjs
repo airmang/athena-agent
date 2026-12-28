@@ -14,6 +14,8 @@ import {showBoard, pad} from './screen/board.mjs'
 import {touched, panes} from './screen/keys.mjs'
 import {drawCampus} from './screen/settings.mjs'
 import {quickText, showWork, arrived, handed, calling, openPane} from './screen/arrive.mjs'
+import {rolling} from './screen/faces.mjs'
+import {faced} from './screen/plugins.mjs'
 import {start as startBase} from './screen/base.mjs'
 import {start as startDraw} from './screen/draw.mjs'
 import {start as startGrades} from './screen/grades.mjs'
@@ -41,6 +43,16 @@ import {start as startSettings} from './screen/settings.mjs'
 import {start as startArrive} from './screen/arrive.mjs'
 import {start as startRemote} from './screen/remote.mjs'
 
+// 아직 보이지 않는 화면이 글쇠를 받으면, 되살린 글이 보지도 못한 채 Enter로 보내질 수 있다
+addEventListener(
+  'keydown',
+  event => {
+    if (getComputedStyle(document.body).opacity !== '0') return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  },
+  true
+)
 // 단추와 창의 소식을 잇는다. 같은 누름을 여럿이 들으므로 차례를 지킨다
 for (const start of [
   startBase,
@@ -72,6 +84,8 @@ for (const start of [
 ])
   start()
 
+const drawPrefs = prefs(call)
+const dressed = quiet(drawPrefs())
 await reload()
 // 다른 PC에서 가져온 고정과 보관 표시. 가져온 뒤 처음 켤 때 한 번만 온다.
 const brought = await call('marks').catch(() => null)
@@ -119,11 +133,22 @@ if (drafts.has('soul')) {
 if (drafts.has(ui.place) && !$('input').value && !ui.files.length) take(ui.place)
 ui.restored = true
 // 첫 화면은 AI 상태보다 먼저 정한다. Claude는 답이 몇 초 걸려, 나중에 옮기면 그새 쓰던 글이 입력칸에서 사라진다.
+let boarded = null
 if (ui.works.some(w => w.id === ui.noted)) {
   choose(ui.noted)
   ui.noted = null
-} else if (!ui.moved) showBoard(false)
+} else if (!ui.moved) boarded = showBoard(false)
 if (ui.moved) sayLost() // 켜는 사이 이미 이 자리를 골라 두었다
+// 색과 글씨체, 캐릭터, 오늘 화면을 모두 갖춘 뒤에 한 번에 보인다. 하나씩 보이면 옛 모습이 비쳤다 사라진다.
+// 오늘 화면의 시간표는 읽는 데 오래 걸릴 수 있어 0.7초까지만 기다리고, 늦으면 나중에 채운다
+const reveal = async () => {
+  await Promise.all([dressed, faced, Promise.race([boarded, new Promise(done => setTimeout(done, 700))])])
+  await rolling
+  delete document.documentElement.dataset.wait
+}
+// 처음 쓰는 PC에서는 AI를 연결하는 화면이 먼저라 AI 상태까지 본다
+const used = ui.works.some(w => w.messages.length)
+if (used) reveal()
 // 켤 때 알릴 말. 알림은 한 자리라 따로 띄우면 뒤의 것(새 버전, 베타)이 깨진 파일 이야기를 가린다
 const opening = []
 let first = null
@@ -163,7 +188,7 @@ if (!on()) {
   if (ui.board) choose(MAIN)
 } // 처음 AI를 연결할 때는 연결한 뒤 메인 대화로 간다
 draw()
-const drawPrefs = prefs(call)
+if (!used) reveal()
 quiet(
   call('beta').then(now => {
     // 답이 오기 전에 이 갈래를 열어 두었으면 지금 보인다
@@ -180,7 +205,6 @@ quiet(
 )
 $('beta').onchange = () => setTimeout(() => quiet(panes.beta()), 300) // 끄면 지운 뒤의 모습을 다시 그린다
 for (const name of ['general', 'alerts', 'keys', 'font', 'storage', 'about']) panes[name] = drawPrefs
-quiet(drawPrefs())
 drawLeaks()
 quiet(drawCampus())
 if (ui.works.some(w => w.id === ui.noted)) choose(ui.noted) // AI 상태를 읽는 사이 누른 알림

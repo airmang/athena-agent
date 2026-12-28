@@ -162,7 +162,7 @@ module.exports = Base =>
           )
         if (spot && id === MAIN && work.protect)
           throw new WorkError(
-            '보호를 켠 메인 대화는 문서를 고치지 않습니다. 답 아래 "여기까지 복사해 새 일 열기"를 누르면 문서를 들고 새 일로 이어집니다.'
+            '보호를 켠 아테나와의 대화에서는 문서를 고치지 않습니다. 답 아래 "여기까지 복사해 새 일 열기"를 누르면 문서를 들고 새 일로 이어집니다.'
           )
         this._here(called)
         if (!this.running.has(id) && this._held(work))

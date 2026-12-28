@@ -44,6 +44,9 @@ END
 학사일정: {"do":"read","what":"학사일정","start":"2027-03-01","end":"2027-03-31"} (읽기만 된다)
 바꾸기: {"do":"change","what":이름,"change":{...}}. 묻지 않고 바로 바뀐다. 고치거나 지우기 전에 read로 번호와 지금 글을 본다.
 문서를 둘 자리: {"do":"work"} 이 대화에서 받은 자료와 만든 문서를 두는 이 PC의 폴더를 알려 준다. 거기에 저장한 문서는 답이 끝나면 아테나의 문서 칸에 새 버전으로 보인다.
+문서 도구: {"do":"tools"} 한글, 엑셀, 발표 자료를 만들고 고치는 도구의 이름. {"do":"tools","find":"도구 이름"}은 쓰는 법이다.
+도구 부르기: {"do":"tool","name":"sheet_build","with":{...}} 이 대화의 폴더에서만 움직이고, path와 name에는 파일 이름만 적는다. 긴 문서를 짜는 도구는 몇 분 걸리니 명령의 제한 시간을 넉넉히 준다.
+학교 업무 방법: {"do":"skill"} 목록. {"do":"skill","name":"setuk"}은 세특을 쓰는 법이다.
 지난 기록: {"do":"log"} 이 문으로 바꾼 것과 바꾸기 전 글. 잘못 바꾼 것을 되찾을 때 본다.
 
 ${Object.entries(THINGS)
@@ -54,6 +57,10 @@ ${Object.entries(THINGS)
 - 선생님이 시키지 않은 것은 적거나 고치거나 지우지 않는다.
 - 업무포털(나이스, 에듀파인)은 자동으로 조작하지 않는다.
 - 한글, 엑셀 같은 문서를 만들거나 고치면 do가 work일 때 알려 준 폴더에 저장한다. 학교 PC가 아닌 곳에서 만들었으면 답에 MEDIA:경로로 붙인다. 둘 다 아테나의 문서 칸에 들어간다.
+- 한글, 엑셀, 발표 자료를 만들 때는 먼저 "문서 안내" 스킬을 읽고, 직접 코드를 짜기보다 이 도구를 먼저 쓴다. 한글 문서의 서식과 학교 양식을 도구가 갖춘다. 스킬이나 안내에 나온 도구가 목록에 없으면 네 도구로 한다.
+- 세특, 행발, 창체, 채점을 맡으면 그 스킬(setuk, record-writing, grading)을 먼저 읽고 그대로 한다. 초안은 엑셀로만 만들고, 답에 초안 전문이나 MEDIA로 붙이지 않는다. 선생님이 아테나의 문서 칸에서 한 명씩 확인하고 내보낸다.
+- 선생님이 말에 "짚은 곳"을 붙여 보내면 그 자리를 바로 고친다. 자리는 한글과 발표 자료 도구의 spot, 엑셀의 시트!칸과 같다.
+- 여기서는 이름을 가리지 않는다. [학생1] 같은 표시 이야기는 넘긴다.
 - 그 폴더 말고는 아테나의 자료 폴더를 직접 열거나 고치지 않는다. 다른 파일도 AppData 아래에는 두지 않는다. 선생님이 쓰는 다른 프로그램에서 보이지 않을 수 있다.`
 
 const local = date => date.toLocaleDateString('sv')
@@ -71,14 +78,14 @@ class Door {
   // 앱을 켤 때마다 열쇠가 바뀌어 셸 파일도 새로 적는다
   async open() {
     const {port, key} = await this.works.hub.key(WHO)
-    this.works.door = ask => this.answer(ask)
+    this.works.door = (ask, gone) => this.answer(ask, gone)
     fs.mkdirSync(path.dirname(this.file), {recursive: true})
     fs.writeFileSync(
       this.file,
       `#!/bin/sh
 # 아테나의 개발자 모드가 켤 때마다 새로 적는다. 고치지 않는다.
 { printf '{"key":"${key}","talk":"%s","ask":' "$ATHENA_TALK"; if [ "$1" = help ]; then printf '{"do":"help"}'; else cat; fi; printf '}'; } |
-  curl -sS --noproxy '*' --max-time 60 --data-binary @- http://127.0.0.1:${port}/ ||
+  curl -sS --noproxy '*' --max-time 1800 --data-binary @- http://127.0.0.1:${port}/ ||
   { echo '아테나에 닿지 못했다. 학교 PC에서 아테나가 켜져 있고 개발자 모드가 켜져 있는지 선생님께 여쭌다.'; exit 1; }
 `,
       {mode: 0o600}
@@ -91,27 +98,33 @@ class Door {
   }
   // 하나씩 한다. 읽고 고치는 사이에 다른 부탁이 끼지 않게 한다
   // talk: 이 PC의 명령을 부탁한 대화(device.cjs)
-  answer({ask, talk}) {
-    const out = this.turn.then(() => this.#do(ask, talk))
+  async answer({ask, talk}, gone) {
+    if (ask && JSON.stringify(ask).includes('\ufffd'))
+      throw new WorkError('한글이 깨져서 왔다. 아무것도 바꾸지 않았다. UTF-8로 다시 보낸다.')
+    // 문서 도구는 오래 걸릴 수 있어 교무수첩을 기다리게 하지 않는다. 한 일 안에서는 차례대로 한다(papers.cjs)
+    if (['work', 'tools', 'tool', 'skill'].includes(ask?.do)) return this.#paper(ask, talk, gone)
+    const out = this.turn.then(() => this.#do(ask))
     this.turn = out.catch(() => {})
     return out
   }
-  async #do(ask, talk) {
+  async #paper({do: act, name, file, find, with: given}, talk, gone) {
+    if (!this.papers) throw new WorkError('아테나가 원격 게이트웨이에 연결되어 있지 않다.')
+    const {kit} = this.papers
+    if (act === 'work') return this.papers.place(talk)
+    if (act === 'skill') return kit.skill(name, file)
+    if (act === 'tools') return kit.list(talk, find)
+    return kit.call(talk, name, given, gone)
+  }
+  async #do(ask) {
     if (!ask || typeof ask !== 'object') throw new WorkError('물음을 JSON으로 준다. athena help로 쓰는 법을 본다.')
-    if (JSON.stringify(ask).includes('\ufffd'))
-      throw new WorkError('한글이 깨져서 왔다. 아무것도 바꾸지 않았다. UTF-8로 다시 보낸다.')
     const {do: act, what, find = '', change} = ask
     if (act === 'help') return HELP
     if (act === 'log') return this.#log()
-    if (act === 'work') {
-      if (!this.papers) throw new WorkError('아테나가 원격 게이트웨이에 연결되어 있지 않다.')
-      return this.papers.place(talk)
-    }
     if (act === 'read' && what === '시간표') return this.#week(ask.day)
     if (act === 'read' && what === '학사일정') return this.#year(ask)
     if (!['read', 'change'].includes(act) || !Object.hasOwn(THINGS, what))
       throw new WorkError(
-        `do는 read, change, work, log, help이고 what은 ${Object.keys(THINGS).join(', ')}, 시간표, 학사일정 가운데 하나다.`
+        `do는 read, change, work, tools, tool, skill, log, help이고 what은 ${Object.keys(THINGS).join(', ')}, 시간표, 학사일정 가운데 하나다.`
       )
     const [name, kept] = THINGS[what]
     const item = ITEMS[name]

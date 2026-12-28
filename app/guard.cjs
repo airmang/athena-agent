@@ -581,6 +581,7 @@ class Guard {
       let pairs
       let unsure = []
       let questions = []
+      let historic = []
       if (forms.length) {
         const out = await send(forms, {}, true)
         const {previews} = await preview(forms, out)
@@ -619,6 +620,7 @@ class Guard {
           const status = await this.#rpc('athena/local-status', {scope})
           unsure = status.unsure || []
           questions = status.questions || []
+          historic = status.historic || []
         }
         made.push(...copies.map(f => ({...f, text: review.previews[f.id]})))
       } else {
@@ -663,6 +665,7 @@ class Guard {
         local,
         unsure,
         questions,
+        historic,
         refused: (out.refused || []).map(i => free[i])
       }
     })

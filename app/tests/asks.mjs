@@ -68,7 +68,7 @@ const cut = [
 ]
 work(
   'main',
-  '메인 대화',
+  '아테나',
   [
     {who: 'teacher', text: '안녕', at: at(0)},
     {who: 'agent', text: '안녕하세요.', at: at(1)},

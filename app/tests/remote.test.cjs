@@ -688,6 +688,114 @@ test('고른 모델과 깊이는 그 대화에만 바꾸고, 판 번호가 어�
   )
 })
 
+test('앞의 말을 지운 뒤에 고친 말을 보내고, 지우지 못하면 보내지 않는다', async () => {
+  let no = false
+  const {chat, calls, client} = pair({
+    kept: [row(1, 'user', '가'), row(2, 'assistant', '나')],
+    answers: {
+      'session.mutate': p => {
+        if (no) throw Object.assign(new Error('target is gone'), {code: 4001})
+        return {revision: 2, operation: p.operation, branched_session_id: 's9'}
+      }
+    }
+  })
+  const names = () => calls.map(([m, p]) => p?.operation || m).filter(m => !/sessions|list|tree/.test(m))
+  await chat.join('a')
+  await chat.open('s1')
+  let {n} = chat.view
+  assert.equal(chat.shown().edits, true)
+  await chat.send(n, '다', [], null, {n: 1, end: 2})
+  assert.deepEqual(names().slice(-2), ['rewind', 'prompt.submit'])
+  assert.deepEqual(calls.findLast(([, p]) => p?.operation === 'rewind')[1].payload, {target_message_id: 1})
+  await chat.open('s1')
+  n = chat.view.n
+  no = true
+  await assert.rejects(chat.send(n, '라', [], null, {n: 1, end: 2}), /지우지 못해/)
+  assert.equal(names().at(-1), 'rewind')
+  no = false
+  client().hear({type: 'session.info', session_id: 's1', payload: {running: true}})
+  await assert.rejects(chat.send(n, '마', [], null, {n: 1, end: 2}), /일하는 중/)
+  await assert.rejects(chat.archive('s1'), /일하는 중/)
+  // 목록의 다른 대화를 고쳐도 보던 대화는 그대로다
+  await chat.move('s2', 'p1')
+  assert.deepEqual(calls.at(-1)[1].payload, {project_membership: {state: 'assigned', project_id: 'p1'}})
+  await chat.move('s2')
+  assert.deepEqual(calls.at(-1)[1].payload, {project_membership: {state: 'detached'}})
+  await chat.archive('s2')
+  assert.equal(chat.view.key, 's1')
+  await chat.branch(n, 2)
+  assert.equal(calls.findLast(([, p]) => p?.operation === 'branch')[1].payload.through_message_id, 2)
+  assert.equal(calls.findLast(([m]) => m === 'session.resume')[1].session_id, 's9')
+})
+
+test('그새 말이 더해졌으면 지우지 않고, 지운 뒤 보내기에 실패하면 지운 것을 화면이 안다', async () => {
+  let conflict = false
+  let refuse = false
+  const {chat, calls, kept} = pair({
+    kept: [row(1, 'user', '가'), row(2, 'assistant', '나'), row(3, 'user', '다'), row(4, 'assistant', '라')],
+    answers: {
+      'session.mutate': () => {
+        if (!conflict) return {revision: 9}
+        conflict = false
+        kept.push(row(5, 'user', '다른 곳에서 한 말'))
+        throw Object.assign(new Error('conflict'), {code: 4001, data: {reason: 'revision_conflict', revision: 8}})
+      },
+      'prompt.submit': () => {
+        if (refuse) throw Object.assign(new Error('no'), {code: 4009})
+        return {}
+      }
+    }
+  })
+  const names = () => calls.map(([m]) => m).filter(m => /mutate|submit/.test(m))
+  await chat.join('a')
+  await chat.open('s1')
+  const {n} = chat.view
+  conflict = true
+  await assert.rejects(chat.send(n, '고침', [], null, {n: 3, end: 4}), {end: 5, message: /새 말이 더해져/})
+  assert.deepEqual(names(), ['session.mutate']) // 다시 지우지도 보내지도 않는다
+  assert.equal(chat.shown().rows.at(-1).text, '다른 곳에서 한 말')
+  // 고치기 시작한 뒤에 다시 이어 기록을 새로 읽었어도 지우지 않는다
+  await assert.rejects(chat.send(n, '고침', [], null, {n: 3, end: 4}), {end: 5, message: /새 말이 더해져/})
+  assert.equal(names().length, 1)
+  // 지운 뒤에 보내지 못한 것은 표가 난다
+  refuse = true
+  await assert.rejects(chat.send(n, '고침', [], null, {n: 3, end: 5}), {cut: true})
+  assert.deepEqual(
+    chat.shown().rows.map(r => r.n),
+    [1, 2]
+  )
+})
+
+test('보내는 중이거나 기다리는 말이 있으면 보관하지 않고, 갈라 여는 사이 옮겼으면 그 대화를 둔다', async () => {
+  const waits = {}
+  const slow = name => () => new Promise(resolve => (waits[name] = resolve))
+  const {chat, calls} = pair({answers: {'prompt.submit': slow('submit'), 'session.mutate': slow('mutate')}})
+  await chat.join('a')
+  await chat.open('s1')
+  const {n} = chat.view
+  const sent = chat.send(n, '안녕')
+  await tick()
+  await assert.rejects(chat.archive('s1'), /일하는 중/)
+  waits.submit({})
+  await sent
+  chat.view.waits = []
+  const gone = chat.archive('s1')
+  await tick()
+  await assert.rejects(chat.send(n, '더'), /보관하는 중/)
+  waits.mutate({revision: 1})
+  await gone
+  await chat.open('s2')
+  const split = chat.branch(chat.view.n, 2)
+  await tick()
+  await chat.open('s3')
+  waits.mutate({revision: 1, branched_session_id: 's9'})
+  await split
+  assert.equal(
+    calls.some(([m, p]) => m === 'session.resume' && p.session_id === 's9'),
+    false
+  )
+})
+
 test('옛 방식은 이 대화만 바꾸라고 적어 보내고, 새 대화는 고른 것으로 만든다', async () => {
   const {chat, calls, client} = pair({
     canonical: false,

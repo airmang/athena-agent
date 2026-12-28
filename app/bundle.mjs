@@ -299,7 +299,7 @@ const items = gather(
     'runtime/docs': 'Python 3.13 (python-build-standalone)',
     'runtime/hwpx-school': `hwpx-school (${schoolCommit.slice(0, 8)})`,
     'runtime/engine/names':
-      '이름 찾기 모델 (hahoe-ko-pii-ner를 학교 글로 추가 학습, 낱말 통계와 명사 목록은 mecab-ko-dic 2.1.1, Yongwoon Lee·Yungho Yu, Apache-2.0)',
+      '이름 찾기 모델 (hahoe-ko-pii-ner를 학교 글로 추가 학습, 낱말 통계와 명사 목록은 mecab-ko-dic 2.1.1, Yongwoon Lee·Yungho Yu, Apache-2.0. 역사 인물 이름은 위키데이터, CC0 1.0)',
     'runtime/engine/ocr': '글자 읽기 모델 PP-OCRv6 det, PP-OCRv5 korean rec (RapidOCR의 것을 빨리 돌도록 다시 적음)',
     marked: 'marked 18.4.4',
     'dev/gateway': 'Hermes Agent 1.1.1의 게이트웨이 연결(4f198968)',

@@ -67,7 +67,7 @@ module.exports = Base =>
       this._saveBases(next)
     }
     moveProject(id, project) {
-      if (id === MAIN) throw new WorkError('메인 대화는 프로젝트로 옮길 수 없습니다.')
+      if (id === MAIN) throw new WorkError('아테나와의 대화는 프로젝트로 옮길 수 없습니다.')
       const work = this.get(id)
       if (work.state === 'working') throw new WorkError('지금 하는 일이 끝난 뒤에 옮길 수 있습니다.')
       const next = this._projectName(project) ? this.addProject(project) : ''

@@ -97,6 +97,37 @@ class Dev {
   get #place() {
     return `${this.now.url} ${this.now.profile}`
   }
+  // project: 그 대화가 든 프로젝트의 번호
+  #menu(line, key, project) {
+    const {Menu} = require('electron')
+    return new Promise((resolve, reject) => {
+      let picked = false
+      const go = (job, done) => () => {
+        picked = true
+        job().then(() => resolve(done), reject)
+      }
+      const to = line.targets.map(({id, name}) => ({
+        label: name.replaceAll('&', '&&'),
+        type: 'checkbox',
+        checked: id === project,
+        enabled: id !== project,
+        click: go(() => line.move(key, id), `"${name}" 프로젝트로 옮겼습니다.`)
+      }))
+      if (project)
+        to.push(
+          {type: 'separator'},
+          {label: '프로젝트에서 빼기', click: go(() => line.move(key), '프로젝트에서 뺐습니다.')}
+        )
+      Menu.buildFromTemplate([
+        {label: '이름 바꾸기', click: () => resolve('rename')},
+        {label: '다른 프로젝트로 옮기기', enabled: to.length > 0, submenu: to},
+        {
+          label: '보관하기',
+          click: go(() => line.archive(key), '보관했습니다. 헤르메스 데스크톱의 보관함에서 꺼낼 수 있습니다.')
+        }
+      ]).popup({window: this.win(), callback: () => setTimeout(() => picked || resolve(''), 200)})
+    })
+  }
   #allow(yes) {
     const {chat} = this
     this.#keep({hands: {...this.now.hands, [this.#place]: yes}})
@@ -306,12 +337,25 @@ class Dev {
         if (remote?.at !== line.place) throw new WorkError('다른 서버나 에이전트의 대화입니다.')
         return line.openRoot(remote.key, title)
       },
-      airSend: ({n, text, files}) =>
-        chat().send(
-          n,
-          text,
-          [].concat(files || []).filter(file => typeof file === 'string')
-        ),
+      airSend: ({n, text, files, spot, from}) =>
+        chat()
+          .send(
+            n,
+            text,
+            [].concat(files || []).filter(file => typeof file === 'string'),
+            spot,
+            from
+          )
+          // cut: 앞의 말은 지웠고 고친 말만 받지 않았다. end: 그새 더해져 이제 알린 말. 화면이 가리게 까닭과 함께 준다
+          .catch(error => {
+            const {cut, end, message} = error
+            if (!cut && !end) throw error
+            return {why: message, cut, end}
+          }),
+      airBranch: ({n, at}) => chat().branch(n, Number(at)),
+      airRename: ({key, title}) => chat().rename(String(key), String(title).trim().slice(0, 100)),
+      // 대화 줄의 메뉴. 한 것이 있으면 무엇을 했는지 준다
+      airMenu: ({key, project}) => this.#menu(chat(), String(key), project),
       // 앞의 답에 든 문서를 문서 칸에 넣는다
       airKeep: async ({n, path: where}) => {
         const {view} = chat()

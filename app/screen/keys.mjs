@@ -2,7 +2,7 @@
 import {ui} from './state.mjs'
 import {drawSpent} from '../spent.mjs'
 import {$, el} from './dom.mjs'
-import {panels, work, hush, notice, call, quiet} from './base.mjs'
+import {MAIN, panels, work, hush, notice, call, quiet} from './base.mjs'
 import {undone, setSpot, hint} from './draft.mjs'
 import {draw} from './draw.mjs'
 import {foldModel} from './model.mjs'
@@ -11,6 +11,7 @@ import {naming, drawWorks} from './works.mjs'
 import {drawShelf, folders, way, puts, permits} from './compare.mjs'
 import {leave, back, shut} from './agents.mjs'
 import {pad} from './board.mjs'
+import {farSeat, findTalk, seatNow, undo} from './remote.mjs'
 import {drawPlugins, closeLook, found, shelving, findPlugins, drawLooks, drawSoul} from './plugins.mjs'
 import {drawUsage, showPane, drawCampus, drawLinks} from './settings.mjs'
 
@@ -20,7 +21,7 @@ export function escape(event) {
     event.key !== 'Escape' ||
     event.isComposing ||
     ui.joining ||
-    document.querySelector('dialog:modal, #menu:popover-open')
+    document.querySelector('dialog:modal, :is(#menu, #airbrains, #versionlist):popover-open')
   )
     return
   if (
@@ -49,7 +50,13 @@ export function escape(event) {
   else if (!$('plan').hidden) $('peek').click()
   else if (document.querySelector('.room[open]')) back()
   else if (!$('seek').hidden) seekBar(false)
-  else if (ui.redo) {
+  else if (ui.board === 'remote') {
+    // 메인 대화에서 고치던 말과 짚은 곳은 그대로 둔다
+    if (undo()) $('airsay').focus()
+    else if (ui.spot && farSeat() !== MAIN) setSpot(null)
+    else if (!$('airstop').hidden && !event.repeat) halt()
+    else return
+  } else if (ui.redo) {
     undone()
     hint()
     $('input').focus()
@@ -70,18 +77,21 @@ export const calm = () => {
 }
 const HALT = 'Esc를 한 번 더 누르면 이 일을 멈춥니다.'
 function halt() {
-  if (halting !== ui.current) {
+  const far = ui.board === 'remote'
+  const at = far ? seatNow() : ui.current
+  if (halting !== at) {
     calm()
-    halting = ui.current
+    halting = at
     notice(HALT)
     cooling = setTimeout(calm, 5000)
     return
   }
   calm()
-  $('stop').click()
+  $(far ? 'airstop' : 'stop').click()
 }
 // 아테나 안에서 쓰는 단축키. 목록은 설정의 단축키에 있다.
 function seekAll() {
+  if (ui.board === 'remote' && !document.querySelector('.room[open]')) return findTalk()
   if (!$('find').checkVisibility({visibilityProperty: true})) {
     if (document.querySelector('.room[open]')) return
     leave()
@@ -93,7 +103,7 @@ function seekAll() {
 }
 export const keys = {
   KeyF: () => seekBar(true),
-  KeyN: () => $('new').click(),
+  KeyN: () => $(ui.board === 'remote' ? 'airnew' : 'new').click(),
   KeyK: seekAll,
   Comma: () => {
     if (!$('settings').open) $('prefs').click()

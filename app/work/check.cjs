@@ -331,9 +331,12 @@ module.exports = Base =>
           )
         }
         // unsure: 이름 칸이나 호칭 없이 찾은 애매한 말. 창에서 먼저 보이고, 교사가 풀지 않으면 가린 채 간다.
+        // 역사 인물로 보이는 이름. 가린 채 두고, 교사가 창에서 고른 것만 푼다
+        const historic = new Map((out.historic || []).map(({fake, ...seen}) => [fake, seen]))
         const shown = pairs
           .filter(p => p.kind !== this.guard.literalKind && !givenName.test(p.fake))
           .map(p => (out.unsure.includes(p.fake) ? {...p, unsure: true} : p))
+          .map(p => (historic.has(p.fake) ? {...p, historic: historic.get(p.fake)} : p))
         const stamp = this._seal(options, edited, read)
         const answered = new Set([...known.free, ...known.hide, ...hide, ...free, ...ignored, ...(work?.ignored || [])])
         const questions = (out.questions || []).filter(q => !answered.has(q.key || q.word))

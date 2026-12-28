@@ -167,6 +167,7 @@ class Works extends PARTS.reduce((base, part) => part(base), EventEmitter) {
       },
       torn: id => this._torn(id)
     })
+    this.rooms = new Map() // 원격 대화에 이은 일의 문서 도구 자리(dev/kit.cjs)
     this.tools = new Tools(readLists()) // 도구 목록은 묶을 때 적어 두었다. 없으면 도구를 켜서 묻는다
     // 보호를 끈 일의 작업 폴더
     this.folders = new Folders(path.join(data, '폴더 사본'), {
@@ -308,7 +309,7 @@ class Works extends PARTS.reduce((base, part) => part(base), EventEmitter) {
     this.lent = null // 확인 창이 빌려 쓰는, 미리 열어 둔 자리의 번호
     this.hub = new Hub(async (ask, who, gone) => {
       if (who === TIMED) return this.ring()
-      if (who === DEV) return this.door(ask) // 개발자 모드(dev/door.cjs)
+      if (who === DEV) return this.door(ask, gone) // 개발자 모드(dev/door.cjs)
       this.lines.get(who)?.hear?.()
       // 이미 가린 채로 돌려주는 글은 임시 이름표 정리 등 마지막 비동기 작업까지 끝난 뒤에 확인한다.
       const guarded = ['mask', 'past', 'list', 'duties', 'app', 'swap'].includes(ask.do) && this.get(who).protect
@@ -446,9 +447,9 @@ class Works extends PARTS.reduce((base, part) => part(base), EventEmitter) {
           this.unread.push(path.join(at, RESULTS))
       }
     }
-    if (!this.works.has(MAIN)) this.save(this._create({id: MAIN, session: null}, {title: '메인 대화'}))
+    if (!this.works.has(MAIN)) this.save(this._create({id: MAIN, session: null}, {title: '아테나'}))
     const main = this.get(MAIN)
-    main.title = '메인 대화' // 전에 첫 말을 고쳐 이름까지 바뀐 것을 되돌린다
+    main.title = '아테나' // 전에 첫 말을 고쳐 이름까지 바뀐 것을 되돌린다
     // 남은 AI 대화와 이름표는 엔진이 켜져야 지운다. 폴더와 함께 번호까지 없어지지 않게 적어 둔다(sweepUp).
     for (const id of gone)
       try {
@@ -561,7 +562,7 @@ class Works extends PARTS.reduce((base, part) => part(base), EventEmitter) {
       (file
         ? `학교 양식 창에 넣은 "${file.name}"의`
         : id === MAIN
-          ? '메인 대화의'
+          ? '아테나와 나눈 대화의'
           : `"${this.works.get(id)?.title || '지난'}" 일의`) +
       ' 이름표 파일이 깨져 이름을 확인할 수 없어 멈췄습니다. ' +
       (file

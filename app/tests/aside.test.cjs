@@ -228,7 +228,7 @@ test('메인 대화를 띄우면 시킨 일의 결과에 그 일의 제목이 �
   const at = '2026-01-01T00:00:00Z'
   list.set('main', {
     id: 'main',
-    title: '메인 대화',
+    title: '아테나',
     state: 'done',
     documents: [],
     messages: [

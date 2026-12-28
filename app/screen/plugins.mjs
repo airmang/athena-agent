@@ -290,6 +290,7 @@ export async function findPlugins(word) {
   }
 }
 // 모습. 자리마다 그림을 고르고 이름을 붙인다. 목록의 머리에는 아테나의 것만 보인다.
+export let faced = null // 켤 때 처음 받는 모습
 export async function drawLooks(named) {
   const [list, team] = await Promise.all([call('faces'), call('agents')])
   const me = list.find(face => face.seat === 'athena')
@@ -413,5 +414,5 @@ export function start() {
     )
   $('gemini').onclick = () =>
     quiet(call('askGemini').then(() => notice('부탁할 글을 복사했습니다. Gemini에 붙여 넣어 주세요.')))
-  quiet(drawLooks())
+  faced = quiet(drawLooks())
 }

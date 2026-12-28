@@ -9,26 +9,33 @@ const {isTool} = require('../results.cjs')
 const {MAIN, draftKind, newId, safe} = require('../work/common.cjs')
 const {untaken} = require('../work/messages.cjs')
 const {filesIn, isPaper} = require('./given.mjs')
+const {Kit} = require('./kit.cjs')
 
 const HEAD = '[아테나 문서]'
 const GIVEN = '자료: '
-const TAIL = /\n*\[아테나 문서\]\n([^]*)$/
+const SPOT = '짚은 곳: '
+const SAVE = '모두 선생님의 이 PC(device="user")에 있다.'
+// 서버가 연달아 보낸 말을 하나로 합치기도 하므로, 덧붙인 것의 끝 줄(SAVE)까지만 뗀다
+const TAIL = /\n*\[아테나 문서\]\n([^]*?\n모두 선생님의 이 PC\([^\n]*|[^]*$)/g
 const baseOf = where => String(where).split(/[\\/]/).pop()
 // 윈도가 따로 쓰는 이름(con.xlsx)은 파일이 되지 않는다
 const fit = name => safe(name).replace(/^(con|prn|aux|nul|com\d|lpt\d)(?=\.)/i, '$1_')
-// 보낸 말에서 아테나가 덧붙인 것을 떼어, 넣은 자료의 이름(given)만 남긴다
+// 보낸 말에서 아테나가 덧붙인 것을 떼어, 넣은 자료의 이름(given)과 문서에서 짚은 곳(spots)만 남긴다
 function split(said) {
   const given = []
+  const spots = []
   const text = said.replace(TAIL, (_, more) => {
-    for (const line of more.split('\n')) if (line.startsWith(GIVEN)) given.push(baseOf(line))
+    for (const line of more.split('\n'))
+      if (line.startsWith(GIVEN)) given.push(baseOf(line))
+      else if (line.startsWith(SPOT)) spots.push(line.slice(SPOT.length))
     return ''
   })
-  return {text, given}
+  return {text, given, spots}
 }
 
 class Papers {
   constructor(works, chat) {
-    Object.assign(this, {works, chat, turns: new Map()})
+    Object.assign(this, {works, chat, turns: new Map(), kit: new Kit(works, this)})
   }
   // 이 대화에 이은 일. 대화가 정리되어 번호가 바뀌어도 뿌리의 번호로 찾는다
   find(view) {
@@ -76,6 +83,21 @@ class Papers {
       done.catch(() => {})
     )
     return done
+  }
+  #still(gone = false) {
+    if (this.works.moving || this.works.closing || gone)
+      throw new WorkError('아테나가 자료를 옮기거나 끝내는 중이라 하지 않았다. 잠시 뒤 다시 한다.')
+  }
+  // 에이전트가 이 일의 폴더에서 문서 도구를 쓴다
+  using(work, job) {
+    return this.#inTurn(work, () => {
+      const {works} = this
+      this.#still(!works.works.has(work.id))
+      return this.#busy(work, job)
+    })
+  }
+  busy(work) {
+    return this.chat.views().some(view => view.running && this.find(view) === work)
   }
   // 답이 끝났거나 대화를 열었다. 지난번에 본 뒤로 새로 준 문서와, 결과 폴더에 저장한 것을 거둔다
   // 전에 끝난 답의 파일은 저절로 받지 않는다. 그사이 선생님이 고친 문서를 옛것으로 덮지 않는다
@@ -222,11 +244,15 @@ class Papers {
     }
   }
   // 말을 보내기 전. 넣은 자료의 사본과, 선생님이 고친 문서의 최신 버전을 에이전트가 볼 폴더에 두고 그 자리를 말 끝에 적는다
-  async pack(view, text, files = []) {
-    if (!files.length && !this.find(view)) return text
+  // spot: 선생님이 문서에서 짚은 곳(화면의 ui.spot)과 그 문서의 일(work)
+  async pack(view, text, files = [], spot = null) {
+    if (!files.length && !spot && !this.find(view)) return text
     const work = this.open(view)
     // 일하는 중에 보탠 말이면 쓰고 있는 문서를 건드리지 않는다
     const {running} = view
+    if (running && spot)
+      throw new WorkError('에이전트가 일하는 중에는 짚은 곳을 보내지 않습니다. 답이 끝난 뒤에 다시 보내 주세요.')
+    if (running && !files.length) return text // 도는 도구를 기다리지 않고 바로 보탠다
     if (!running) {
       await this.gather(view) // 아직 거두지 않은 결과를 덮지 않는다
       const held = this.works._held(work)
@@ -235,19 +261,22 @@ class Papers {
     }
     const lines = await this.#inTurn(work, async () => {
       this.works.absorb(work)
-      const taken = this.#take(work, files)
+      // 다른 PC에서 옮겨 온 일에는 폴더가 아직 없다
+      fs.mkdirSync(this.works.desk(work, RESULTS), {recursive: true})
       if (!running) this.#renew(work)
+      const spots = spot ? await this.#spots(work, spot) : []
+      const taken = this.#take(work, files) // 짚은 곳이 맞지 않아 보내지 않을 말의 자료는 두지 않는다
       view.telling = running ? [] : (work.remote.edited || []).filter(name => work.desk.files[name])
       const edited = view.telling.map(name => this.works.desk(work, RESULTS, work.desk.files[name].name))
       this.works.save(work, work.updated)
-      return [...taken.map(at => GIVEN + at), ...edited.map(at => `선생님이 고친 문서: ${at}`)]
+      return [...taken.map(at => GIVEN + at), ...edited.map(at => `선생님이 고친 문서: ${at}`), ...spots]
     })
     if (!lines.length) return text
     return [
       `${text}\n`,
       HEAD,
       ...lines,
-      `모두 선생님의 이 PC(device="user")에 있다. 고치거나 새로 만든 문서는 이 PC의 이 폴더에 저장한다: ${this.works.desk(work, RESULTS)}`
+      `${SAVE} 고치거나 새로 만든 문서는 이 PC의 이 폴더에 저장한다: ${this.works.desk(work, RESULTS)}`
     ].join('\n')
   }
   // 서버가 말을 받았다. 그 말로 알린 고친 문서는 다시 알리지 않는다
@@ -268,7 +297,6 @@ class Papers {
     const at = works.folder(work, SOURCES)
     const desk = works.desk(work, SOURCES)
     fs.mkdirSync(desk, {recursive: true})
-    fs.mkdirSync(works.desk(work, RESULTS), {recursive: true})
     return files.map(file => {
       if (fs.statSync(file).isDirectory()) return file
       const mark = hash(file)
@@ -287,6 +315,33 @@ class Papers {
       return path.join(desk, name)
     })
   }
+  // 짚은 곳마다 한 줄. 자리는 아테나의 문서 도구가 쓰는 이름 그대로이고, 세특이면 누구의 칸인지도 적는다
+  async #spots(work, spot) {
+    const {works} = this
+    const moved = '문서가 그사이 바뀌었습니다. 다시 선택해 주세요.'
+    if (spot.work !== work.id) throw new WorkError(moved)
+    const doc = works._doc(work, spot.document)
+    const latest = doc.versions.at(-1)
+    if (latest.n !== spot.version) throw new WorkError(moved)
+    if (latest.localRoster)
+      throw new WorkError('명단을 채운 문서는 AI에게 보내지 않습니다. 선택한 곳을 직접 고쳐 주세요.')
+    const at = works.desk(work, RESULTS, work.desk.files[doc.name]?.name || doc.name)
+    if (!fs.existsSync(at)) put(works.folder(work, VERSIONS, latest.file), at)
+    const book = /\.xlsx$/i.test(doc.name) && (await document({do: 'setuk', path: at}))
+    if (works._doc(work, spot.document).versions.at(-1) !== latest) throw new WorkError(moved) // 읽는 사이 고쳤다
+    const rows = book.setuk?.rows || []
+    // 화면은 시트를 차례로 부르고(0!B3), 엑셀 도구는 이름으로 부른다
+    const named = ref => (book ? ref.replace(/^\d+/, n => book.sheets[n]) : ref)
+    const line = ref => ref.replace(/![A-Z]+(?=\d+$)/, '!')
+    return [
+      ...[spot, ...(spot.more || [])].map(p => {
+        const row = rows.find(r => line(r.spot) === line(p.spot))
+        const who = row && `${row['학번']} ${row['이름']} 학생, `
+        return `${SPOT}${who || ''}${named(p.spot)} | ${JSON.stringify(p.text)}`
+      }),
+      `짚은 곳은 이 문서에 있다(자리 | 지금 글): ${at}. 기본은 짚은 곳만 고친다. 그 때문에 다른 자리의 글이나 숫자가 틀리게 되면 함께 고치고 알린다.`
+    ]
+  }
   // 고친 문서를 놓고, 에이전트에게 아직 알리지 않은 것(remote.edited)으로 적는다
   #renew(work) {
     const {works} = this
@@ -302,14 +357,19 @@ class Papers {
       work.remote.edited = [...new Set([...(work.remote.edited || []), doc.name])]
     }
   }
-  // 이 PC에서 명령을 돌리는 에이전트가 묻는, 문서를 둘 자리. session: 그 명령을 부탁한 대화
-  place(session) {
+  // 이 PC에서 명령을 돌리는 에이전트의 일. session: 그 명령을 부탁한 대화
+  workOf(session) {
     const view = this.chat.viewOf(session)
     if (!view?.key)
       throw new WorkError(
         '어느 대화인지 알 수 없다. 만든 문서는 답에 MEDIA:경로로 붙여 주면 아테나의 문서 칸에 들어간다.'
       )
-    const work = this.open(view)
+    this.#still()
+    return this.open(view)
+  }
+  // 문서를 둘 자리
+  place(session) {
+    const work = this.workOf(session)
     for (const name of [SOURCES, RESULTS]) fs.mkdirSync(this.works.desk(work, name), {recursive: true})
     return `받은 자료: ${this.works.desk(work, SOURCES)}
 만든 문서를 저장할 곳: ${this.works.desk(work, RESULTS)}

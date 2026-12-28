@@ -88,7 +88,7 @@ function noteOf(kind, title, body) {
 // 데스크톱과 아테나가 말에 덧붙여 저장한 것을 떼고, 붙인 그림은 파일로 따로 준다
 function meOf(said) {
   const files = []
-  const {text: bare, given} = split(said)
+  const {text: bare, given, spots} = split(said)
   const text = bare
     .replace(/(^|\n)--- (Attached Context|Context Warnings) ---\s*\n[^]*$/, '')
     .replace(
@@ -101,7 +101,7 @@ function meOf(said) {
     .replace(/^\[screenshot\]$/gm, files.length ? '' : '[그림]')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
-  return {text, files, given}
+  return {text, files, given, spots}
 }
 // 서버의 기록을 화면의 줄로. who: me 선생님, remote, note 앱이나 서버가 남긴 알림
 function rowsOf(messages) {
@@ -195,7 +195,9 @@ class Chat extends EventEmitter {
     this.device = null // 이 PC에서 일하기(device.cjs). dev.cjs가 넣는다
     Object.assign(this, {gate, Client, state: 'off', why: '', profile: '', view: blank(null, ''), tries: 0})
     this.roots = new Map() // 정리되어 번호가 바뀐 대화의 번호: 뿌리의 번호
+    this.parting = new Set() // 보관하는 중인 대화. 그사이 열어도 말을 보내지 않는다
     this.projects = [] // 마지막으로 받은 프로젝트
+    this.targets = [] // 대화를 옮겨 넣을 수 있는 프로젝트. 폴더로 저절로 묶인 것은 아니다
     this.offers = [] // 마지막으로 받은 모델 목록
     this.away = new Map() // 답이 나오는 동안 떠나 둔 대화. 세션의 번호: view. 그 답을 계속 받아 둔다
     this.doubts = new Map() // 갔는지 모르는 말. 세션의 번호: {text, files, sub, sought, place}
@@ -206,6 +208,7 @@ class Chat extends EventEmitter {
     this.profile = profile
     this.main = null
     this.projects = []
+    this.targets = []
     this.roots.clear()
     this.away.clear()
     this.view = blank(null, this.place)
@@ -306,9 +309,13 @@ class Chat extends EventEmitter {
     if (this.rootOf(this.view) === root) return
     return this.open([...this.roots].findLast(([, from]) => from === root)?.[0] || root, title)
   }
-  // 이 앱이 붙어 있는 대화. session: 지금 연결에서 부르는 번호나 저장된 번호
+  // 이 앱이 붙어 있는 대화
+  views() {
+    return [this.view, ...this.away.values()]
+  }
+  // session: 지금 연결에서 부르는 번호나 저장된 번호
   viewOf(session) {
-    return [this.view, ...this.away.values()].find(view => session && [view.id, view.key].includes(session))
+    return this.views().find(view => session && [view.id, view.key].includes(session))
   }
 
   // 이 에이전트의 메인 대화. 데스크톱처럼 제목으로 묻는다. 없으면 만들지 않는다
@@ -327,14 +334,15 @@ class Chat extends EventEmitter {
   }
   // 헤르메스가 프로젝트로 묶어 둔 대화. 대화가 없는 프로젝트는 뺀다
   async #projects() {
-    if (this.state !== 'on') return this.projects
+    if (this.state !== 'on') return null
     const {projects = []} = await this.client.request(
       'projects.tree',
       {profile: this.profile, preview_limit: MOST}, // 찾기가 모두 보게 제목까지 다 받는다
       60000
     )
     for (const p of projects) this.#rooted(p.previewSessions || [])
-    return projects
+    const targets = projects.filter(p => !p.isNoProject && !p.isAuto).map(p => ({id: p.id, name: p.label}))
+    const got = projects
       .filter(p => !p.isNoProject && p.sessionCount)
       .map(p => ({
         id: p.id,
@@ -343,6 +351,7 @@ class Chat extends EventEmitter {
         keys: p.sessionIds || [],
         rows: (p.previewSessions || []).map(lineOf)
       }))
+    return {got, targets}
   }
   // 세션 목록. 예약으로 저절로 돈 것은 뺀다(데스크톱의 최근 목록과 같다). 프로젝트에 든 대화는 projects에만 있다
   async list(offset = 0) {
@@ -362,7 +371,7 @@ class Chat extends EventEmitter {
       offset ? null : this.#projects().catch(error => console.error(error.message))
     ])
     if (place !== this.place) return this.list() // 받는 사이 다른 에이전트로 바꾸었다
-    if (projects) this.projects = projects
+    if (projects) Object.assign(this, {projects: projects.got, targets: projects.targets})
     this.#rooted(sessions)
     const inside = new Set(this.projects.flatMap(p => p.keys))
     if (main) this.main = main
@@ -424,7 +433,9 @@ class Chat extends EventEmitter {
   }
   // 이 앱이 붙어 있는 대화 가운데 일하는 중인 것
   #busy() {
-    return [this.view, ...this.away.values()].filter(view => view.running && view.key).map(view => view.key)
+    return this.views()
+      .filter(view => view.running && view.key)
+      .map(view => view.key)
   }
   async open(key, title = '') {
     this.#leave()
@@ -582,7 +593,8 @@ class Chat extends EventEmitter {
     this.#show()
   }
   // 서버는 대화의 판 번호가 맞을 때만 고친다. 어긋나면 지금 번호를 알려 주니 그것으로 한 번 다시 한다
-  async #mutate(view, operation, payload) {
+  // again: 그새 판이 바뀌어 거절되었을 때, 다시 하기 전에 볼 것
+  async #mutate(view, operation, payload, again = () => {}) {
     const ask = () =>
       this.client.request(
         'session.mutate',
@@ -600,14 +612,62 @@ class Chat extends EventEmitter {
       if (Number.isInteger(revision)) view.rev = revision
       if (Number.isInteger(gen)) view.gen = gen
     }
-    const got = await ask().catch(error => {
+    const got = await ask().catch(async error => {
       const {data = {}} = error
       if (!['revision_conflict', 'stale_generation'].includes(data.reason)) throw error
       kept(data)
+      await again()
       return ask()
     })
     kept(got)
     return got
+  }
+  // 목록의 대화를 고친다. 열어 두지 않은 대화도 된다
+  async #change(key, operation, payload, no) {
+    const view = this.views().find(v => v.id && v.key === key) || {id: key}
+    await this.#mutate(view, operation, payload).catch(error => {
+      throw refused(error, no)
+    })
+    this.emit('list')
+    return view
+  }
+  async rename(key, title) {
+    const view = await this.#change(
+      key,
+      'rename',
+      {title},
+      '이름을 바꾸지 못했습니다. 보관한 것까지 같은 이름의 대화가 있으면 바꿀 수 없습니다.'
+    )
+    view.title = title
+    this.#show()
+  }
+  // 목록에서만 치운다. 서버의 기록은 남고, 헤르메스 데스크톱의 보관함에서 꺼낸다
+  async archive(key) {
+    const view = this.views().find(v => v.key === key)
+    if (view?.running || view?.sending || view?.waits.length)
+      throw new WorkError('에이전트가 일하는 중입니다. 답이 끝난 뒤에 다시 해 주세요.')
+    this.parting.add(key)
+    try {
+      await this.#change(key, 'archive', {archived: true}, '보관하지 못했습니다.')
+    } finally {
+      this.parting.delete(key)
+    }
+    if (this.view.key === key) this.fresh()
+  }
+  // project: 프로젝트의 번호. 없으면 프로젝트에서 뺀다
+  move(key, project) {
+    const project_membership = project ? {state: 'assigned', project_id: project} : {state: 'detached'}
+    return this.#change(key, 'sidebar', {project_membership}, '옮기지 못했습니다.')
+  }
+  // 보고 있는 대화를 이 답까지 복사해 새 대화로 연다
+  async branch(n, through) {
+    const {view} = this
+    if (n !== view.n || !view.id) throw new WorkError('그새 다른 대화로 바뀌었습니다.')
+    const got = await this.#mutate(view, 'branch', {through_message_id: through}).catch(error => {
+      throw refused(error, '새 대화로 복사하지 못했습니다.')
+    })
+    this.emit('list')
+    if (view === this.view) return this.open(got.branched_session_id, '')
   }
   // 서버가 이 모델로 바꿔도 되는지 되물었다
   #doubtful(view, {model, provider}, {confirm, confirm_message: text}) {
@@ -650,7 +710,8 @@ class Chat extends EventEmitter {
 
   // n: 화면이 보고 있던 대화. 그새 바뀌었으면 보내지 않는다
   // files: 이 PC의 자료(papers.cjs)
-  async send(n, text, files = []) {
+  // from: 고쳐서 다시 보내는 앞의 말 {n: 번호, end: 고치기 시작한 때의 끝}. 그 말부터 뒤를 지우고 보낸다
+  async send(n, text, files = [], spot = null, from = null) {
     text = String(text || '').trim()
     if (!text) return
     if (/^\/new$/i.test(text)) return this.fresh()
@@ -662,15 +723,18 @@ class Chat extends EventEmitter {
     if (view.key && !view.id)
       throw new WorkError('이 대화를 열지 못해 보내지 않았습니다. 왼쪽 목록에서 대화를 다시 눌러 주세요.')
     if (this.doubts.has(view.key)) throw new WorkError('앞에 보낸 말이 갔는지 먼저 정해 주세요.')
+    if (this.parting.has(view.key)) throw new WorkError('보관하는 중이라 보내지 않았습니다.')
+    if (from && (view.running || view.waits.length))
+      throw new WorkError('에이전트가 일하는 중입니다. 답이 끝난 뒤에 다시 보내 주세요.')
     view.note = ''
     view.sending = true // 보내는 사이 다른 대화로 가도 이 답을 받는다
     try {
-      await this.#send(view, client, text, files)
+      await this.#send(view, client, text, files, spot, from)
     } finally {
       view.sending = false
     }
   }
-  async #send(view, client, text, files) {
+  async #send(view, client, text, files, spot, from) {
     if (!view.id)
       await this.#inLine(view, async () => {
         if (view.id) return
@@ -695,8 +759,15 @@ class Chat extends EventEmitter {
       if (!text) return
     }
     if (this.client !== client) throw new WorkError('그새 연결이 바뀌어 보내지 않았습니다. 다시 보내 주세요.')
-    const mine = {text, files} // 갔는지 모르면 쓰던 그대로 돌려준다
-    if (this.papers) text = await this.papers.pack(view, text, files)
+    // 갔는지 모르면 쓰던 그대로 돌려준다. 짚은 곳은 그새 바뀔 수 있어 어디였는지만 글로 남긴다
+    const at = spot ? `("${spot.document}"의 ${[spot, ...(spot.more || [])].map(p => p.spot).join(', ')}) ` : ''
+    const mine = {text: at + text, files}
+    if (this.papers) text = await this.papers.pack(view, text, files, spot)
+    if (from) {
+      await this.#rewind(view, from).catch(error => {
+        throw refused(error, '앞의 말을 지우지 못해 보내지 않았습니다.')
+      })
+    }
     const sub = randomUUID()
     const params = this.#params(view, {text})
     try {
@@ -717,13 +788,31 @@ class Chat extends EventEmitter {
       view.waits = view.waits.filter(w => w.sub !== sub)
       const said = error.name === 'JsonRpcGatewayError' || Number.isInteger(error.code)
       if (!said || error.data?.reason === 'SESSION_OWNER_UNCONFIRMED') {
-        this.doubts.set(view.key, {...mine, sub, sought: false, place: view.place})
+        this.doubts.set(view.key, {...mine, cut: Boolean(from), sub, sought: false, place: view.place})
         this.emit('list')
         return this.#show()
       }
       this.#show()
-      throw refused(error, '서버가 이 말을 받지 않았습니다.')
+      throw Object.assign(refused(error, '서버가 이 말을 받지 않았습니다.'), {cut: Boolean(from)})
     }
+  }
+  // 이 말부터 뒤를 지운다. 다른 곳에서 더 나눈 말이 있으면 지우지 않고 그 말을 먼저 보인다
+  async #rewind(view, {n, end}) {
+    const same = async () => {
+      await this.#reload(view)
+      if (view.kept.at(-1)?.id === end) return
+      if (view === this.view) this.emit('view', this.shown())
+      const why = '그새 이 대화에 새 말이 더해져 보내지 않았습니다. 대화를 확인하고 다시 보내 주세요.'
+      throw Object.assign(new WorkError(why), {end: view.kept.at(-1)?.id})
+    }
+    await same()
+    await this.#mutate(view, 'rewind', {target_message_id: n}, same)
+    view.heard = []
+    this.#fill(
+      view,
+      view.kept.filter(m => m.id < n)
+    )
+    this.#show()
   }
   // 빗금으로 시작하는 명령(/status, 스킬 이름). 답은 알림으로 보이고, 에이전트에게 할 말이 되는 것은 그 말을 돌려준다
   async #command(view, text) {
@@ -1030,6 +1119,8 @@ class Chat extends EventEmitter {
     delete rest.heard
     return {
       ...rest,
+      end: kept?.at(-1)?.id,
+      edits: Boolean(this.canonical), // 옛 방식의 서버에서는 이름 바꾸기와 고쳐 보내기를 하지 않는다
       // 알림은 그때 마지막이던 기록 뒤에 끼운다
       rows: heard.length
         ? [

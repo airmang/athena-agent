@@ -41,7 +41,7 @@ put('home/works/main/work.json', {
   documents: [],
   created: now,
   updated: now,
-  title: '메인 대화'
+  title: '아테나'
 })
 put('home/works/00000009/판/계획서.html/1.html', docHtml)
 put('home/works/00000009/결과/계획서.html', docHtml)
@@ -494,10 +494,10 @@ try {
   await page.waitForTimeout(200)
   const mainFound = await page.evaluate(() => {
     const text = document.getElementById('works').textContent
-    return text.includes('메인 대화')
+    return text.includes('간식비')
   })
   check('5. #find 통합 찾기에서 메인 대화 내용이 검색된다', () => {
-    assert.equal(mainFound, true, '메인 대화가 검색 결과에 없음')
+    assert.equal(mainFound, true, '아테나와의 대화가 검색 결과에 없음')
   })
   await page.fill('#find', '')
 

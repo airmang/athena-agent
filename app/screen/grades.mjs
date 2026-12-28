@@ -523,7 +523,7 @@ export const askedBox = now =>
           type: 'button',
           onclick: () =>
             quiet(
-              call('scoreAsked', {id: now.id, name, no}).then(async ({done, left}) => {
+              call('scoreAsked', {id: now.id, name, no, seen: list}).then(async ({done, left}) => {
                 if (left.length)
                   notice(
                     `점수 ${done}개를 정했습니다. 답안이나 기준이 그새 바뀌어 정하지 않은 것: ${left.join(', ')}`,

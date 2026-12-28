@@ -1,6 +1,6 @@
 {
   "name": "school-agent",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "private": true,
   "description": "아테나. 교사가 말로 학교 업무를 맡기는 데스크톱 에이전트",
   "license": "AGPL-3.0-or-later",
@@ -22,6 +22,7 @@
     "pack:exe-beta": "node app/verify-bundle.mjs --beta && electron-builder --win --publish never --config app/installer-beta.yml",
     "pack:beta": "node app/verify-bundle.mjs --beta && electron-builder --win --publish never --config app/store-beta.yml",
     "app": "npm start",
+    "show": "electron app/tests/show.cjs",
     "test": "node --test \"app/tests/*.test.*js\" && uv run --directory app/engine python -m pytest -q",
     "test:app": "npm test",
     "format": "eslint app --fix && prettier --write . && uvx ruff@0.16.9 format app aegis",

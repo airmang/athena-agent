@@ -109,7 +109,7 @@ async function drawPaper() {
 }
 function draw() {
   const names = [TALK, ...now.documents.map(d => d.name)]
-  $('title').textContent = now.id === 'main' ? '메인 대화' : now.title
+  $('title').textContent = now.id === 'main' ? '아테나' : now.title
   $('project').textContent = now.project || ''
   const held = document.activeElement?.closest('#tabs button')
   $('tabs').replaceChildren(
@@ -173,6 +173,8 @@ aside.onChanged(() => {
   }, 100)
 })
 $('open').onclick = () => aside.open().catch(() => {})
-load().catch(error => {
-  $('title').textContent = error.message
-})
+load()
+  .catch(error => {
+    $('title').textContent = error.message
+  })
+  .finally(() => delete document.documentElement.dataset.wait)

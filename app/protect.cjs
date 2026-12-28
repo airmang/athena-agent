@@ -30,7 +30,9 @@ function turn(work, on, said = SAID[on]) {
   // 켠 메인에서 가렸던 이름이 든 말은 끈 일에 넘기지 않는다(work/talk.cjs의 tell). 줄에 선 뒤 꺼도 같다
   if (!on && work.queued)
     work.queued = work.queued.map(q =>
-      q.veiled ? {...q, held: '보호를 켠 메인 대화의 가린 이름이 든 말이라, 보호를 끈 이 일에는 전하지 않았습니다.'} : q
+      q.veiled
+        ? {...q, held: '보호를 켠 아테나와의 대화에서 가린 이름이 든 말이라, 보호를 끈 이 일에는 전하지 않았습니다.'}
+        : q
     )
   if (typeof work.messages.at(-1)?.shield === 'boolean')
     work.messages.pop() // 말하기 전에 도로 바꿨다
@@ -165,6 +167,6 @@ function forgotten(main, at = new Date()) {
   )
   return main.protect === false && last.toDateString() !== at.toDateString() && at - last > 4 * 3600000
 }
-const AGAIN = '날이 바뀌어 메인 대화의 개인정보 보호를 다시 켰습니다. 앞에서 나눈 말도 가려서 잇습니다.'
+const AGAIN = '날이 바뀌어 아테나와의 대화에서 개인정보 보호를 다시 켰습니다. 앞에서 나눈 말도 가려서 잇습니다.'
 
 module.exports = {turn, learn, swap, unseen, forgotten, AGAIN}

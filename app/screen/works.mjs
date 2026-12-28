@@ -38,9 +38,30 @@ import {pad} from './board.mjs'
 export let naming = false // 지난 일의 이름을 고치는 중. 그동안 목록을 다시 그리지 않는다
 // 맨 위에 고정한 일. 이 PC의 화면 설정으로 기억한다(영역 넓이와 같은 자리).
 // 교사가 "새 일"로 직접 열고 프로젝트에 넣지 않은 것
-const DIRECT = Symbol('직접 연 대화')
+const DIRECT = Symbol('직접 연 일')
 const direct = w => !w.timed && !w.messages[0]?.via
 const ACTIVE = Symbol('진행 중')
+// 맨 위의 아테나 줄과 그 아래에 잇는 바로가기. 일은 제 묶음에 그대로 있고, 고정이나 옮기기는 거기서 한다
+const ERRANDS = Symbol('아테나')
+// 아테나가 시킨 일 가운데 하는 중이거나 선생님이 처리할 것이 남은 것, 그리고 마지막 말로 시킨 것. 열어 보았다고 자리를
+// 바꾸지 않는다
+const errandsOf = main => {
+  const turn = main.messages.findLast(m => m.who === 'teacher')?.at
+  const told = main.messages.filter(m => m.who === 'told')
+  const ids = new Set(told.map(m => m.work))
+  const fresh = new Set(told.filter(m => m.turn === turn).map(m => m.work))
+  return ui.works.filter(
+    w =>
+      ids.has(w.id) &&
+      !w.timed &&
+      !stashed(w) &&
+      (w.state === 'working' ||
+        w.queued?.length ||
+        w.documents.some(d => d.pending) ||
+        fresh.has(w.id) ||
+        ui.held.some(x => x.w.id === w.id))
+  )
+}
 export const LOOSE = Symbol('프로젝트 없음')
 const PINNED = Symbol('고정') // 프로젝트 이름이 "고정"이어도 섞이지 않는다
 export const pins = new Set(
@@ -475,9 +496,9 @@ export function drawWorks() {
         ? [el('small', '못 보냄', {className: 'fail'})]
         : [])
   )
-  $('main').replaceChildren(
-    '대화',
-    ...(toCheck(MAIN)
+  // 메뉴와 목록의 아테나에 함께 보인다
+  const mainMark = () =>
+    toCheck(MAIN)
       ? [el('small', '살피는 중', {title: toCheck(MAIN), className: 'new'})]
       : missed.has(MAIN)
         ? [el('small', '못 보냄', {className: 'fail'})]
@@ -487,13 +508,15 @@ export function drawWorks() {
             ? [el('small', '새 답', {className: 'new'})]
             : main?.protect === false
               ? [el('small', '보호 끔')]
-              : [])
-  )
+              : []
+  $('main').replaceChildren('아테나', ...mainMark())
   // 흔한 말로 수백 개가 맞으면 다 그리느라 타자가 밀린다
   const every = ui.works.filter(w => w !== main && !w.remote && has(w))
   const found = words.length && wide !== $('find').value ? every.slice(0, 60) : every
   const rest = every.slice(found.length)
   const mainHit = words.length > 0 && main && has(main)
+  const errands = main && !words.length ? errandsOf(main) : []
+  if (main && (mainHit || !words.length)) groups.set(ERRANDS, errands)
   for (const key of [PINNED, DIRECT]) if (found.some(w => groupOf(w) === key)) groups.set(key, [])
   for (const w of found) {
     const key = groupOf(w)
@@ -513,27 +536,64 @@ export function drawWorks() {
     groups.delete(ARCHIVED)
     groups.set(ARCHIVED, list)
   }
-  const mainRow = mainHit
-    ? [
-        el('h3', '메인 대화'),
-        (() => {
-          const b = el('button', '', {type: 'button', title: when(main.updated), onclick: () => go(MAIN)})
-          b.setAttribute('aria-current', !room && ui.current === MAIN && !ui.board && !ui.paged)
-          b.dataset.id = MAIN
-          b.append(el('b', '메인 대화'), el('span', dated(main)), ...passage(main))
-          return b
-        })()
-      ]
-    : []
+  const mainRow = () => {
+    const b = el('button', '', {type: 'button', title: when(main.updated), onclick: () => go(MAIN)})
+    b.setAttribute('aria-current', !room && ui.current === MAIN && !ui.board && !ui.paged)
+    b.dataset.id = MAIN
+    b.append(
+      el('b', '아테나'),
+      el('span', main.messages.length ? dated(main) : ''),
+      ...passage(main),
+      ...(words.length ? [] : mainMark())
+    )
+    return b
+  }
+  const markOf = w => {
+    const asks = asksOf(w).length
+    return toCheck(w.id)
+      ? [el('small', toCheck(w.id), {className: 'new'})]
+      : missed.has(w.id)
+        ? [el('small', MISSED, {className: 'fail'})]
+        : kept[w.state]
+          ? [
+              el(
+                'small',
+                w.state === 'working' ? brief(w.status) : (w.state === 'failed' && w.fail?.short) || kept[w.state],
+                {className: w.state === 'failed' ? 'fail' : ''}
+              )
+            ]
+          : asks
+            ? [el('small', `정할 것 ${asks}개`, {className: 'ask-left'})]
+            : planned(w)
+              ? [el('small', '계획을 세웠습니다', {className: 'ask-left'})]
+              : isNew(w)
+                ? [el('small', '새 답', {className: 'new'})]
+                : []
+  }
+  // short: 아테나 아래의 바로가기. 보는 일이면 제 묶음의 줄 대신 이 줄을 짚는다
+  const workRow = (w, short) => {
+    const button = el('button', '', {
+      type: 'button',
+      title: `${w.title}\n${when(w.updated)}`,
+      className: short ? 'errand' : '',
+      onclick: () => go(w.id)
+    })
+    button.setAttribute('aria-current', !room && w.id === ui.current && (short || !errands.includes(w)))
+    button.dataset[short ? 'errand' : 'id'] = w.id
+    button.append(
+      el('b', w.title),
+      el('span', `${w.protect === false ? '보호 끔 · ' : ''}${dated(w)}`),
+      ...passage(w),
+      ...markOf(w)
+    )
+    return button
+  }
   const mine = ui.works.find(w => w.id === ui.current)
   const group = mine && groupOf(mine)
   const row = () => $('works').querySelector('[aria-current=true]')
   const followed = sat.id === ui.current && sat.group !== group && inList(row())
   $('works').replaceChildren(
-    ...(groups.size || mainHit
-      ? []
-      : [el('p', words.length ? '찾는 말이 들어간 일이 없습니다.' : '맡기신 일이 프로젝트별로 여기에 쌓입니다.')]),
-    ...mainRow,
+    ...(words.length && !groups.size ? [el('p', '찾는 말이 들어간 일이 없습니다.')] : []),
     ...[...groups].flatMap(([name, list]) => {
       // 프로젝트마다 최근 3개만 보인다. 보고 있는 일, 하는 중이거나 끝내지 못한 일은 늘 보인다. 보관한 일은 아직 보지
       // 않은 답이나 실패가 있을 때만 보인다.
@@ -548,8 +608,8 @@ export function drawWorks() {
       const left = rest.reduce((sum, w) => sum + asksOf(w).length, 0)
       const label = typeof name === 'symbol' ? name.description : name
       return [
-        groupHead(name),
-        ...(list.length
+        name === ERRANDS ? mainRow() : groupHead(name),
+        ...(list.length || name === ERRANDS
           ? []
           : [
               el(
@@ -561,40 +621,8 @@ export function drawWorks() {
               )
             ]),
         ...seen.flatMap((w, n) => {
-          const button = el('button', '', {
-            type: 'button',
-            title: `${w.title}\n${when(w.updated)}`,
-            onclick: () => go(w.id)
-          })
-          const asks = asksOf(w).length
-          button.setAttribute('aria-current', !room && w.id === ui.current)
-          button.dataset.id = w.id
-          button.append(
-            el('b', w.title),
-            el('span', `${w.protect === false ? '보호 끔 · ' : ''}${dated(w)}`),
-            ...passage(w),
-            ...(toCheck(w.id)
-              ? [el('small', toCheck(w.id), {className: 'new'})]
-              : missed.has(w.id)
-                ? [el('small', MISSED, {className: 'fail'})]
-                : kept[w.state]
-                  ? [
-                      el(
-                        'small',
-                        w.state === 'working'
-                          ? brief(w.status)
-                          : (w.state === 'failed' && w.fail?.short) || kept[w.state],
-                        {className: w.state === 'failed' ? 'fail' : ''}
-                      )
-                    ]
-                  : asks
-                    ? [el('small', `정할 것 ${asks}개`, {className: 'ask-left'})]
-                    : planned(w)
-                      ? [el('small', '계획을 세웠습니다', {className: 'ask-left'})]
-                      : isNew(w)
-                        ? [el('small', '새 답', {className: 'new'})]
-                        : [])
-          )
+          const button = workRow(w, name === ERRANDS)
+          if (name === ERRANDS) return [button]
           // 오른쪽 단추: 이름 바꾸기와 지우기. 이름은 그 자리에서 고치고 Enter로 정한다.
           const menu = async () => {
             const pick = await call('workMenu', {id: w.id, pinned: pins.has(w.id), archived: stash.has(w.id)}).catch(
@@ -679,6 +707,9 @@ export function drawWorks() {
             ...(w.id === ui.current && w.documents.some(layered) ? [versionBox(w)] : [])
           ]
         }),
+        ...(name === ERRANDS && groups.size === 1 && !words.length
+          ? [el('p', '맡기신 일이 프로젝트별로 여기에 쌓입니다.')]
+          : []),
         ...(rest.length || (all && !words.length && (list.length > 3 || name === ARCHIVED) && name !== PINNED)
           ? [
               el(

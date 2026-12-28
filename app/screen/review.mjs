@@ -266,6 +266,7 @@ export function review(
       box.querySelector('table').replaceChildren()
       box.querySelector('.unsure').replaceChildren()
       box.querySelector('.unsure').hidden = true
+      box.querySelector('.historic').hidden = true
       box.querySelector('.find').value = ''
     }
     const done = (value, back = true) => {
@@ -326,6 +327,85 @@ export function review(
           look()
         },
         '되돌리기'
+      )
+    }
+    // 역사 인물로 보여 모아 둔 이름. 같은 이름의 학생일 수 있어 처음에는 아무것도 고르지 않고, 고른 것만 푼다.
+    const picked = new Set()
+    const drawHistoric = pairs => {
+      const list = box.querySelector('.historic')
+      const people = pairs.filter(p => p.historic)
+      for (const word of picked) if (!people.some(p => p.real === word)) picked.delete(word)
+      list.hidden = !people.length
+      const go = el('button', '', {
+        type: 'button',
+        onclick: () => {
+          // 다시 살피는 동안 또 눌러도 같은 이름을 두 번 풀지 않는다
+          const words = [...picked].filter(word => !free.includes(word))
+          picked.clear()
+          free.push(...words)
+          const undo = () => {
+            for (const word of words) if (free.includes(word)) free.splice(free.indexOf(word), 1)
+            discard(seat)
+            flush(seat)
+            look()
+          }
+          last = {words, reals: pairs.map(p => p.real), undo}
+          drawHistoric(pairs.filter(p => !free.includes(p.real)))
+          notice(`${words.length}개를 가리지 않기로 했습니다.`, 'here', undo, '되돌리기')
+          look()
+        }
+      })
+      const every = el('button', '', {
+        type: 'button',
+        onclick: () => {
+          const all = picked.size < people.length
+          for (const p of people) all ? picked.add(p.real) : picked.delete(p.real)
+          for (const input of list.querySelectorAll('input')) input.checked = all
+          count()
+        }
+      })
+      const count = () => {
+        go.textContent = picked.size ? `고른 ${picked.size}개 가리지 않기` : '고른 이름 가리지 않기'
+        go.disabled = !picked.size
+        every.textContent = picked.size < people.length ? '모두 고르기' : '모두 고르지 않기'
+      }
+      const names = el('ul')
+      names.append(
+        ...people.map(({real, historic}) => {
+          const row = el('li')
+          const label = el('label')
+          const line = el('span')
+          line.append(
+            el('b', real),
+            ...(historic.count > 1 ? [` ${historic.count}곳`] : []),
+            ...historic.contexts.map(text => el('small', text))
+          )
+          label.append(
+            el('input', '', {
+              type: 'checkbox',
+              checked: picked.has(real),
+              onchange: event => {
+                event.target.checked ? picked.add(real) : picked.delete(real)
+                count()
+              }
+            }),
+            line
+          )
+          row.append(label)
+          return row
+        })
+      )
+      const row = el('div', '', {className: 'row'})
+      row.append(go, ...(people.length > 1 ? [every] : []))
+      count()
+      list.replaceChildren(
+        el('h3', '역사 인물로 보이는 이름'),
+        el(
+          'p',
+          '지금은 모두 가려서 보냅니다. 같은 이름의 학생이나 교직원일 수도 있으니 앞뒤 글을 보고 역사 인물만 고르세요. 고른 이름은 이 일의 모든 자료에서 가리지 않습니다.'
+        ),
+        names,
+        row
       )
     }
     const drawQuestions = () => {
@@ -454,15 +534,20 @@ export function review(
       if (out.refused.length) return look()
       seal = out.seal
       // 이름을 풀면 그 이름에 딸려 바꾸던 번호도 함께 풀린다. 긴 자료에서는 눈에 안 띄니 알린다.
-      const loose = last ? last.reals.filter(real => real !== last.word && !out.pairs.some(p => p.real === real)) : []
+      const loose = last
+        ? last.reals.filter(real => !last.words.includes(real) && !out.pairs.some(p => p.real === real))
+        : []
       if (loose.length)
         notice(
-          `"${last.word}"도 그대로 두기로 해서 ${loose
+          `${last.words.length > 1 ? `고른 ${last.words.length}개` : `"${last.words[0]}"`}도 그대로 두기로 해서 ${loose
             .slice(0, 5)
             .map(real => `"${real}"`)
             .join(
               ', '
-            )}${loose.length > 5 ? ` 외 ${loose.length - 5}개` : ''}도 가리지 않게 됐습니다. 가려야 하면 아래에 적어 주세요.`
+            )}${loose.length > 5 ? ` 외 ${loose.length - 5}개` : ''}도 가리지 않게 됐습니다. 가려야 하면 아래에 적어 주세요.`,
+          'here',
+          last.undo,
+          '되돌리기'
         )
       last = null
       // 나가는 글에 든 표시를 종류별로 센다. 문서에 원래 적힌 [택1]은 세지 않는다. 이번에 새로 찾은 것만이 아니라 전에
@@ -488,7 +573,7 @@ export function review(
         if (added.delete(real)) hide.splice(hide.indexOf(real), 1)
         else {
           free.push(real)
-          last = {word: real, reals: out.pairs.map(q => q.real)}
+          last = {words: [real], reals: out.pairs.map(q => q.real)}
         }
         box.querySelector('.find').value = ''
         look()
@@ -512,6 +597,7 @@ export function review(
         found = new Set(words.filter(q => !q.split).map(q => q.word))
         splits = words.filter(q => q.split)
         drawQuestions()
+        drawHistoric(out.pairs)
       }
       box.querySelector('.count').textContent =
         (counted
@@ -525,30 +611,29 @@ export function review(
             ' “' + out.remaining.join('”, “') + '”을 가리지 못한 곳이 있습니다. 자료를 확인해 주세요.',
             ...leftovers(out).flatMap(line => [el('br'), el('small', line)])
           )
+      const yellow = p => p.unsure && !(own && p.historic) // 역사 인물 묶음에 있는 이름은 거기서 고른다
       // 애매한 것은 접지 않고 먼저 보인다. 이름이 아니면 여기서 바로 풀 수 있다
       box.querySelector('.unsure').replaceChildren(
-        ...out.pairs
-          .filter(p => p.unsure)
-          .map(p => {
-            const item = el('li')
-            item.append(
-              `${p.real} → `,
-              el('mark', p.fake, {className: 'unsure'}),
-              ...(keep
-                ? []
-                : [
-                    el('button', '이름 아님, 그대로 두기', {
-                      type: 'button',
-                      onclick: () => {
-                        release(p.real)
-                      }
-                    })
-                  ])
-            )
-            return item
-          })
+        ...out.pairs.filter(yellow).map(p => {
+          const item = el('li')
+          item.append(
+            `${p.real} → `,
+            el('mark', p.fake, {className: 'unsure'}),
+            ...(keep
+              ? []
+              : [
+                  el('button', '이름 아님, 그대로 두기', {
+                    type: 'button',
+                    onclick: () => {
+                      release(p.real)
+                    }
+                  })
+                ])
+          )
+          return item
+        })
       )
-      box.querySelector('.unsure').hidden = !unsure.size
+      box.querySelector('.unsure').hidden = !out.pairs.some(yellow)
       // 그림째 가는 사진
       const given = own ? sends.get(seat)?.draft || writing(seat) : {}
       const whole = n => {
@@ -616,7 +701,8 @@ export function review(
         !box.hidden &&
         (box.contains(document.activeElement) || document.activeElement === document.body) &&
         !box.querySelector('form').contains(document.activeElement) &&
-        !box.querySelector('.questions').contains(document.activeElement)
+        !box.querySelector('.questions').contains(document.activeElement) &&
+        !box.querySelector('.historic').contains(document.activeElement)
       )
         box.querySelector('.go').focus({preventScroll: true})
     }

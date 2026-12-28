@@ -4,11 +4,13 @@ import {$, el} from './dom.mjs'
 import {MAIN, call, isFar, seeWorks, notice, quiet} from './base.mjs'
 import {leave} from './agents.mjs'
 import {dateText, showBoard} from './board.mjs'
-import {panes} from './keys.mjs'
+import {calm, panes} from './keys.mjs'
 import {showPane} from './settings.mjs'
 import {showGiven} from './compare.mjs'
-import {choose, paste} from './draft.mjs'
-import {rich} from '../rich.mjs'
+import {choose, giveBack, paste, setSpot} from './draft.mjs'
+import {lookFor} from './seek.mjs'
+import {askProject} from './works.mjs'
+import {plain, rich} from '../rich.mjs'
 import {filesIn, isPaper} from '../dev/given.mjs'
 
 const TAPS = 7
@@ -68,7 +70,9 @@ let view = null
 const NONE = {rows: [], lost: [], main: null, projects: [], next: 0}
 let list = NONE
 let fresh = true // 이 에이전트의 화면을 아직 열지 않았다
-const drafts = new Map() // 대화마다 쓰다 만 글과 넣은 자료 {text, files}
+const drafts = new Map() // 대화마다 쓰다 만 것 {text, files, redo}
+// 고쳐서 다시 보내는 말 {n: 그 말의 번호(이미 지웠으면 0), was: 고치기 전의 글, end: 고치기 시작한 때의 끝, aside: 쓰던 것}
+let redo = null
 let files = [] // 지금 말에 넣은 이 PC의 자료
 const who = () => dev.label || '에이전트' // 게이트웨이에 적힌 이름
 const seat = () => view?.key || ''
@@ -103,8 +107,8 @@ async function load(offset = 0, say = agent.do) {
   if (dev.state === 'on') fresh = false
 }
 const opened = new Set() // 펴 둔 프로젝트
-let shown = '' // 목록에 마지막으로 보인, 열어 둔 대화
-function lineFor(row) {
+let shown = '' // 목록에 마지막으로 보인, 열어 둔 대화와 그 프로젝트
+function lineFor(row, project = '') {
   const line = button('', () => go(() => call('airOpen', {key: row.key, title: row.title})))
   line.append(
     el('b', row.title),
@@ -112,7 +116,31 @@ function lineFor(row) {
   )
   line.setAttribute('aria-current', row.key === view?.key)
   if (row === list.main) line.className = 'main'
-  return line
+  if (row === list.main || !view?.edits || !row.at) return line
+  const menu = () =>
+    quiet(
+      call('airMenu', {key: row.key, project}).then(did => {
+        if (did !== 'rename') return did && notice(did)
+        askProject({
+          title: '대화 이름 바꾸기',
+          value: row.title,
+          label: '바꾸기',
+          most: 100,
+          hint: '대화 이름',
+          sample: '',
+          go: title => call('airRename', {key: row.key, title}),
+          done: async () => {}
+        })
+      })
+    )
+  line.oncontextmenu = event => {
+    event.preventDefault()
+    menu()
+  }
+  const box = el('div', '', {className: 'line'})
+  const title = '이름 바꾸기, 프로젝트로 옮기기, 보관하기'
+  box.append(line, button('⋯', menu, {className: 'dots', title, ariaLabel: `${row.title} 메뉴`}))
+  return box
 }
 function projectFor({id, name, count, rows}, word) {
   const box = el('details', '', {open: Boolean(word) || opened.has(id)})
@@ -125,18 +153,18 @@ function projectFor({id, name, count, rows}, word) {
   }
   const busy = rows.some(row => view?.busy.includes(row.key))
   head.append(el('b', name), el('small', busy ? '답하는 중' : `${count}`))
-  box.append(head, ...rows.map(lineFor))
+  box.append(head, ...rows.map(row => lineFor(row, id)))
   return box
 }
 function drawList() {
   const word = $('airfind').value.trim().toLowerCase()
   const has = text => !word || text.toLowerCase().includes(word)
-  const some = rows => rows.filter(row => row && has(row.title)).map(lineFor)
+  const some = rows => rows.filter(row => row && has(row.title)).map(row => lineFor(row))
   // 다른 대화를 열면 그 대화가 든 프로젝트를 편다. 접은 것은 그대로 둔다
   const mine = list.projects.find(p => p.rows.some(row => row.key === view?.key))
-  if (mine && shown !== view.key) opened.add(mine.id)
-  if (!view?.key || mine || list.rows.some(row => row.key === view.key) || list.main?.key === view.key)
-    shown = view?.key
+  const now = `${view?.key} ${mine?.id || ''}`
+  if (mine && shown !== now) opened.add(mine.id)
+  if (!view?.key || mine || list.rows.some(row => row.key === view.key) || list.main?.key === view.key) shown = now
   // 프로젝트 이름으로 찾으면 그 안의 대화를 모두 보인다
   const projects = list.projects
     .map(p => ({...p, rows: has(p.name) ? p.rows : p.rows.filter(row => has(row.title))}))
@@ -257,13 +285,38 @@ const stepsOf = (tools, key) => {
   )
   return steps
 }
+const acts = (...buttons) => {
+  const box = el('div', '', {className: 'acts'})
+  box.append(...buttons)
+  return box
+}
+// 고쳐서 다시 보내기. 쓰던 글은 따로 두었다가 보내거나 그만두면 돌려놓는다
+function again({n, text}) {
+  if (view.running) return notice('답이 끝난 뒤에 고쳐 주세요.')
+  if ($('airgo').dataset.busy) return notice('앞의 말을 보내는 중입니다.')
+  if (redo && redo.n !== n) notice('고치던 말을 먼저 보내거나 그만두어 주세요.')
+  else if (!redo) write({text, redo: {n, was: text, end: view.end, aside: writing()}})
+  $('airsay').focus()
+}
+// 고쳐 보내기를 그만둔다. 손댄 글과 넣은 자료는 쓰던 글 뒤에 남긴다
+export function undo() {
+  if (!redo) return false
+  const {n, was, aside} = redo
+  const mine = writing()
+  write(n && mine.text === was && !mine.files.length ? aside : joined(aside, mine))
+  return true
+}
 function said(row) {
   const box = el('div', '', {className: `said ${row.who}`})
   const key = `${view.key} ${row.at || row.n}` // 멈추면 서버가 줄의 번호를 새로 매긴다. 때는 그대로다
   if (row.who === 'me') {
     if (row.text) box.append(el('p', row.text))
     box.append(...(row.files || []).map(where => fileBox(where)))
+    if (row.spots?.length) box.append(el('small', `짚은 곳: ${row.spots.join('\n')}`))
     if (row.given?.length) box.append(el('small', `넣은 자료: ${row.given.join(', ')}`))
+    // 짚은 곳이나 넣은 자료는 되살리지 못한다
+    if (view.edits && row.n && row.text && ![row.spots, row.given, row.files].some(all => all?.length))
+      box.append(acts(button('고쳐서 다시 보내기', () => again(row), {title: '고쳐서 보내면 이 말부터 다시 합니다'})))
   } else if (row.who === 'note') {
     if (row.open) box.append(el('small', row.text), told(row.more))
     else box.append(row.more ? fold(key, row.text, el('pre', row.more)) : el('small', row.text))
@@ -274,6 +327,27 @@ function said(row) {
     const tools = steps.filter(t => !t.think).length
     if (steps.length) box.append(fold(key, tools ? `한 일 ${tools}가지` : '생각', stepsOf(steps, key)))
     if (row.stopped) box.append(el('small', '여기서 멈췄습니다.'))
+    if (row.text.trim())
+      box.append(
+        acts(
+          button('답 복사', event => {
+            const {target} = event
+            quiet(
+              call('copy', {text: plain(row.text.trim())}).then(() => {
+                target.textContent = '복사했습니다'
+                setTimeout(() => (target.textContent = '답 복사'), 2000)
+              })
+            )
+          }),
+          ...(row.end
+            ? [
+                button('여기까지 복사해 새 대화 열기', () => go(() => call('airBranch', {n: view.n, at: row.end})), {
+                  title: '이 답까지 나눈 대화로 새 대화를 하나 더 엽니다. 이 대화는 그대로 있습니다'
+                })
+              ]
+            : [])
+        )
+      )
   }
   return box
 }
@@ -328,9 +402,15 @@ function drawTalk() {
       if (row.who === 'remote' && !row.text.trim() && last?.who === 'remote') {
         last.steps.push(...steps)
         last.stopped ||= row.stopped
-      } else rows.push({...row, steps})
+        last.till = row.n
+      } else rows.push({...row, steps, till: row.n})
     }
     if (view.more) kept.append(button('앞의 말 더 보기', () => quiet(call('airOlder')), {className: 'link'}))
+    // 한 차례의 마지막 답에서만 갈라 연다. end: 그 답과 이어 한 일의 끝 번호
+    rows.forEach((row, k) => {
+      const next = rows[k + 1]
+      if (view.edits && row.who === 'remote' && (!next || next.who === 'me')) row.end = row.till
+    })
     kept.append(...rows.map(said))
     if (view.loading) kept.append(el('p', '불러오는 중입니다.', {className: 'soft'}))
     else if (!rows.length && !view.now && !view.waits.length)
@@ -345,7 +425,7 @@ function drawTalk() {
   }
   const live = box.lastChild
   live.replaceChildren(
-    ...(view.now ? [said({who: 'me', text: view.now.text, given: view.now.given})] : []),
+    ...(view.now ? [said({who: 'me', text: view.now.text, given: view.now.given, spots: view.now.spots})] : []),
     ...view.live.map((b, k) => {
       if (b.who === 'note') return said(b)
       if (b.text !== undefined) {
@@ -361,7 +441,7 @@ function drawTalk() {
     ...(view.running && !view.asks.length ? [el('p', view.doing || '일하는 중입니다.', {className: 'soft'})] : []),
     ...(view.note ? [el('p', view.note, {className: 'soft'})] : []),
     ...view.waits.map(w => {
-      const row = said({who: 'me', text: w.text, given: w.given})
+      const row = said({who: 'me', text: w.text, given: w.given, spots: w.spots})
       row.classList.add('waiting')
       row.append(el('small', '차례를 기다리는 중'))
       return row
@@ -369,6 +449,7 @@ function drawTalk() {
   )
   // 앞의 말을 더 불렀으면 읽던 자리에, 맨 아래를 보고 있었거나 다른 대화를 열었으면 맨 아래에 둔다
   if (fresh && !drawnRows.same) low = true
+  if (!$('seek').hidden) lookFor()
   if (low) settle()
   else if (fresh) box.scrollTop = box.scrollHeight - from
 }
@@ -512,7 +593,9 @@ function drawAsks() {
       button('입력칸에 도로 넣기', () =>
         quiet(
           call('airSettle').then(mine => {
-            write(joined(mine, writing()))
+            const now = writing()
+            // 앞의 말을 이미 지우고 보낸 것은 쓰던 글과 섞지 않는다
+            write(mine.cut && !redo ? {...mine, redo: {n: 0, aside: now}} : putBack(now, mine))
             $('airsay').focus()
           })
         )
@@ -561,8 +644,13 @@ function put(next) {
   files = [...new Set(next)]
   drawFiles()
 }
-const writing = () => ({text: $('airsay').value, files})
-function write({text = '', files = []} = {}) {
+const writing = () => ({text: $('airsay').value, files, redo})
+function write({text = '', files = [], redo: next = null} = {}) {
+  redo = next
+  $('airredo').hidden = !redo
+  $('airredo').firstChild.textContent = redo?.n
+    ? '이 말부터 다시 합니다. 보내면 뒤에 나눈 말은 지워지고, 만든 문서는 남습니다.'
+    : '앞의 말은 이미 지웠고 고친 말은 보내지 못했습니다. 다시 보내면 이어집니다.'
   $('airsay').value = text
   put(files)
 }
@@ -570,10 +658,64 @@ const joined = (mine, old = {text: '', files: []}) => ({
   text: [mine.text, old.text].filter(Boolean).join('\n'),
   files: [...mine.files, ...old.files]
 })
-// 문서 칸에서 고른 답을 이 대화에 말한다
+export const seatNow = () => view?.n
+// 대화 목록에서 찾는다. 접어 두었으면 편다
+export function findTalk() {
+  if (!$('airfind').checkVisibility()) $('airlists').click()
+  $('airfind').focus()
+  $('airfind').select()
+}
+// 보내지 못한 것을 쓰던 글 앞에 둔다. 고치는 말이 있으면 그 글에는 섞지 않는다
+const putBack = (slot, back) =>
+  slot?.redo ? {...slot, redo: {...slot.redo, aside: joined(back, slot.redo.aside)}} : joined(back, slot)
+const ready = () => view && !$('airgo').disabled && !$('airgo').dataset.busy
+// item: 보낼 것 {text, files, redo}. 입력칸은 부르는 쪽이 비운다
+function post({text, files, redo = null}, spot = null) {
+  const where = nest()
+  const known = seat()
+  const {n} = view
+  const at = farSeat()
+  $('airgo').dataset.busy = 1
+  low = true
+  // cut: 앞의 말은 이미 지웠다, end: 그새 더해져 이제 알린 말. 그 말까지 보고 다시 보내는 것으로 친다
+  const back = ({cut, end = redo?.end} = {}) => {
+    const stays = view?.n === n || (known && nest() === where)
+    const now = stays ? writing() : drafts.get(where)
+    const next =
+      redo && !now?.redo
+        ? {
+            text,
+            files,
+            redo: {
+              ...redo,
+              n: cut ? 0 : redo.n,
+              end,
+              aside: joined({text: '', files: []}, now)
+            }
+          }
+        : putBack(now, {text, files})
+    if (stays) write(next)
+    else drafts.set(where, next)
+    // 서버가 정리해 번호가 바뀐 대화는 같은 일을 쓴다. 그 대화의 새 말에 앞의 자리를 붙이지 않는다
+    if (at !== MAIN && (stays || ui.current !== at)) giveBack(at, spot, Boolean(now?.text || now?.files.length))
+  }
+  // 받지 않은 것이 분명하면 쓰던 자리에 글을 되돌린다. 갔는지 모르면 앱이 따로 묻는다(doubt)
+  call('airSend', {n, text, files, spot, from: redo?.n ? {n: redo.n, end: redo.end} : null})
+    .then(
+      got => {
+        if (!got?.why) return
+        back(got)
+        notice(got.why, true)
+      },
+      () => back()
+    )
+    .finally(() => delete $('airgo').dataset.busy)
+}
+// 문서 칸에서 고른 답을 이 대화에 말한다. 입력칸에 쓰던 것은 그대로 둔다
 export function tell(text) {
-  write(joined(writing(), {text, files: []}))
-  $('remote').querySelector('form').requestSubmit()
+  if (ready()) return post({text, files: []})
+  write(putBack(writing(), {text, files: []}))
+  notice('지금은 보낼 수 없어 쓰던 글에 넣어 두었습니다.')
 }
 function take(next) {
   // 다른 대화로 옮겼으면 쓰던 글은 그 대화에 두고 간다. 새 대화는 첫 말에 key만 생긴다
@@ -582,7 +724,12 @@ function take(next) {
   if (moved && view) drafts.set(nest(), writing())
   if (view?.running && !next.running) pictures.clear() // 같은 이름으로 다시 만든 그림일 수 있다
   view = next
-  if (moved) $('airbrains').hidePopover()
+  if (moved) {
+    $('airbrains').hidePopover()
+    calm()
+  }
+  // 앞 대화에서 찾던 말은 따라오지 않는다
+  if (moved && ui.board === 'remote') $('seek').hidden = true
   if (moved) {
     write(drafts.get(nest()))
     $('remote').classList.remove('listing')
@@ -737,6 +884,10 @@ export function start() {
       })
     )
   }
+  $('airredo').querySelector('button').onclick = () => {
+    undo()
+    say.focus()
+  }
   $('airnew').onclick = () => go(() => call('airNew'))
   $('airfind').oninput = drawList
   $('airagain').onclick = () => quiet(call('airAgain'))
@@ -749,23 +900,15 @@ export function start() {
   new ResizeObserver(settle).observe($('airtalk')) // 창의 크기를 바꿔도 보던 끝에 둔다
   const say = $('airsay')
   const send = () => {
-    const text = say.value.trim()
-    const from = nest()
-    const known = seat()
-    const n = view?.n
-    if (!view || !text || $('airgo').disabled || $('airgo').dataset.busy) return
-    $('airgo').dataset.busy = 1
-    const mine = files
-    write()
-    low = true
-    // 받지 않은 것이 분명하면 쓰던 자리에 글을 되돌린다. 갔는지 모르면 앱이 따로 묻는다(doubt)
-    call('airSend', {n, text, files: mine})
-      .catch(() => {
-        const back = {text, files: mine}
-        if (view?.n === n || (known && nest() === from)) write(joined(back, writing()))
-        else drafts.set(from, joined(back, drafts.get(from)))
-      })
-      .finally(() => delete $('airgo').dataset.busy)
+    const mine = writing()
+    mine.text = mine.text.trim()
+    if (!mine.text || !ready()) return
+    // 이은 일이 없으면 ui.spot은 메인 대화에서 짚은 것이다
+    const at = farSeat()
+    const spot = at !== MAIN && ui.current === at && ui.spot ? {...ui.spot, work: at} : null
+    write(mine.redo?.aside)
+    if (spot) setSpot(null)
+    post(mine, spot)
   }
   $('remote').querySelector('form').onsubmit = event => {
     event.preventDefault()
@@ -812,7 +955,23 @@ export function start() {
     event.preventDefault()
     given(event.clipboardData.files)
   }
-  $('airlists').onclick = () => $('remote').classList.add('listing')
+  // 문서가 있을 때는 대화 자리에 목록이 오고(listing), 없을 때는 옆의 목록을 펴고 접는다(folded). 접은 것은 기억한다
+  const fold = shut => {
+    const beside = document.body.matches('.far.result')
+    $('remote').classList.toggle('listing', beside && !shut)
+    if (beside) return
+    $('remote').classList.toggle('folded', shut)
+    localStorage.setItem('airfolded', shut ? '1' : '')
+  }
+  $('remote').classList.toggle('folded', Boolean(localStorage.getItem('airfolded')))
+  $('airlists').onclick = () => {
+    fold(false)
+    $('airfold').focus()
+  }
+  $('airfold').onclick = () => {
+    fold(true)
+    $('airlists').focus()
+  }
   // 문서 칸의 단추(이 값으로 맞추기 등)가 입력칸에 적는 말은 이 대화의 입력칸으로 옮긴다
   $('input').addEventListener('input', () => {
     if (ui.board !== 'remote' || !$('input').value) return

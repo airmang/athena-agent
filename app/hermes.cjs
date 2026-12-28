@@ -1253,6 +1253,21 @@ class Hermes {
       history: this.history()
     }
   }
+  // 학교 업무 스킬과 배운 스킬. 헤르메스가 갖고 온 일반 스킬과 담당은 뺀다. [{name, about, at 폴더, files}]
+  manuals() {
+    const generic = new Set(this.#bundled())
+    const files = this.#skillFiles()
+    return files
+      .filter(f => path.basename(f) === 'SKILL.md')
+      .map(f => path.dirname(f))
+      .filter(dir => !generic.has(path.basename(dir)) && !ROLE.test(path.basename(dir)))
+      .map(dir => ({
+        name: path.basename(dir),
+        about: aboutOf(fs.readFileSync(this.home('skills', dir, 'SKILL.md'), 'utf8').replace(/\r/g, '')),
+        at: this.home('skills', dir),
+        files: files.filter(f => f.startsWith(dir + path.sep)).map(f => path.relative(dir, f).split(path.sep).join('/'))
+      }))
+  }
   // 담당, 곧 에이전트. 기본 셋에 교사가 화면이나 대화로 더한 것을 붙인다. 담당이 일하는 방법은 이름이 role-로 시작하는
   // 스킬에 담는다(역할별 전문성은 스킬에, 기준.md).
   // 스킬이라서 배운 것에서 읽고 끄고 지우며, 다른 교사와 파일로 주고받는다. 기본 담당도 role-data, role-docs,

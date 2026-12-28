@@ -204,7 +204,7 @@ export function drawModel() {
   ]
   const say = task
     ? `이 일만 다음 말부터 바뀝니다. 다른 AI로 바꾸면 이 일에서 나눈 대화와 자료가 그 AI로 갑니다.${task.protect ? ' 이름과 연락처는 똑같이 가립니다.' : ''}`
-    : '바꾸면 메인 대화의 다음 말과 새로 맡기는 일부터 그 AI와 모델을 씁니다.'
+    : '바꾸면 아테나와 나누는 다음 말과 새로 맡기는 일부터 그 AI와 모델을 씁니다.'
   const choices = () => [
     ...ui.ais
       .filter(a => a.state === 'on' && !down(a.id))

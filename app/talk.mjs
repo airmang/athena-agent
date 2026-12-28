@@ -2,7 +2,7 @@
 // 바깥에서 불러오는 것은 없다.
 import {rich} from './rich.mjs'
 const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), {textContent: text ?? '', ...props})
-const WHO = {teacher: '선생님', agent: '아테나', via: '아테나(메인 대화에서 전한 말)'}
+const WHO = {teacher: '선생님', agent: '아테나', via: '아테나(맡긴 말)'}
 // from: 앱이 스스로 이은 까닭이나, 메인 대화에 온 결과가 어느 일의 것인지(옆 창이 제목을 붙여 준다). 앱이 AI에게 보낸
 // 지시문(passed가 있는 말)은 화면처럼 알림으로 적는다.
 // words를 주면(가린 글, wordsOf와 같은 차례) 글을 그것으로 바꾼다.

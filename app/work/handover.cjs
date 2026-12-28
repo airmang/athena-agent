@@ -308,7 +308,7 @@ module.exports = Base =>
       const main = id === MAIN
       // 가른 일을 또 갈라도 하나만 붙인다
       const title = main
-        ? '메인 대화에서 이어 온 일'
+        ? '아테나와의 대화에서 이어 온 일'
         : cut(old.title.replace(/( \((가름|따로)\))+$/, ''), 55) + ' (따로)'
       const work = this._create(
         {id: newId(), session: null, ai: old.ai},

@@ -120,4 +120,4 @@ $('large').onclick = () => quiet(float.open({tab}))
 float.onChanged(() => quiet(load()))
 addEventListener('focus', () => quiet(load())) // 밤새 띄워 두면 오늘과 지난 일이 바뀐다
 turn(tab)
-quiet(load())
+quiet(load()).finally(() => delete document.documentElement.dataset.wait)

@@ -3,7 +3,21 @@ import {ui, STEP} from './state.mjs'
 import {showPeek} from '../peek.mjs'
 import {calledIn} from '../pick.mjs'
 import {$, el} from './dom.mjs'
-import {drafts, sends, checks, panels, roster, sending, work, reaim, workerOf, notice, call, quiet} from './base.mjs'
+import {
+  drafts,
+  sends,
+  checks,
+  panels,
+  roster,
+  sayBox,
+  sending,
+  work,
+  reaim,
+  workerOf,
+  notice,
+  call,
+  quiet
+} from './base.mjs'
 import {writing, setSpot, showPicks, drawSpotActs, hint, selector, cameLines, goneLines, mark} from './draft.mjs'
 import {draw, latest} from './draw.mjs'
 import {card, drawSetukView} from './grades.mjs'
@@ -177,7 +191,7 @@ export async function load(id, name, n) {
       if (!had && here.length >= 20) return notice('한 번에 스무 곳까지 선택할 수 있습니다.')
       const [head, ...more] = had ? here.filter(p => p.spot !== key) : [...here, pick(key)]
       setSpot(head ? {document: name, version: n, ...head, more} : null)
-      $('input').focus()
+      sayBox().focus()
     })
     // 두 번 누르면 그 자리만 골라 글 고치기를 바로 연다. 첫 누름이 이미 고른 자리를 뺐을 수 있어 다시 고른다.
     inside.addEventListener('dblclick', event => {

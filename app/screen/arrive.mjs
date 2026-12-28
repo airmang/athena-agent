@@ -193,7 +193,7 @@ async function renew() {
 let renewing = 0
 let soon = 0
 // 영역 사이 경계. 정한 넓이는 이 PC에 기억한다. 보이는 넓이는 창에 맞춰 style.css가 더 줄인다.
-const grips = {side: [200, 480], talk: [240, 560], list: [240, 560]}
+const grips = {side: [200, 480], talk: [240, 560], list: [240, 560], air: [200, 480]}
 function setWidth(name, value) {
   const [min, max] = grips[name]
   const width = value != null && Math.round(Math.min(max, Math.max(min, value)))
@@ -396,9 +396,16 @@ export function start() {
   for (const grip of document.querySelectorAll('.grip')) {
     const name = grip.dataset.grip
     const way = 1
-    const area = name === 'side' ? $('side') : name === 'talk' ? $('talk') : grip.parentElement.querySelector('section')
+    const area = () =>
+      name === 'side'
+        ? $('side')
+        : name === 'air'
+          ? $('remote').querySelector('aside')
+          : name === 'list'
+            ? grip.parentElement.querySelector('section')
+            : $($('remote').hidden ? 'talk' : 'remote') // 원격 대화는 대화 자리에 온다
     grip.setAttribute('role', 'separator')
-    const now = () => area.getBoundingClientRect().width
+    const now = () => area().getBoundingClientRect().width
     // 창이 좁아 더 넓어지지 않으면 정해 둔 넓이를 그대로 둔다.
     const pull = value => {
       const was = now()

@@ -2,10 +2,9 @@
 import {ui} from './state.mjs'
 import {rule} from '../find.mjs'
 import {$, el} from './dom.mjs'
-import {work, scroller, talkBox, scrollTo_, realHeight, settle, reaim, call, quiet} from './base.mjs'
+import {work, scroller, talkBox, scrollTo_, realHeight, settle, reaim, call, quiet, sayBox} from './base.mjs'
 import {talkTab, drawTalkTabs, draw} from './draw.mjs'
 import {unveil, reveal} from './verify.mjs'
-import {opened} from './waits.mjs'
 import {joinedAs} from './talk.mjs'
 import {visit} from './works.mjs'
 import {given} from './compare.mjs'
@@ -13,6 +12,7 @@ import {leave} from './agents.mjs'
 
 // 이 대화에서 찾기(Ctrl+F). 찾은 말에 색을 입히고 Enter로 다음 곳, Shift+Enter로 앞 곳에 간다. 접어 둔 지난 일 속이면
 // 펴서 보인다.
+const far = () => ui.board === 'remote'
 let hits = []
 let hit = 0
 export function lookFor(step) {
@@ -25,7 +25,7 @@ export function lookFor(step) {
   const leaf = (inGiven ? given : ui.peeked)?.frame || $('page')
   const paper = !(inGiven && !given?.frame) && !leaf.hidden && leaf.checkVisibility() && leaf.contentDocument?.body
   hits = []
-  for (const root of [...(inGiven ? [] : [$('messages')]), ...(paper ? [paper] : [])]) {
+  for (const root of [...(inGiven ? [] : [far() ? $('airtalk') : $('messages')]), ...(paper ? [paper] : [])]) {
     const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
     const view = root.ownerDocument.defaultView
     for (let node; word && (node = walk.nextNode());) {
@@ -36,7 +36,7 @@ export function lookFor(step) {
       if (
         root === paper
           ? node.parentElement.closest('style, script, [data-sheet], .hwpx-engine-page-status')
-          : getComputedStyle(node.parentElement).display === 'none'
+          : getComputedStyle(node.parentElement).display === 'none' || node.parentElement.closest('[hidden]')
       )
         continue
       for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + word.length)) {
@@ -63,12 +63,9 @@ export function lookFor(step) {
 }
 // 대화의 글 한 곳을 보인다. 접힌 것 안이면 편다. 긴 문단에서도 찾은 글자가 보이게, 글자의 자리로 맞춘다.
 function bring(range, place) {
-  for (let fold; (fold = place.closest('details:not([open])'));) {
-    fold.open = true
-    if (fold.classList.contains('past')) opened.add(fold.firstChild.dataset.at)
-  }
-  realHeight(place)
-  const box = talkBox()
+  for (let fold; (fold = place.closest('details:not([open])'));) fold.open = true
+  if (!far()) realHeight(place)
+  const box = far() ? $('airtalk') : talkBox()
   const at = range.getBoundingClientRect()
   const room = box.getBoundingClientRect()
   if (at.top < room.top + 64 || at.bottom > room.bottom - 16) box.scrollTop += at.top - room.top - box.clientHeight / 2
@@ -91,7 +88,8 @@ export function goFound(id, n, words) {
   }, 3000)
 }
 export function paintFound(go) {
-  const item = $('messages').querySelector(`[data-n="${goneTo.n}"]`)
+  const said = $('messages').querySelector(`[data-n="${goneTo.n}"]`)
+  const item = said?.dataset.to ? $('messages').querySelector(`[data-n="${said.dataset.to}"]`) : said // 결과와 합쳐 보이는 시킨 말
   if (!item) return
   const find = root => {
     // 글마다 든 낱말의 자리
@@ -112,10 +110,7 @@ export function paintFound(go) {
     return out
   }
   // 일하는 중에 덧붙인 말은 뒤의 말 아래에 보일 수 있다.
-  // 접힌 지난 일의 선생님 말은 접은 줄에 보인다
   let lists = [item, ...$('messages').querySelectorAll(`.joined[data-of="${goneTo.n}"]`)].flatMap(find)
-  const past = item.closest('.past')
-  if (!lists.length && past) lists = find(past.firstChild)
   // 꾸민 글자에 걸쳐 갈린 말은 그 말 전체를 짚는다
   if (!lists.length) {
     const all = new Range()
@@ -135,7 +130,7 @@ export function paintFound(go) {
 }
 export function seekBar(on) {
   const inGiven = $('given').open
-  if (on && !inGiven && $('seeker').hidden) return
+  if (on && !inGiven && !far() && $('seeker').hidden) return
   if (inGiven && on) $('given').querySelector('header').after($('seek'))
   else if (!on && $('given').contains($('seek'))) {
     $('seek').hidden = true
@@ -151,6 +146,9 @@ export function seekBar(on) {
       talkTab.set(work().id, 'chat')
       drawTalkTabs(work())
     }
+    // 원격 대화에서는 그 대화의 말 위에 칸을 둔다
+    $(far() ? 'airtalk' : 'messages').before($('seek'))
+    $('remote').classList.remove('listing')
     leave()
     unveil() // 좁은 창에서 옆자리가 문서 칸에 서 있으면 닫아, 찾는 문서가 보이게 한다
   }
@@ -160,7 +158,7 @@ export function seekBar(on) {
   if (on) {
     $('seekword').focus()
     $('seekword').select()
-  } else (inGiven ? $('given').querySelector('header button') : $('input')).focus()
+  } else (inGiven ? $('given').querySelector('header button') : sayBox()).focus()
   lookFor(on ? 0 : undefined)
 }
 export async function showSent(id, all) {

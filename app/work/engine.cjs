@@ -708,7 +708,8 @@ module.exports = Base =>
     }
     closeLines() {
       // 하던 말을 멈추라고 먼저 보낸 뒤 연결을 끈다. 물러난 연결도 함께 끈다.
-      const all = [...this.lines.values()].map(line => line.close())
+      const all = [...this.lines.values(), ...this.rooms.values()].map(line => line.close())
+      this.rooms.clear()
       all.push(...[...this.pipes].map(pipe => pipe.close()))
       this.lines.clear()
       this.pipe = null

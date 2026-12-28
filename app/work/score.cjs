@@ -136,13 +136,14 @@ module.exports = Base =>
       ].join('\n')
     }
     // 말로 정해 올려 둔 점수를 교사가 화면에서 정하거나(이대로 정하기) 버린다(no). 올린 뒤에 답안이나 기준이 바뀐 줄은
-    // 정하지 않고 알린다.
-    async scoreAsked({id, name, no}) {
+    // 정하지 않고 알린다. seen: 화면에 보인 점수. 그사이 다른 점수가 올라왔으면 보지 못한 점수를 정하지 않는다.
+    async scoreAsked({id, name, no, seen}) {
       const work = this.get(id)
       const list = work.asked?.[name]
       const left = []
       const rows = no ? [] : (await this._setuk(work, name)).grade?.rows || []
-      if (!list || work.asked[name] !== list) throw new WorkError('이미 답했거나 바뀐 점수입니다. 다시 봐 주세요.')
+      if (!list || work.asked[name] !== list || JSON.stringify(seen) !== JSON.stringify(list))
+        throw new WorkError('이미 답했거나 바뀐 점수입니다. 다시 봐 주세요.')
       if (!no)
         for (const a of list) {
           const row = rows.find(r => scoreKey(r) === scoreKey(a))

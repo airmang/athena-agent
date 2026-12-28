@@ -504,7 +504,7 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
           ? [button('이 대화에 넣기', () => send(), {className: 'main'})]
           : [
               button('새 일에 넣기', () => send('new'), {className: 'main'}),
-              button('메인 대화에 넣기', () => send('main')),
+              button('아테나에게 넣기', () => send('main')),
               ...(now
                 ? [
                     button(

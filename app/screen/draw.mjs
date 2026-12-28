@@ -31,6 +31,7 @@ import {prepare} from './attach.mjs'
 import {drawFiles} from './review.mjs'
 import {drawBoard, pad} from './board.mjs'
 import {drawConnect} from './connect.mjs'
+import {goFound} from './seek.mjs'
 
 export let talkTab = new Map() // 일마다 고른 왼쪽 탭('check' | 'chat'). 정할 것·바뀐 곳이 있으면 기본 'check'
 export function drawTalkTabs(now) {
@@ -52,8 +53,11 @@ export function drawTalkTabs(now) {
   for (const btn of box.querySelectorAll('button')) btn.setAttribute('aria-selected', String(btn.dataset.tab === mode))
   stops(box)
 }
-// 확인할 것(정할 것, 검산, 바뀐 곳)은 원격 대화를 보는 동안 그 대화 옆에 둔다. 문서 칸은 그대로 쓴다
+// 확인할 것(정할 것, 검산, 바뀐 곳)과 문서에서 짚은 곳은 원격 대화를 보는 동안 그 대화 옆에 둔다. 문서 칸은 그대로 쓴다
 function seatChecks(far) {
+  // 이은 일이 없는 원격 대화에는 메인 대화에서 짚은 곳을 보이지 않는다
+  const next = far && ui.current !== MAIN ? $('airfiles') : $('caution')
+  if ($('spot').nextElementSibling !== next) next.before($('spot'))
   const head = far ? $('remote').querySelector('header') : $('talk').querySelector('header')
   if ($('talktabs').parentElement === head) return
   head.append($('talktabs'))
@@ -72,6 +76,7 @@ export function draw() {
   // 찾을 대화도 문서도 없다
   $('beside').hidden = !now?.messages.length || ui.board || Boolean(ui.paged)
   $('seeker').hidden = ui.board || (!now?.messages.length && !now?.documents.length)
+  drawFrom(now)
   drawProject(now)
   // 맨 위에는 보고 있는 일의 상태만 보인다. 다른 일은 몇 개인지만 알리고, 누르면 펼친다
   const busy = now?.state === 'working' ? now : null
@@ -174,6 +179,18 @@ export function draw() {
   queueMicrotask(() => {
     if (noteSeen()) drawWorks()
   }) // 오늘 화면은 메인 대화를 고른 뒤에 켜지므로 그 뒤에 센다
+}
+// 아테나가 시킨 일이면 제목 위에서 마지막으로 시킨 말로 돌아간다. 교사가 연 일에 아테나가 이어 시켰어도 교사의 일이다.
+const toldTo = now =>
+  now && now.id !== MAIN && !now.timed
+    ? (ui.works.find(w => w.id === MAIN)?.messages || []).filter(m => m.who === 'told' && m.work === now.id)
+    : []
+function drawFrom(now) {
+  const told = toldTo(now)
+  $('from').hidden = !told.length
+  $('fromnote').hidden = !told.length || !now.messages[0]?.via
+  $('fromnote').textContent =
+    `아테나가 시킨 일입니다.${told.some(m => m.open) ? ' 결과는 아테나와의 대화에도 알립니다.' : ''}`
 }
 // 이 일을 맡은 에이전트의 이름과 모습. 아테나가 하는 일이면 없다.
 export const faceOf = seat => {
@@ -288,6 +305,12 @@ export const asksOf = now =>
 
 // 화면을 켤 때 한 번 부른다(screen.mjs)
 export function start() {
+  $('from').onclick = () => {
+    const main = ui.works.find(w => w.id === MAIN)
+    const told = toldTo(work()).at(-1)
+    const n = main.messages.findLastIndex(m => m.who === 'teacher' && m.at === told.turn)
+    goFound(MAIN, n < 0 ? main.messages.indexOf(told) : n, [])
+  }
   for (const btn of $('talktabs').querySelectorAll('button'))
     btn.onclick = () => {
       const now = work()

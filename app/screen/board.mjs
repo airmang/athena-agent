@@ -61,10 +61,11 @@ export function showBoard(focus = true, kind = 'today') {
   choose(kind === 'remote' ? farSeat() : MAIN)
   ui.board = kind
   draw()
-  quiet(loadBoard())
+  const loading = quiet(loadBoard())
   if (kind === 'pad') pad.focus()
   else if (kind === 'remote') $('airsay').focus()
   else if (focus) $('board').querySelector('h1').focus()
+  return loading
 }
 export async function loadBoard() {
   if (ui.board === 'pad') return pad.load()

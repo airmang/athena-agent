@@ -1796,7 +1796,7 @@ try {
         await away(page)
         await rig(() => rig.gates.shift()('살피기 실패'))
         await wait(50)
-        assert.match(await text('#notice'), /메인 대화의 말을 보내지 못했습니다.*살피기 실패/)
+        assert.match(await text('#notice'), /아테나에게 하신 말을 보내지 못했습니다.*살피기 실패/)
         assert.match(await text('#main'), /못 보냄/)
         await page.click('#notice button:text-is("열기")')
         assert.equal(await rig(() => document.body.classList.contains('board')), false)
@@ -1864,26 +1864,136 @@ try {
     async ({page, wait}) => {
       await page.click('#main')
       await wait(50)
-      assert.deepEqual(await page.locator('#messages .go').allTextContents(), ['멈춤: 첫째', '끝난 일: 둘째'])
+      assert.deepEqual(await page.locator('#messages .go').allTextContents(), [
+        '첫째 멈춤 · 멈췄습니다 열기',
+        '둘째 끝남 · 했습니다 열기'
+      ])
+    }
+  )
+
+  await scene(
+    '아테나가 시킨 일은 제 묶음에 둔 채 아테나 아래에도 잇고, 처리할 것이 없으면 다음 말을 할 때 빠지며, 열면 시킨 말로 돌아간다',
+    {
+      works: [
+        work('main', {
+          messages: [
+            {who: 'teacher', at: '2026-12-28T01:00:00.000Z', text: '지난 말'},
+            {who: 'told', at, work: '셋째', turn: '2026-12-28T01:00:00.000Z', text: '지난 일'},
+            {who: 'told', at, work: '넷째', turn: '2026-12-28T01:00:00.000Z', text: '정할 일'},
+            {who: 'told', at, work: '여섯째', turn: '2026-12-28T01:00:00.000Z', text: '고칠 일'},
+            {
+              who: 'work',
+              at,
+              work: '셋째',
+              turns: ['2026-12-28T01:00:00.000Z'],
+              state: 'done',
+              documents: [],
+              text: '지난 결과'
+            },
+            {who: 'teacher', at: '2026-12-28T02:00:00.000Z', text: '두 가지 해 줘'},
+            {who: 'told', at, work: '첫째', turn: '2026-12-28T02:00:00.000Z', open: true, text: '하나'},
+            {who: 'told', at, key: 'ㄴ', work: '둘째', turn: '2026-12-28T02:00:00.000Z', text: '둘'},
+            {who: 'told', at, key: 'ㄱ', work: '둘째', turn: '2026-12-28T02:00:00.000Z', open: true, text: '셋'},
+            {who: 'agent', at, text: '시켰습니다'},
+            {
+              who: 'work',
+              at,
+              work: '둘째',
+              turns: ['2026-12-28T02:00:00.000Z'],
+              tells: ['ㄴ'],
+              state: 'done',
+              documents: [],
+              text: '했습니다'
+            }
+          ]
+        }),
+        work('첫째', {
+          state: 'working',
+          status: '표 만드는 중',
+          project: '예산',
+          messages: [{who: 'teacher', at, via: true, text: '하나'}]
+        }),
+        work('둘째', {messages: [{who: 'teacher', at, text: '직접 연 말'}]}),
+        work('셋째', {messages: [{who: 'teacher', at, via: true, text: '지난 일'}]}),
+        work('넷째', {
+          messages: [
+            {who: 'teacher', at, via: true, text: '정할 일'},
+            {who: 'agent', at, text: '끝', asks: [{ask: '언제?', choices: []}]}
+          ]
+        }),
+        work('다섯째'),
+        work('여섯째', {documents: [{name: '가.hwpx', versions: [{n: 1}], pending: {n: 2}}]})
+      ],
+      replies: {projects: ['예산']}
+    },
+    async ({page, rig, wait, text}) => {
+      const names = () => page.locator('#works .errand b').allTextContents()
+      await page.click('#main')
+      await wait(50)
+      assert.deepEqual((await names()).sort(), ['넷째', '둘째', '첫째'])
+      assert.equal(await page.locator('#works [data-id="첫째"]').count(), 1) // 프로젝트에도 그대로 있다
+      // 결과가 온 말은 한 줄로만 보이고, 같은 일에 시켜 아직 기다리는 말은 남는다
+      const rows = page.locator('#messages .errand:visible')
+      assert.deepEqual((await rows.allTextContents()).slice(-3), [
+        '첫째 하는 중 · 표 만드는 중 열기',
+        '둘째 차례를 기다리는 중 열기',
+        '둘째 끝남 · 했습니다 열기'
+      ])
+      await page.keyboard.press('Control+f')
+      await page.fill('#seekword', '둘째')
+      await wait(50)
+      assert.match(await text('#seek'), /1 \/ 2/) // 감춘 줄은 세지 않는다
+      await page.keyboard.press('Escape')
+      await rig(() => {
+        const go = agent.do
+        agent.do = async (name, a) => (name === 'copy' ? void (window.copied = a.text) : go(name, a))
+      })
+      await page.locator('#messages button:text-is("답 복사")').last().click()
+      assert.equal(await rig(() => window.copied), '했습니다')
+      await page.click('#works [data-errand="둘째"]')
+      assert.equal(await text('#title'), '둘째')
+      assert.deepEqual((await names()).sort(), ['넷째', '둘째', '첫째']) // 열어 보았다고 빠지지 않는다
+      assert.equal(await page.isVisible('#fromnote'), false) // 선생님이 연 일이다
+      await page.click('#works [data-errand="첫째"]')
+      assert.match(await text('#fromnote'), /아테나가 시킨 일입니다/)
+      await page.click('#from')
+      await wait(50)
+      assert.equal(await text('#title'), 'main')
+      assert.match(await page.evaluate(() => document.activeElement.textContent), /두 가지 해 줘/)
+      await page.click('#works [data-id="다섯째"]')
+      assert.equal(await page.isVisible('#from'), false)
+      await rig(m => rig.push('main', {messages: [...rig.works[0].messages, m]}), {
+        who: 'teacher',
+        at: '2026-12-28T03:00:00.000Z',
+        text: '고마워'
+      })
+      await wait(80)
+      assert.deepEqual((await names()).sort(), ['넷째', '여섯째', '첫째']) // 적용을 기다리는 문서도 남은 것이다
     }
   )
 
   const said = (who, text, more) => ({who, at, text, ...more})
   const later = n => new Date(Date.parse(at) + n * 1000).toISOString()
   await scene(
-    '접힌 말에 답을 받았으면 그 뒤에 되돌렸다는 앱의 말이 있어도 멈춤이라고 하지 않는다',
+    '아테나와의 지난 대화는 접지 않고 말한 차례대로 두며, 늦게 온 결과도 온 자리에 있고 날이 바뀌는 곳에만 날짜를 넣는다',
     {
       works: [
         work('main', {
           messages: [
-            said('teacher', '폴더 정리해 줘'),
-            said('agent', '정리했습니다.'),
-            said('app', '작업 폴더의 파일을 그 말 앞으로 되돌렸습니다.'),
-            said('teacher', '다시 해 줘', {at: later(1)}),
-            said('app', '일을 멈췄습니다.'),
-            said('app', '작업 폴더의 파일을 그 말 앞으로 되돌렸습니다.'),
-            said('teacher', '끝', {at: later(2)}),
-            said('agent', '네')
+            said('teacher', '첫 말', {at: '2026-12-01T03:00:00.000Z'}),
+            said('told', '맡긴 말', {at: '2026-12-01T03:00:01.000Z', work: '첫째', turn: 1, key: 'ㄱ'}),
+            said('agent', '첫 답', {at: '2026-12-01T03:00:02.000Z'}),
+            said('teacher', '둘째 말', {at: '2026-12-01T04:00:00.000Z'}),
+            said('agent', '둘째 답', {at: '2026-12-01T04:00:01.000Z'}),
+            said('work', '늦은 결과', {
+              at: '2026-12-02T03:00:00.000Z',
+              work: '첫째',
+              tells: ['ㄱ'],
+              state: 'done',
+              documents: []
+            }),
+            said('teacher', '셋째 말', {at: '2026-12-03T03:00:00.000Z'}),
+            said('agent', '셋째 답', {at: '2026-12-03T03:00:01.000Z'})
           ]
         }),
         work('첫째')
@@ -1892,7 +2002,21 @@ try {
     async ({page, wait}) => {
       await page.click('#main')
       await wait(50)
-      assert.deepEqual(await page.locator('#messages details.past summary > span').allTextContents(), ['답함', '멈춤'])
+      const seen = await page
+        .locator('#messages > :visible')
+        .evaluateAll(all => all.map(n => n.innerText.match(/12월 \d일|(첫|둘째|셋째) [말답]|늦은 결과/)?.[0]))
+      assert.deepEqual(seen, [
+        '12월 1일',
+        '첫 말',
+        '첫 답',
+        '둘째 말',
+        '둘째 답',
+        '12월 2일',
+        '늦은 결과',
+        '12월 3일',
+        '셋째 말',
+        '셋째 답'
+      ])
     }
   )
   const undone = (n, back) => ({n, at: later(n), back, count: 1, list: [{kind: '고침', path: '가.txt'}]})
@@ -2321,6 +2445,79 @@ try {
       await wait(400)
       assert.deepEqual(await rig(() => rig.drafts.find(([seat]) => seat === '첫째')[1].free), [])
       assert.match(await page.textContent('.check.own ul.unsure'), /하늘/)
+    }
+  )
+  await scene(
+    '역사 인물로 보이는 이름은 가린 채 모아 두고, 고른 것만 풀고 되돌린다',
+    {works: works(), picks: ['가.xlsx'], texts: {'가.xlsx': '[학생1] [학생2] [학생3] [학생4]'}},
+    async ({page, open, rig, wait, text, send}) => {
+      await rig(() => {
+        const go = agent.do
+        const seen = (count, ...contexts) => ({count, contexts})
+        const pairs = [
+          {real: '김옥균', fake: '[학생1]', unsure: true, historic: seen(3, '김옥균의 개혁', '김옥균 | 갑신정변')},
+          {real: '서재필', fake: '[학생2]', historic: seen(1, '서재필이 세운 신문')},
+          {real: '홍영식', fake: '[학생3]', historic: seen(1, '우정총국과 홍영식')},
+          {real: '윤가온', fake: '[학생4]'},
+          {real: '2317', fake: '[학번1]'}
+        ]
+        // 김옥균을 풀면 딸려 가린 번호도 풀린다
+        const freed = (p, a) => a.free.includes(p.real === '2317' ? '김옥균' : p.real)
+        agent.do = async (name, a) => {
+          const out = await go(name, a)
+          return name === 'check' ? {...out, pairs: pairs.filter(p => !freed(p, a))} : out
+        }
+      })
+      await open('첫째')
+      await page.click('#attach')
+      await page.click('#files button:has-text("확인")')
+      const free = () => rig(() => rig.asks.at(-1).free)
+      const group = page.locator('.check.own .historic')
+      const go = group.locator('button', {hasText: '가리지 않기'})
+      assert.match(
+        await group.textContent(),
+        /같은 이름의 학생.*김옥균 3곳김옥균의 개혁김옥균 \| 갑신정변.*서재필.*홍영식/
+      )
+      assert.doesNotMatch(await group.textContent(), /윤가온/)
+      // 여기 모은 이름은 애매한 말 목록에 되풀이하지 않는다
+      assert.equal(await page.isVisible('.check.own ul.unsure'), false)
+      // 처음에는 아무것도 고르지 않고, 고르기만 해서는 풀리지 않는다
+      assert.equal(await group.locator('input:checked').count(), 0)
+      assert.equal(await go.isDisabled(), true)
+      await group.locator('label', {hasText: '김옥균'}).click()
+      await group.locator('label', {hasText: '서재필'}).click()
+      assert.equal(await go.textContent(), '고른 2개 가리지 않기')
+      assert.deepEqual(await free(), [])
+      await rig(() => {
+        rig.slow = true
+      })
+      await go.click()
+      // 다시 살피는 동안에는 푼 이름이 묶음에서 빠져 두 번 풀리지 않는다
+      assert.doesNotMatch(await group.textContent(), /김옥균|서재필/)
+      assert.equal(await go.isDisabled(), true)
+      await rig(() => {
+        rig.slow = false
+        rig.gates.shift()?.()
+      })
+      await wait(400)
+      assert.deepEqual(await free(), ['김옥균', '서재필'])
+      assert.doesNotMatch(await group.textContent(), /김옥균|서재필/)
+      assert.match(await text('#notice'), /고른 2개도 그대로 두기로 해서 "2317"도/)
+      await page.click('#notice button:text-is("되돌리기")')
+      await wait(400)
+      assert.deepEqual(await free(), [])
+      assert.match(await group.textContent(), /김옥균.*서재필.*홍영식/)
+      assert.equal(await group.locator('input:checked').count(), 0)
+      await group.locator('button:text-is("모두 고르기")').click()
+      assert.equal(await group.locator('input:checked').count(), 3)
+      await group.locator('label', {hasText: '서재필'}).click()
+      await go.click()
+      await wait(400)
+      await page.click('.check.own .go')
+      await send('보낼 말')
+      await wait(50)
+      assert.deepEqual(await rig(() => rig.said.map(a => a.free)), [['김옥균', '홍영식']])
+      assert.match(await text('#works'), /첫째/)
     }
   )
   await scene(
@@ -6170,9 +6367,9 @@ try {
       assert.ok(
         (await page.locator('#main').boundingBox()).y < (await page.locator('[data-side=waits]').boundingBox()).y
       ) /* 생기고 없어져도 위의 메뉴가 밀리지 않는다 */
-      assert.match(await text('#messages'), /계획을 세운 일: 첫째/)
+      assert.match(await text('#messages'), /첫째 계획을 세움/)
       assert.match(await text('#history'), /첫째[^]*계획을 세웠습니다/)
-      assert.doesNotMatch(await text('#messages'), /끝난 일/)
+      assert.doesNotMatch(await text('#messages'), /끝남/)
       await page.click('[data-side=waits]')
       assert.match(await text('#waits'), /이 계획대로 시작할까요\?/)
       await page.click('#waits .ask button')
@@ -6382,7 +6579,7 @@ try {
         )
       }
       await enter()
-      await page.click('#agentroom button:text-is("메인 대화로 가기")')
+      await page.click('#agentroom button:text-is("아테나와 대화하기")')
       assert.equal(await page.evaluate(() => document.body.classList.contains('home')), true)
     }
   )

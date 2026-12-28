@@ -97,6 +97,8 @@
 
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
 [hidden] { display: none !important; }
+/* 다 그릴 때까지 창의 바탕색만 보인다. 코드가 멎거나 너무 늦으면 저절로 보인다 */
+[data-wait] { background: var(--bg); } [data-wait] body { opacity: 0; animation: unwait 0s 4s forwards !important; } @keyframes unwait { to { opacity: 1; } }
 body { margin: 0; height: 100vh; display: grid; grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr); background: var(--bg); color: var(--ink); font: 15px/1.55 var(--font-ui); letter-spacing: -0.012em; word-break: keep-all; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
 h1, h2, h3, p { margin: 0; } h1, h2, h3, b, strong { font-weight: 600; }
 button, select, textarea, input { font: inherit; color: inherit; }
@@ -126,7 +128,7 @@ button { white-space: nowrap; } button:hover:enabled { background: var(--hover);
 #stop { font-size: 14px; }
 
 #work { position: relative; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1120px); justify-content: center; padding: 16px 40px 24px; min-width: 0; min-height: 0; }
-#talk { display: flex; flex-direction: column; min-width: 0; min-height: 0; } #paper { display: none; } .home #talk > header { display: none; }
+#talk { display: flex; flex-direction: column; min-width: 0; min-height: 0; } #paper { display: none; } 
 #title { font-size: 23px; line-height: 1.35; } #project, .by { color: var(--soft); font-size: 14px; }
 .blank #messages { min-height: 0; padding-block: 0; }
 #messages { flex: 1; min-height: 80px; overflow: auto; padding: 16px 4px 24px; margin: 0 -4px; }
@@ -134,7 +136,7 @@ button { white-space: nowrap; } button:hover:enabled { background: var(--hover);
 .message { position: relative; white-space: pre-wrap; } .message + .message { margin-top: 32px; } .by { display: block; } .message h2 { font-size: 23px; line-height: 1.4; white-space: normal; } .message .again { margin-top: 16px; } .message .again { max-width: 100%; margin-right: 8px; white-space: normal; } .message .again + p { margin-top: 8px; } .message .tell { margin: 16px 0 0 16px; padding: 0; min-height: 0; border: 0; background: none; color: inherit; text-decoration: underline; } .message.told { color: var(--soft); font-size: 14px; }
 body:not(.result) :is(.agent, .work, .told) { min-height: 48px; }
 /* 회의록처럼 가른다. 왼쪽 좁은 칸에 말한 이를 적고(띄워 두어 긴 이름이면 말의 높이도 늘어난다) 본문은 모두 같은 축에 둔다. 선생님 말이 시작될 때 가는 줄 하나로 차례를 나눈다. 글씨와 바탕은 같다 */
-#messages { container-type: inline-size; } #messages > .message { contain-intrinsic-size: auto 240px; overflow-clip-margin: 6px; } #messages > .message:nth-last-child(n + 21) { content-visibility: auto; } /* 긴 대화는 보이는 곳만 자리를 잡는다. 맨 아래의 말들은 새 말을 따라 내려가는 자리가 흔들리지 않게 늘 잡는다. 위로 굴릴 때 제 높이를 잡으며 달라지는 만큼은 브라우저가 메운다(overflow-anchor를 끄지 말 것) */ #messages > *, .past > .message { --who: 64px; } .result #messages > * { --who: 52px; } #messages > :is(.message, .queued, .full), .past > .message { padding-left: var(--who); } #messages > :is(.steps, .did) { margin-left: var(--who); } #messages > :is(.steps, .did) + .message { margin-top: 24px; }
+#messages { container-type: inline-size; } #messages > .message { contain-intrinsic-size: auto 240px; overflow-clip-margin: 6px; } #messages > .message:nth-last-child(n + 21) { content-visibility: auto; } /* 긴 대화는 보이는 곳만 자리를 잡는다. 맨 아래의 말들은 새 말을 따라 내려가는 자리가 흔들리지 않게 늘 잡는다. 위로 굴릴 때 제 높이를 잡으며 달라지는 만큼은 브라우저가 메운다(overflow-anchor를 끄지 말 것) */ #messages > * { --who: 64px; } .result #messages > * { --who: 52px; } #messages > :is(.message, .queued, .full) { padding-left: var(--who); } #messages > :is(.steps, .did) { margin-left: var(--who); } #messages > :is(.steps, .did) + .message { margin-top: 24px; }
 #messages > .message + .teacher:not(.via) { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); } #messages > .teacher:not(.via) > .by { color: var(--green); font-weight: 600; }
 #messages > .message { display: flow-root; } #messages > .message > .by { float: left; width: calc(var(--who) - 12px); margin: 0 12px 0 calc(var(--who) * -1); font-size: 13px; line-height: 24px; text-align: right; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
 .message.app:not(.failed) { color: var(--soft); font-size: 14px; } .message.app + .message.app { margin-top: 8px; }
@@ -233,9 +235,9 @@ dialog { width: min(760px, 90vw); max-height: 80vh; padding: 24px; border: 1px s
 #connect { grid-area: 2 / 1 / 3 / -1; min-height: 0; overflow-y: auto; width: min(728px, 100% - 72px); margin: 48px 0 0 max(36px, (100% - 1024px) / 2 - 4px); padding: 0 4px 32px; } /* 옆 4px은 초점 테두리의 자리 */ #connect h1 + p { text-wrap: pretty; } #connect h1 { margin: 4px 0 16px; font-size: 32px; line-height: 1.35; } #connect > div { margin-top: 24px; } #connect > div:has(.row) { margin-top: 40px; } #connect .row { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 40px; margin: 0; padding: 0; border: 0; border-block: 1px solid var(--line); border-radius: 0; color: var(--ink); text-align: left; } #connect .row:hover:enabled { background: var(--tint); color: var(--ink); } #connect .row:hover span { text-decoration: underline; text-underline-offset: .3em; } #connect .row + .link { margin-left: 0; } #connect .link + .row { margin-top: 16px; } #connect .row + .row { border-top: 0; }
 #connect .link { padding: 0; border: 0; text-decoration: underline; text-underline-offset: .3em; } #connect button + button { margin-left: 8px; } #connect button + .link { margin-left: 16px; } #connect .link.apart { display: block; margin: 32px 0 0; } #connect .link:hover:enabled { background: none; color: var(--green); } #connect small { display: block; margin-top: 32px; color: var(--soft); font-size: 14px; }
 .joining :is(#work, #side, .room, #top > [data-side], #seeker, #beside, #status) { display: none !important; }
-.day { margin: 32px 0 4px; font-weight: 400; } .day:first-child { margin-top: 0; } .past { border-bottom: 1px solid var(--line); } .day + .past { border-top: 1px solid var(--line); } .past summary { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 40px; cursor: pointer; list-style: none; } .past summary span { flex: none; color: var(--soft); } .past > summary::before { content: ''; flex: none; width: 6px; height: 6px; margin: 0 -6px 0 2px; border: solid var(--soft); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); } .past[open] > summary::before { transform: rotate(45deg); } .past summary b { margin-right: auto; } .past summary:hover b { text-decoration: underline; text-underline-offset: .25em; } .past:not([open]) b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.past em, #side .ask-left, #side .new { color: var(--green); font-style: normal; font-weight: 600; } .past summary .fail { color: var(--fail); } .past[open] { padding-bottom: 24px; } .past .teacher > :is(.by, div) { display: none; } .past + .message { margin-top: 64px; } .message + .past { margin-top: 32px; border-top: 1px solid var(--line); } #side #works .rest { color: var(--soft); }
-.past summary:focus-visible { outline-offset: 0; } #side #works button:has(small) { padding: 6px 0; }
+.day { margin: 32px 0 4px; font-weight: 400; } .day:first-child { margin-top: 0; } .past { border-bottom: 1px solid var(--line); }
+.past em, #side .ask-left, #side .new { color: var(--green); font-style: normal; font-weight: 600; } #side #works .rest { color: var(--soft); }
+#side #works button:has(small) { padding: 6px 0; }
 @media (max-width: 86rem) { #connect { margin-left: max(36px, (100% - 984px) / 2 - 4px); } } @media (max-height: 52rem) { #connect { margin-top: 32px; } }
 #files { display: flex; flex-wrap: wrap; gap: 4px 16px; max-height: 6.5em; padding-bottom: 3px; overflow: auto; } #files button { margin-left: 6px; color: var(--soft); } #files button:hover:enabled { color: var(--ink); } #files em { margin-left: 6px; color: var(--red); font-style: normal; } #files .how { text-decoration: underline; text-underline-offset: .25em; } #files .raw:enabled { color: var(--red); } #files span > button:not(.name) { min-height: 0; text-align: left; white-space: normal; }
 #files span { overflow-wrap: anywhere; } #files .folder > .name { margin-left: 0; padding-left: 0; color: inherit; } #files .folder > .name::after { content: ' ▾'; color: var(--soft); } #files .folder > .name[aria-expanded=true]::after { content: ' ▴'; } #files .folder > span { display: block; padding-left: 14px; } #files .folder:has([aria-expanded=true]) { flex-basis: 100%; } #files:has(.name[aria-expanded=true]) { max-height: 12em; } #files span button:is(:first-child, .name + button):enabled:not(.name, .how, [aria-label]) { color: var(--green); text-decoration: underline; text-underline-offset: .25em; } #form .say > #files { justify-content: flex-start; column-gap: 24px; }
@@ -339,6 +341,14 @@ dialog { width: min(760px, 90vw); max-height: 80vh; padding: 24px; border: 1px s
 .check .seen summary { padding: 10px 0; cursor: pointer; }
 .check .seen summary h3 { display: inline; margin: 0; }
 .check .seen summary small { margin-left: 12px; color: var(--soft); font-weight: 400; }
+.check .historic { margin: 12px 0; padding: 12px 16px; border: 1px solid var(--line); }
+.check .historic h3 { margin: 0; }
+.check .historic ul { max-height: 320px; margin: 8px 0; padding: 0; overflow: auto; list-style: none; }
+.check .historic label { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; cursor: pointer; }
+.check .historic input { flex: none; margin: 5px 0 0; }
+.check .historic span { min-width: 0; overflow-wrap: anywhere; }
+.check .historic .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.check .historic small { display: block; color: var(--soft); }
 .questions em { flex: none; color: var(--soft); font-style: normal; font-size: 14px; }
 /* 문서가 있는 일은 마지막 답부터 보이므로 일 이름을 위에 붙여 둔다. */
 .result #talk { scroll-padding: 112px 0 16px; } #talk > header { padding-bottom: 8px; } .result #talk > header { position: sticky; top: 0; z-index: 1; background: var(--bg); } .result #title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .result #seek { z-index: 2; } @media (max-height: 26rem) { .result #talk { scroll-padding: 4px 0; } .result #talk > header { position: static; } } /* 아주 낮은 창에서는 알림이 뜨면 붙박은 제목이 대화 칸을 다 차지한다 */
@@ -924,3 +934,14 @@ dialog:not(.room):not(.own) { border-radius: 14px; border-color: var(--hairline)
 .stand form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .stand form :is(input, select) { flex: 1 1 240px; min-width: 0; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--sheet); } .stand .empty { padding: 72px 0; } .stand .empty h2 { margin: 0 0 6px; font-size: 20px; } .stand .empty p { margin: 0 0 14px; color: var(--soft); }
 .stand .add { position: relative; flex: none; } .stand .add > div { position: absolute; z-index: 3; top: 44px; right: 0; width: 320px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); box-shadow: 0 10px 28px var(--shadow-lg); } .stand .add > div[hidden] { display: none; } .stand .add > div button { display: block; width: 100%; white-space: normal; height: auto; padding: 10px 12px; border: 0; background: none; text-align: left; } .stand .add > div button:hover:enabled { background: var(--hover); } .stand .add b { display: block; }
 @container (width < 640px) { .stand .pair { grid-template-columns: minmax(0, 1fr); } .stand .pair figure { order: 2; } }
+/* 아테나와 그 아래의 시킨 일. 가는 선으로 이어 어디서 나온 일인지 보인다 */
+#side #works .errand { position: relative; width: auto; margin-left: 22px; }
+#works .errand::after { content: ''; position: absolute; left: -12px; top: -2px; bottom: calc(100% - 17px); width: 9px; border: solid var(--muted); border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 5px; }
+#works .errand:has(+ .errand) > span::before { content: ''; position: absolute; left: -12px; top: -2px; bottom: -4px; border-left: 1.5px solid var(--muted); }
+/* 대화 안의 시킨 일 한 줄 */
+.message .errand { display: flex; align-items: baseline; gap: 12px; width: 100%; padding: 10px 0; border: solid var(--line); border-width: 1px 0; border-radius: 0; font-size: 16px; text-decoration: none; }
+.message .errand:hover:enabled { text-decoration: none; }
+.message .errand b { flex: 0 1 auto; min-width: 0; color: var(--ink); } .message .errand b::before { content: '↳'; margin-right: 8px; color: var(--soft); font-weight: 400; }
+.message .errand span { flex: 1; min-width: 0; color: var(--soft); font-weight: 400; } .message .errand u { flex: none; color: var(--green); font-weight: 400; text-underline-offset: .3em; }
+.message .errand ~ .did { margin-top: 8px; }
+#from { min-height: 28px; padding: 0; border: 0; color: var(--green); font-size: 14px; text-decoration: underline; text-underline-offset: .3em; } #from:hover:enabled { background: none; text-decoration-thickness: 2px; } #fromnote { color: var(--soft); font-size: 14px; } .result #fromnote { display: none; }

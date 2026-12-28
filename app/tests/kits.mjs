@@ -40,7 +40,7 @@ const work = (id, title, n, more = {}) =>
 put('engine/config.yaml', 'plugins:\n  enabled: [school-guard]\nmodel: {}\n')
 put('engine/auth.json', {credential_pool: {'openai-codex': [{id: 'fake'}]}})
 put('home/설정.json', {share: false, told: true, mode: process.env.MODE || 'light'})
-work('main', '메인 대화', 0)
+work('main', '아테나', 0)
 work('00000001', '체험학습 준비물 정리', 1)
 work('00000002', '과학실 안전 점검', 2)
 for (const id of ['main', '00000001', '00000002'])
