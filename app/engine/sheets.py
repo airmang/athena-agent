@@ -14,7 +14,6 @@ from datetime import date, datetime, time, timedelta
 from html import escape
 
 from lxml import etree
-from openpyxl import load_workbook
 from openpyxl.cell.cell import MergedCell
 from openpyxl.styles.colors import COLOR_INDEX
 from openpyxl.styles.numbers import is_date_format, is_datetime, is_timedelta_format
@@ -23,6 +22,7 @@ from openpyxl.utils.datetime import from_excel, to_excel
 
 import calc
 import cells
+from cells import load_workbook
 from edit import EditError
 
 ROWS, COLUMNS = 600, 60  # 한 시트에서 보여 주는 줄과 칸

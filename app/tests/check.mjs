@@ -2,6 +2,8 @@
 import {chromium} from 'playwright'
 import assert from 'node:assert/strict'
 
+// 점 하나짜리 그림
+const DOT = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM || undefined,
   args: ['--allow-file-access-from-files']
@@ -538,8 +540,11 @@ try {
             }
           }
           if (name === 'remove') rig.passed.push([name, structuredClone(a)])
-          if (name === 'drafts') return []
-          if (name === 'keepDrafts') rig.drafts = structuredClone(a.list)
+          if (name === 'drafts') return JSON.parse(sessionStorage.getItem('drafts')) || []
+          if (name === 'keepDrafts') {
+            rig.drafts = structuredClone(a.list)
+            sessionStorage.setItem('drafts', JSON.stringify(a.list))
+          }
           if (name === 'underline') return {spans: []}
           if (name === 'toSee') return false
           if (
@@ -890,7 +895,10 @@ try {
       assert.equal(await rig(() => rig.said.length), 0)
       assert.equal(await page.inputValue('#input'), '맡길 말')
       assert.match(await text('#files'), /가\.png.*그림째 보냄/)
-      assert.match(await text('#notice'), /가\.png: 사진 속 이름과 얼굴은 가리지 못합니다\. 아직 보내지 않았습니다/)
+      assert.match(
+        await text('#notice'),
+        /가\.png: 사진 속 얼굴과 읽지 못한 글자는 가리지 못합니다\. 아직 보내지 않았습니다/
+      )
       await page.click('#send')
       await wait(150)
       assert.deepEqual(await rig(() => rig.said.map(a => a.files)), [['가.png']])
@@ -964,7 +972,8 @@ try {
           guide: '',
           count: null,
           pictures: ['사진1.jpg', '사진2.png']
-        }
+        },
+        sentPictures: [DOT, DOT]
       }
     },
     async ({page, open, rig, wait, send, text}) => {
@@ -998,7 +1007,19 @@ try {
       await page.click('button:has-text("보낸 내용 보기")')
       await page.waitForSelector('#sent[open]')
       assert.match(await text('#sent'), /그림째 보낸 사진 2장.*사진1\.jpg, 사진2\.png/s)
+      // 표시로 바뀐 그림을 그대로 보여, 무엇이 가려졌는지 눈으로 본다
+      assert.deepEqual(await page.locator('#sent img').evaluateAll(list => list.map(i => [i.alt, i.naturalWidth])), [
+        ['AI에 보낸 사진1.jpg', 1],
+        ['AI에 보낸 사진2.png', 1]
+      ])
       await shot('보낸 내용에 적힌 그림')
+      await page.keyboard.press('Escape')
+      // AI가 그림을 보지 못했으면 보냈다고 적지 않는다
+      await rig(() => Object.assign(rig.replies, {sent: {...rig.replies.sent, blind: true}, sentPictures: []}))
+      await page.click('button:has-text("보낸 내용 보기")')
+      await page.waitForSelector('#sent[open]')
+      assert.match(await text('#sent'), /AI가 그림을 보지 못해 글자만 보낸 사진 2장/)
+      assert.equal(await page.locator('#sent img').count(), 0)
       await page.keyboard.press('Escape')
       // 보호를 끈 일은 고를 것이 없다
       await open('셋째')
@@ -2574,7 +2595,7 @@ try {
     }
   )
   await scene(
-    '접힌 제목도 그림째 가는 사진의 이름은 가려지지 않는다고 적고, 확인할 말이 든 파일을 편다',
+    '접힌 제목에 그림째 가는 사진에서 가린 수도 적고, 확인할 말이 든 파일을 편다',
     {
       works: works(),
       raw: true,
@@ -2589,7 +2610,7 @@ try {
       await wait(100)
       await page.click('#files button:has-text("확인할 말")')
       const folds = page.locator('.check.own .seen > details')
-      assert.match(await folds.nth(1).locator('summary').textContent(), /사진 속 이름 1개는 가려지지 않음/)
+      assert.match(await folds.nth(1).locator('summary').textContent(), /이름 1개 가림/)
       assert.deepEqual(await folds.evaluateAll(list => list.map(d => d.open)), [false, true])
       assert.equal(await page.locator('.check.own .body').evaluate(body => body.scrollTop), 0)
     }
@@ -4405,8 +4426,7 @@ try {
       await edit.press('Escape')
       await place('b').dblclick()
       assert.equal(await edit.inputValue(), '칸')
-      // 적용하지 않고 다른 자리로 가면 알리고, 그사이 새 버전이 되어도 다시 누르면 이어 쓴다. 글이 바뀐 자리에는 채우지
-      // 않는다
+      // 적용하지 않고 다른 자리로 가면 알린다. 그사이 새 버전이 되었으면 채우지 않고 보이며, 눌러야 들어간다
       const next = async (n, spots) => {
         await rig(
           ([n, spots, documents]) => {
@@ -4434,6 +4454,8 @@ try {
       assert.match(await text('#notice'), /아직 적용하지 않았습니다/)
       await next(2, {a: '문서', b: '칸'})
       await place('b').dblclick()
+      assert.equal(await edit.inputValue(), '칸')
+      await page.click('.spot-edit button:text-is("이어 쓰기")')
       assert.equal(await edit.inputValue(), '적던 칸')
       await next(3, {a: '문서', b: '바뀐 칸'})
       await place('b').dblclick()
@@ -4447,38 +4469,85 @@ try {
     }
   )
   await scene(
-    '줄이 밀려 다른 사람의 줄이 된 빈칸에는 적다 만 글을 채우지 않는다',
+    '글 고치기에 쓰다 만 글은 앱을 껐다 켜도 남고, 적용하거나 취소하면 지워진다',
+    {works: job([file('안내.hwpx')]), view: plan, replies: {quickEdit: {version: 2}}},
+    async ({page, open, rig, wait}) => {
+      const place = key => page.frameLocator('#page').locator(`[data-spot="${key}"]`)
+      const edit = page.locator('.spot-edit textarea')
+      const kept = () => rig(() => sessionStorage.getItem('drafts') || '')
+      // 문서가 열리기 전에는 어느 줄인지 몰라 고치는 칸을 열지 않는다
+      const again = async () => {
+        await page.reload()
+        await page.waitForSelector('#works [data-id]', {state: 'attached'})
+        await wait(150)
+        await rig(() => {
+          rig.waits = {view: []}
+        })
+        await open('첫째')
+        await wait(150)
+        assert.equal(await page.isVisible('.spot-acts'), false)
+        await rig(() => {
+          const held = rig.waits.view
+          rig.waits = null
+          for (const go of held) go()
+        })
+        await wait(150)
+      }
+      await open('첫째')
+      await wait(150)
+      await place('a').dblclick()
+      await edit.fill('적던 문서')
+      await place('b').dblclick()
+      await edit.fill('적던 칸')
+      await again()
+      // 짚어 둔 자리는 열린 채로, 다른 자리는 다시 누르면 이어 쓴다
+      assert.equal(await edit.inputValue(), '적던 칸')
+      await place('a').dblclick()
+      assert.equal(await edit.inputValue(), '적던 문서')
+      await edit.press('Escape')
+      assert.doesNotMatch(await kept(), /적던 문서/)
+      await place('b').dblclick()
+      await edit.press('Enter')
+      await wait(150)
+      assert.equal((await passed(rig)).at(-1)[1].text, '적던 칸')
+      assert.doesNotMatch(await kept(), /적던 칸/)
+      await again()
+      await place('b').dblclick()
+      assert.equal(await edit.inputValue(), '칸')
+      // 지운 일의 글은 남기지 않는다
+      await edit.fill('지울 일의 글')
+      assert.match(await kept(), /지울 일의 글/)
+      await page.click('#main')
+      await rig(() => {
+        rig.works = rig.works.filter(w => w.id !== '첫째')
+        rig.prefs({from: '없음', to: '없음'})
+      })
+      await wait(200)
+      await page.fill('#input', '다른 말')
+      assert.doesNotMatch(await kept(), /지울 일의 글/)
+    }
+  )
+  await scene(
+    '새 버전이 되면 적다 만 글을 칸에 채우지 않고 모두 보이며, 누른 것만 들어간다',
     {
       works: job([file('명단.xlsx')]),
       view: {
         ...plan,
-        html: '<!doctype html><table><tr><th>1<td data-spot="n">1<td>김하나<td data-spot="a"><td data-spot="b"></table>',
-        spots: {a: '', b: '', n: '1'}
+        html: '<!doctype html><table><tr><td rowspan="2">김하나<td>오전<tr><td>오후<td data-spot="a"><td data-spot="b"></table>',
+        spots: {a: '', b: ''}
       }
     },
     async ({page, open, rig, wait}) => {
       const place = key => page.frameLocator('#page').locator(`[data-spot="${key}"]`)
       const edit = page.locator('.spot-edit textarea')
+      const before = page.locator('.spot-edit .before')
       const next = async (n, from, to) => {
         await rig(
           ([n, from, to, documents]) => {
             rig.view = {...rig.view, version: n, html: rig.view.html.replace(from, to)}
             rig.push('첫째', {documents})
           },
-          [
-            n,
-            from,
-            to,
-            [
-              {
-                ...file('명단.xlsx'),
-                versions: [
-                  {n: 1, at},
-                  {n, at}
-                ]
-              }
-            ]
-          ]
+          [n, from, to, [{...file('명단.xlsx'), versions: Array.from({length: n}, (_, k) => ({n: k + 1, at}))}]]
         )
         await wait(200)
       }
@@ -4487,14 +4556,23 @@ try {
       await place('a').dblclick()
       await edit.fill('조퇴')
       await place('b').dblclick()
-      // 같은 줄의 다른 칸만 고쳤다
-      await next(2, 'data-spot="b">', 'data-spot="b">확인')
-      await place('a').dblclick()
-      assert.equal(await edit.inputValue(), '조퇴')
-      await place('b').dblclick()
-      await next(3, '김하나', '이두리')
+      // 이름 칸을 세로로 합친 표라 그 줄만 보아서는 다른 사람이 된 것을 알 수 없다
+      await next(2, '김하나', '이두리')
       await place('a').dblclick()
       assert.equal(await edit.inputValue(), '')
+      assert.match((await before.allTextContents()).join(), /조퇴/)
+      await edit.fill('지각')
+      await place('b').dblclick()
+      await next(3, '이두리', '박세찬')
+      await place('a').dblclick()
+      assert.equal(await edit.inputValue(), '')
+      assert.equal(await before.count(), 2)
+      await before.filter({hasText: '조퇴'}).locator('button').click()
+      assert.deepEqual([await edit.inputValue(), await before.count()], ['조퇴', 1])
+      // 취소하면 보이던 글도 버린다
+      await edit.press('Escape')
+      await place('a').dblclick()
+      assert.deepEqual([await edit.inputValue(), await before.count()], ['', 0])
     }
   )
   await scene(

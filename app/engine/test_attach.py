@@ -1,10 +1,12 @@
 """Claude Code와 Codex에 붙인 가리개. 앱은 켜지 않고 훅이 받는 것과 돌려주는 것만 본다."""
 
 import base64
+from datetime import date
 import json
 from pathlib import Path, PureWindowsPath
 import shutil
 import sys
+import tomllib
 from unicodedata import normalize
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
@@ -17,7 +19,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "aegis/attach"))
 import privacy
 from room import Fault, Gone, Guard, Room, named
-from run import for_codex, own_env, serve, straight, way_out_codex
+from run import codex, for_codex, own_env, serve, straight, way_out_codex
 
 
 def test_windows_shim_is_opened_past_cmd(tmp_path):
@@ -601,6 +603,15 @@ def test_pictures_are_never_shown_to_ai(tmp_path):
         room.guard.close()
 
 
+def test_codex_settings_do_not_split_the_path(room):
+    """Codex는 -c의 키를 따옴표와 상관없이 점마다 나눈다. '.aegis'가 든 길은 값에 있어야 한다."""
+    options = codex(room, "http://127.0.0.1:1/t/", ["exec"])
+    items = [value for word, value in zip(options, options[1:]) if word == "-c"]
+    assert not any('"' in item.partition("=")[0] for item in items)
+    trusted = next(item for item in items if item.startswith("projects="))
+    assert tomllib.loads(trusted) == {"projects": {str(room.work): {"trust_level": "trusted"}}}
+
+
 def test_codex_shapes(room):
     def ask(name, **more):
         event = {"hook_event_name": name, **more}
@@ -872,3 +883,47 @@ def test_문을_지나지_않은_대화는_도구_앞에서_멈춘다(room):
     )
     room.passed = True
     assert room.answer(ask) == {}
+
+
+def test_hancell_and_old_excel_are_masked_as_xlsx(tmp_path):
+    import xlwt
+    from test_unpack import hancell
+
+    folder = tmp_path / "자료"
+    folder.mkdir()
+    rows = [["학번", "이름", "생년월일", "연락처"], ["30201", "김민준", date(2009, 3, 10), "010-1234-5678"]]
+    book = Workbook()
+    for row in rows:
+        book.active.append(row)
+    hancell(book, folder / "김민준 명단.cell")
+    hancell(book, folder / "한셀이 저장한.xlsx")
+    old = xlwt.Workbook()
+    sheet, day = old.add_sheet("1"), xlwt.easyxf(num_format_str="yyyy-mm-dd")
+    for r, row in enumerate(rows):
+        for c, value in enumerate(row):
+            sheet.write(r, c, value, day if isinstance(value, date) else xlwt.Style.default_style)
+    old.save(str(folder / "옛 명단.xls"))
+    (folder / "2010.cell").write_bytes(b"\xd0\xcf\x11\xe0" + b"\0" * 600)
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+    room = Room(folder, tmp_path / "home", "시험")
+    (left := room.base / "tmpabc" / "명단.xlsx").parent.mkdir()  # 지난번에 강제로 꺼지며 남은 것
+    left.write_bytes(b"x")
+    try:
+        assert room.bring() == (3, ["2010.cell (엑셀이나 한셀에서 xlsx로 저장해 넣어 주세요)"])
+        assert not left.exists()
+        assert "옛 명단.xls" in (news := room.report()) and "차트" in news and "cell" not in news
+        assert len(copies := room.files()) == 3 and {p.suffix for p in copies} == {".xlsx"}
+        for path in copies:
+            seen = path.name + str(privacy.extract(path))
+            assert not [word for word in ("민준", "30201", "2009", "39882", "1234") if word in seen]
+        assert room.bring()[0] == 0  # 원본이 그대로면 다시 바꾸지 않는다
+        copy = next(p for p in copies if "명단" in p.name and "옛" not in p.name)
+        made = load_workbook(copy)
+        made.active["E1"] = made.active["B2"].value
+        made.save(copy)
+        assert room.collect() == [str(Path("AI 결과/김민준 명단.xlsx"))]
+        done = load_workbook(folder / "AI 결과/김민준 명단.xlsx").active
+        assert (done["E1"].value, done["A2"].value, done["D2"].value) == ("김민준", "30201", "010-1234-5678")
+        assert {p.name: p.read_bytes() for p in folder.iterdir() if p.is_file()} == before
+    finally:
+        room.guard.close()

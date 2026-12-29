@@ -323,7 +323,7 @@ module.exports = Base =>
     // 있는 것보다 더 보지 못한다. 그래서 교사에게 묻지 않는다.
     // 결과와 작업 폴더에서 달라진 파일만 가져온다. 결과 폴더의 문서는 열리는지 먼저 본다. 깨진 문서가 섞이면 이 말의 다른
     // 결과까지 거두지 못한다.
-    // pictures: 교사가 넣은 사진의 원본도 함께 놓는다. 사진 속 이름은 가릴 수 없어, 보호를 켠 일이면 막지 않고 교사에게
+    // pictures: 교사가 넣은 사진의 원본도 함께 놓는다. 원본의 이름은 가리지 않으므로, 보호를 켠 일이면 막지 않고 교사에게
     // 한 번 알린다(_warn).
     async _code(work, run, still, {code, packages = [], seconds = 120, pictures = false}) {
       if (typeof code !== 'string' || !code.trim()) throw new WorkError('code에 돌릴 파이썬 코드를 적는다.')
@@ -341,7 +341,7 @@ module.exports = Base =>
       if (pictures === true) {
         if (!fs.existsSync(this.folder(work, PICTURES))) throw new WorkError('이 일에는 교사가 넣은 사진이 없다.')
         rooms[PICTURES] = this.folder(work, PICTURES)
-        this._warn(work, '사진')
+        this._warn(work, '사진 원본')
       }
       const mark = name => {
         const stat = fs.statSync(this.desk(work, name), {throwIfNoEntry: false})

@@ -20,6 +20,7 @@
   <button id="browse" type="button" title="고른 폴더와 아테나가 만든 문서를 훑고 일에 넣습니다">파일</button>
   <button id="seekall" type="button" title="일, 문서, 메뉴 찾기 (Ctrl+K)">찾기</button>
   <button type="button" data-side="waits" aria-live="polite" title="선생님을 기다리는 것" hidden></button>
+  <button id="update" type="button" title="새 버전이 나왔습니다. 스토어를 열어 업데이트합니다" hidden>업데이트</button>
   <button id="foldmenu" type="button" popovertarget="menu" title="에이전트, 스킬, 예약한 일, 만든 문서처럼 아테나가 일할 때 쓰는 것을 엽니다">업무</button>
   <button type="button" data-side="privacy" title="개인정보 보호"></button>
   <button id="prefs" type="button" title="Ctrl+,">설정</button>
@@ -294,6 +295,7 @@
       <h2>끄기</h2><p>연결을 끊고, 로그인과 교무수첩 명령을 이 PC에서 지우고, 이 자리와 왼쪽 메뉴를 숨깁니다.</p><button type="button" class="off">개발자 모드 끄기</button></section>
     <section id="about"><h2>정보</h2>
       <p id="version"></p>
+      <div id="updates" class="row" hidden><button type="button">업데이트 확인</button></div>
       <p>교사를 위한 에이전트입니다. 헤르메스 에이전트(Hermes Agent)를 엔진으로 씁니다.</p>
       <div id="news" hidden><h3>이 버전에서 바뀐 것</h3><ul></ul></div>
       <div id="license"><h3>라이선스</h3><p>아테나는 자유 소프트웨어입니다. GNU AGPL 3.0 또는 그 뒤의 버전에 따라 누구나 쓰고, 고치고, 다시 배포할 수 있습니다. 법이 허락하는 범위에서 어떤 보증도 하지 않습니다. © 2026 고규현</p><p>이 버전의 소스 코드는 설치 파일로 받았으면 함께 둔 athena-source 파일에, Microsoft Store에서 받았으면 <a href="https://github.com/airmang/athena-agent" target="_blank">GitHub의 athena-agent</a>에 있습니다. 쓰는 법은 <a href="https://athena-docs.athena-school.workers.dev" target="_blank">아테나 문서</a>에 있습니다.</p><div class="row"><button type="button" class="folder" data-notice="license">라이선스 전문 열기</button></div></div>

@@ -9,16 +9,19 @@ import zlib
 from pathlib import Path
 
 import privacy
+from cells import plain
 from edit import EditError
 
 MAIN = {".xlsx": "spreadsheetml.sheet", ".pptx": "presentationml.presentation"}
 
 
 def modern(source: Path, ext: str) -> bytes:
-    """xls와 매크로나 서식 파일(xlsm, xltx, pptm, ppsx 등)을 xlsx, pptx로 바꾼다. 매크로는 버린다."""
+    """xls와 한셀(cell), 매크로나 서식 파일(xlsm, xltx, pptm, ppsx 등)을 xlsx, pptx로 바꾼다. 매크로는 버린다."""
     data = source.read_bytes()
     if data[:2] == b"PK":  # 이름만 xls인 xlsx도 있다
-        return _bare(data, ext)
+        return plain(_bare(data, ext))
+    if source.suffix.lower() == ".cell":  # 한셀 2010 이하이거나 암호가 걸렸다. 엑셀과 속이 달라 xlrd도 열지 못한다
+        raise EditError("옛 한셀이거나 암호가 걸린 문서라 읽지 못했습니다.")
     if source.suffix.lower() != ".xls":
         raise EditError("암호가 걸렸거나 망가진 문서라 읽지 못했습니다.")
     return _xls(data) if data[:4] == b"\xd0\xcf\x11\xe0" or data[:1] == b"\x09" else _page(data)
@@ -30,8 +33,10 @@ def _bare(data: bytes, ext: str) -> bytes:
     with zipfile.ZipFile(io.BytesIO(data)) as old, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as new:
         if any(name.startswith("xl/macrosheets/") for name in old.namelist()):
             raise EditError("옛 매크로 시트가 있어 읽지 못했습니다.")
+        if "xl/workbook.bin" in old.namelist():  # xlsb와 같은 속으로 저장한 한셀
+            raise EditError("바이너리로 저장한 문서라 읽지 못했습니다.")
         for info in old.infolist():
-            if re.search(r"/vba[^/]*$", info.filename, re.I):
+            if re.search(r"/vb[as][^/]*$", info.filename, re.I):
                 continue
             part = old.read(info)
             if info.filename == "[Content_Types].xml":
@@ -40,9 +45,11 @@ def _bare(data: bytes, ext: str) -> bytes:
                     f'ContentType="application/vnd.openxmlformats-officedocument.{MAIN[ext]}.main+xml"'.encode(),
                     part,
                 )
-                part = re.sub(rb'<Override [^>]*PartName="[^"]*/vba[^"/]*"[^>]*/>', b"", part, flags=re.I)
+                part = re.sub(rb'<Override [^>]*PartName\s*=\s*"[^"]*/vb[as][^"/]*"[^>]*/>', b"", part, flags=re.I)
             elif info.filename.endswith(".rels"):
-                part = re.sub(rb'<Relationship [^>]*Target="(?:[^"]*/)?vba[^"/]*"[^>]*/>', b"", part, flags=re.I)
+                part = re.sub(
+                    rb'<Relationship [^>]*Target\s*=\s*"(?:[^"]*/)?vb[as][^"/]*"[^>]*/>', b"", part, flags=re.I
+                )
             new.writestr(info, part)
     return out.getvalue()
 

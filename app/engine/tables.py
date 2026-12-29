@@ -7,13 +7,13 @@ import re
 from datetime import date, time, timedelta
 from pathlib import Path
 
-from openpyxl import load_workbook
 from openpyxl.styles.numbers import is_date_format
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.datetime import to_excel
 
 import calc
 import cells
+from cells import load_workbook
 import office
 import privacy
 import roster

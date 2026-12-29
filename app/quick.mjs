@@ -82,7 +82,7 @@ function mark(f) {
     ariaLabel: `${f.name} ${say}`,
     title: only
       ? '사진에서 읽은 글자만 이름을 가려 보냅니다. 누르면 그림째 보냅니다.'
-      : 'AI가 사진을 눈으로 봅니다. 사진 속 이름과 얼굴은 가려지지 않습니다. 누르면 읽은 글자만 보냅니다.',
+      : 'AI가 사진을 눈으로 봅니다. 읽은 이름과 번호는 [학생1] 같은 표시로 바꿔 보내고, 얼굴과 읽지 못한 글자는 가려지지 않습니다. 누르면 읽은 글자만 보냅니다.',
     onclick: () => {
       letters = only ? letters.filter(x => x !== f.file) : [...letters, f.file]
       draw()

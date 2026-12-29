@@ -3336,6 +3336,188 @@ def test_show(tmp_path):
         assert shown(Image.new(mode, (30, 10)), name)[1][0][1].mode == "RGB"
 
 
+def _note(lines, size=(900, 420), at=60):
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", size, "white")
+    font = ImageFont.truetype(str(Path(__file__).parents[1] / "fonts" / "Pretendard-SemiBold.woff2"), 34)
+    for n, line in enumerate(lines):
+        ImageDraw.Draw(image).text((60, at + n * 90), line, "black", font)
+    return image
+
+
+@pytest.mark.parametrize("turn", [0, 3, -8, 90, 180])
+def test_사진_속_이름과_번호의_자리에_표시를_적는다(tmp_path, turn):
+    import privacy
+    import scan
+
+    lines = ["담임 김민준 선생님께 드립니다", "연락처 010-3482-1907 입니다", "학생 이서연 조퇴 부탁드려요"]
+    _note(lines).rotate(turn, expand=True, fillcolor="white").save(tmp_path / "a.png")
+    seen = scan.look(str(tmp_path / "a.png"))
+    book = privacy.Book()
+    privacy.find(book, seen[0]["text"].split("\n"), [])
+    masked = book.mask(seen[0]["text"])
+    out = scan.show(str(tmp_path / "a.png"), str(tmp_path), seen, [masked])
+    text = scan.look(out["files"][0])[0]["text"]
+    assert not re.search("김민준|이서연|3482|1907", text), text
+    for word in ("[교사1]", "[전화1]", "[학생1]", "선생님께", "연락처", "조퇴"):
+        assert word in text, text
+
+
+def test_기울여_찍은_표도_줄이_섞이지_않는다(tmp_path):
+    from PIL import Image, ImageDraw, ImageFont
+
+    import scan
+
+    image = Image.new("RGB", (1100, 460), "white")
+    font = ImageFont.truetype(str(Path(__file__).parents[1] / "fonts" / "Pretendard-SemiBold.woff2"), 28)
+    rows = [(f"{n + 1}번", f"2030{n + 1}", f"010-3482-190{n}") for n in range(9)]
+    for n, row in enumerate(rows):
+        for x, word in zip((60, 420, 800), row):
+            ImageDraw.Draw(image).text((x, 30 + n * 44), word, "black", font)
+    image.rotate(4, expand=True, fillcolor="white").save(tmp_path / "a.png")
+    assert scan.scan(str(tmp_path / "a.png"))[1].splitlines() == [f"| {' | '.join(row)} |" for row in rows]
+
+
+def test_사진의_바뀐_자리는_모자라지_않게_찾는다():
+    import scan
+
+    def swapped(text, masked):
+        found = scan._swaps(text, masked)
+        return found and [(text[a:b], fake) for a, b, fake in found]
+
+    assert swapped("김솔과 이서연이 왔다", "[학생1]과 [학생2]이 왔다") == [("김솔", "[학생1]"), ("이서연", "[학생2]")]
+    # 어디서 끊기는지 모르면 넓은 쪽을 덮는다
+    assert swapped("이이이이 왔다", "[학생1]이 왔다") == [("이이이", "[학생1]")]
+    assert swapped("남이이이영", "남[학생1]이[학생2]영")[0][0] == "이"
+    # 붙어 읽힌 이름들은 자리를 고르게 나눈다
+    assert swapped("권도나강나다강수서", "[학생1][학생2][학생3]") == [
+        ("권도나", "[학생1]"),
+        ("강나다", "[학생2]"),
+        ("강수서", "[학생3]"),
+    ]
+    assert swapped("그대로", "그대로") == []
+    assert swapped("김솔이 왔다", "[학생1]이 갔다") is None
+    # 전화번호가 세 칸에 나뉘어도 모두 덮는다. 맞추지 못한 줄은 통째로 덮는다
+    image = _note([])
+    spots = [[n // 3, [[x, 60], [x + 20, 60], [x + 20, 90], [x, 90]]] for n in range(9) for x in [60 + n * 30]]
+    from PIL import ImageDraw
+
+    for _, quad in spots:
+        ImageDraw.Draw(image).polygon([tuple(p) for p in quad], fill="red")
+    for masked in ("[전화1]", "달라진 글"):
+        page = image.copy()
+        scan._marked(page, {"text": "123456789", "spots": spots}, masked, 1)
+        assert not any(count for count, color in page.getcolors(1 << 20) if color == (255, 0, 0))
+
+
+def _swapped_photo(tmp_path, image, *people):
+    """사진을 가린 뒤 가린 글과, 만든 그림에서 다시 읽은 글."""
+    import privacy
+    import scan
+
+    image.save(tmp_path / "a.png")
+    seen = scan.look(str(tmp_path / "a.png"))
+    masked = seen[0]["text"]
+    if people:
+        for n, name in enumerate(people):
+            masked = masked.replace(name, f"[학생{n + 1}]")
+    else:
+        book = privacy.Book()
+        privacy.find(book, masked.split("\n"), [])
+        masked = book.mask(masked)
+    out = scan.show(str(tmp_path / "a.png"), str(tmp_path), seen, [masked])["files"][0]
+    return masked, scan.look(out)[0]["text"]
+
+
+def test_가로글_사이에_세로로_적은_번호도_표시로_바뀐다(tmp_path):
+    from PIL import Image
+
+    image = _note(["오늘 준비물은 색연필입니다", "내일은 체육 대회를 합니다", "모레는 도서관에 갑니다"], (850, 800))
+    side = _note(["학급 연락처 010-3482-1907 입니다"], (680, 60), 8)
+    image.paste(side.rotate(-90, expand=True), (700, 60))
+    masked, text = _swapped_photo(tmp_path, image)
+    assert "[전화1]" in masked
+    upright = _note([], (60, 680))
+    upright.paste(Image.open(tmp_path / "1.png").crop((700, 60, 760, 740)))
+    upright.rotate(90, expand=True).save(tmp_path / "b.png")
+    import scan
+
+    again = scan.look(str(tmp_path / "b.png"))[0]["text"]
+    assert "3482" not in again and "[전화1]" in again and "준비물" in text
+
+
+def test_길고_좁은_그림을_줄여도_표시가_제자리에_있다(tmp_path):
+    from PIL import Image
+    import numpy as np
+    import scan
+
+    image = Image.new("RGB", (161, 4000), "white")
+    image.paste("red", (20, 3960, 140, 3990))
+    image.save(tmp_path / "a.png")
+    spots = [
+        [0, [[20 + 12 * n, 3960], [32 + 12 * n, 3960], [32 + 12 * n, 3990], [20 + 12 * n, 3990]]] for n in range(10)
+    ]
+    scan.show(str(tmp_path / "a.png"), str(tmp_path), [{"text": "0123456789", "spots": spots}], ["[전화1]"])
+    red = np.array(Image.open(tmp_path / "1.png").convert("RGB")).astype(int)
+    assert not (red[:, :, 0] - red[:, :, 1] > 60).any()
+
+
+def test_붙여_적은_이름과_그림_끝의_이름도_표시가_온전하다(tmp_path):
+    masked, text = _swapped_photo(tmp_path, _note(["김민준이서연", "청소 당번입니다"]), "김민준", "이서연")
+    assert "[학생1][학생2]" in masked and "[학생1]" in text and "[학생2]" in text, text
+    image = _note(["김솔", "박준", "이별"], (145, 270), 20)
+    masked, text = _swapped_photo(tmp_path, image, "김솔", "박준", "이별")
+    assert re.findall(r"\[학생\d\]", text) == ["[학생1]", "[학생2]", "[학생3]"], text
+
+
+def test_촘촘한_다음_줄을_옆_칸으로_보지_않는다(tmp_path):
+    from PIL import Image, ImageDraw, ImageFont
+
+    font = ImageFont.truetype(str(Path(__file__).parents[1] / "fonts" / "Pretendard-SemiBold.woff2"), 16)
+    image = Image.new("RGB", (300, 160), "white")
+    people = ["김솔", "이하늘", "박준", "최가람"]
+    for n, name in enumerate(people):
+        ImageDraw.Draw(image).text((40 + n % 2 * 22, 20 + n * 22), name, "black", font)
+    _, text = _swapped_photo(tmp_path, image, *people)
+    assert re.findall(r"\[학생\d\]", text) == ["[학생1]", "[학생2]", "[학생3]", "[학생4]"], text
+
+
+def test_멀리_떨어진_짧은_칸의_똑바른_표는_줄이_섞이지_않는다(tmp_path):
+    from PIL import Image, ImageDraw, ImageFont
+    import scan
+
+    font = ImageFont.truetype(str(Path(__file__).parents[1] / "fonts" / "Pretendard-SemiBold.woff2"), 22)
+    for rows in (
+        [[word] * 3 for word in ("국어", "수학", "미술", "영어", "음악")],
+        [["미술"] * 3] * 4 + [["010", "3482", "1907"]],
+    ):
+        image = Image.new("RGB", (1440, 250), "white")
+        for n, row in enumerate(rows):
+            for x, word in zip((40, 615, 1170), row):
+                ImageDraw.Draw(image).text((x, 20 + n * 40), word, "black", font)
+        image.save(tmp_path / "a.png")
+        lines = scan.scan(str(tmp_path / "a.png"))[1].splitlines()
+        assert [re.findall(r"\w+", line) for line in lines] == rows
+
+
+def test_좁은_칸에서는_표시가_옆_글줄을_침범하지_않는다():
+    import numpy as np
+    import scan
+
+    # 두 글줄의 상자가 조금 겹치고, 그 오른쪽은 비었다
+    lines = [(60, 150), (146, 236)]
+    spots = [
+        [n, [[a, 60], [b, 60], [b, 95], [a, 95]]]
+        for n, (left, right) in enumerate(lines)
+        for a, b in [(left + (right - left) * k / 5, left + (right - left) * (k + 1) / 5) for k in range(5)]
+    ]
+    page = _note([])
+    scan._marked(page, {"text": "2031320314", "spots": spots}, "[학번1313]20314", 1)
+    dark = np.where(np.array(page.convert("L")) < 128)[1]
+    assert 60 <= dark.min() and 120 < dark.max() < 146
+
+
 def test_엑셀의_값만_고칠_때는_도구_서버를_부르지_않는다(tmp_path):
     import subprocess
     import sys

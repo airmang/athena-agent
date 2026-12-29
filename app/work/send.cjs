@@ -560,6 +560,7 @@ module.exports = Base =>
             count: out.count,
             used: []
           })
+          if (pictures?.went) this._keepPictures(work, pictures.blocks)
           placed.clear()
           // 보내지 않고 다시 만든 것은 세지 않는다
           if (marks) {

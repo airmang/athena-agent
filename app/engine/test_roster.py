@@ -888,6 +888,190 @@ def test_한_글자_이름과_같은_낱말은_그_학생을_부른_일에서도
     ].endswith("\n" + text)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1조 솔, 민재, 서윤",
+        "솔은 답을 말하기 전에 늘 까닭을 먼저 적는다.",
+        "“솔아, 내일은 꼭 체육복 챙겨 와.”",
+        "내일 솔이 생일이라 케이크 준비",
+        "솔이가 울었다. 그래서 솔 어머니께 전화함",
+    ],
+)
+def test_명단의_한_글자_이름은_조사_없이_홀로_적혀도_모델이_본_자리를_가린다(tmp_path, text):
+    out = _send(tmp_path, text + "\n칫솔은 버린다. 솔로 문지른다.", _listed(tmp_path, ["김솔"]))["texts"]
+    assert out["text"].count("솔") == 2 and out["text"].endswith("\n칫솔은 버린다. 솔로 문지른다.")
+    assert privacy.receive(str(tmp_path / "이름표.json"), out, [])["texts"]["text"].startswith(text)
+
+
+def test_명단에_없는_한_글자_이름도_솔이가나_솔아로_부르면_가리고_같은_글의_낱말은_둔다(tmp_path):
+    rest = " 별은 스스로 빛나는 천체이다. 별이 빛나는 밤. 차이가 크고 길이가 길다."
+    first = _send(tmp_path, "별이가 울었다." + rest, "")["texts"]["text"]
+    assert first == "[학생1]이가 울었다." + rest
+    # 다음 말에서 달리 불러도 같은 학생이다
+    assert _send(tmp_path, "별아, 병원 잘 다녀왔니?", "")["texts"]["text"] == "[학생1]아, 병원 잘 다녀왔니?"
+
+
+@pytest.mark.parametrize("ext", ["xlsx", "hwpx", "md"])
+def test_표의_칸에_적은_한_글자_이름도_모델이_본_자리를_가린다(tmp_path, ext):
+    rows, path = [["모둠", "참가"], ["1모둠", "서윤, 솔, 민재"], ["준비물", "솔, 물통"]], tmp_path / f"모둠.{ext}"
+    if ext == "xlsx":
+        book = Workbook()
+        for row in rows:
+            book.active.append(row)
+        book.save(path)
+    elif ext == "hwpx":
+        document = HwpxDocument.new()
+        table = document.add_table(3, 2)
+        for r, row in enumerate(rows):
+            for c, value in enumerate(row):
+                table.set_cell_text(r, c, value)
+        document.save(path)
+    else:
+        path.write_text("\n".join("| " + " | ".join(row) + " |" for row in rows), encoding="utf-8")
+    book, listed = privacy.Book(), _listed(tmp_path, ["김솔"])
+    file = {"name": path.name, "path": str(path), "folder": str(tmp_path)}
+    privacy._discover(book, [], [], [file], [privacy.extract(path)], [], [], [], listed)
+    assert "솔" not in book.mask("서윤, 솔, 민재")
+
+
+@pytest.mark.parametrize(
+    ("names", "first", "then"),
+    [
+        (["김솔"], "솔은 음악 시간에 노래를 불렀다.", "솔은 음악에서 다섯 번째 음입니다."),
+        (["김별"], "별은 스스로 빛나는 사람이 되고 싶다고 말했다.", "별은 스스로 빛나는 천체다."),
+        (["김솔"], "1조 솔   발표", "2조 솔방울 줍기"),
+        ([], "별이가 발표했다.", "하늘에 별이랑 달이 떠 있다."),
+        ([], "별이가 오늘 보건실에 다녀왔어.", "행성이 아니라 별이라고 부릅니다."),
+    ],
+)
+def test_한_글자_이름을_가려도_다음_말에서_낱말로_쓴_같은_글자는_둔다(tmp_path, names, first, then):
+    listed = _listed(tmp_path, names) if names else ""
+    assert "학생" in _send(tmp_path, first, listed)["texts"]["text"]
+    assert _send(tmp_path, then, listed)["texts"]["text"] == then
+
+
+@pytest.mark.parametrize(
+    ("names", "text"),
+    [
+        (["김솔"], "솔은 음악 시간에 장구를 쳤다.\n솔은 음악 기호가 아니라 계이름이다."),
+        ([], "별이가 울었다. 밤하늘에 별이랑 달이랑 떠 있어요."),
+    ],
+)
+def test_한_글자_이름을_가려도_같은_글에서_낱말로_쓴_같은_글자는_둔다(tmp_path, names, text):
+    out = _send(tmp_path, text, _listed(tmp_path, names) if names else "")["texts"]["text"]
+    assert out.startswith("[학생") and out.count(names[0][1:] if names else "별") == 1
+
+
+def test_선생님을_성으로_부른_표시는_같은_글자의_학생이_나와도_그대로_되돌아온다(tmp_path):
+    sent = _send(tmp_path, "한수빈 선생님은 영어 교사다. 한 선생님은 일이 많다.", "")
+    assert "[교사이름1] 선생님은 일이" in sent["texts"]["text"]
+    assert "[교사이름1]" not in _send(tmp_path, "한아, 내일은 늦지 말고 학교에 오렴.", "")["texts"]["text"]
+    back = privacy.receive(str(tmp_path / "이름표.json"), {"text": "[교사이름1]은 오늘 연수에 간다."}, [])
+    assert back["texts"]["text"] == "한수빈은 오늘 연수에 간다."
+
+
+@pytest.mark.parametrize("call", ["한 선생님은", "한쌤은"])
+@pytest.mark.parametrize("names", [[], ["정한"]])
+def test_선생님의_성과_같은_글자의_학생이_나와도_지난_말의_성은_그대로_가려_나간다(tmp_path, call, names):
+    listed, book = _listed(tmp_path, names) if names else "", str(tmp_path / "이름표.json")
+    texts = {"0": f"한수빈 선생님은 영어 교사다. {call} 일이 많다."}
+    for text in ("정한아, 이리 와. 한아, 이리 와.", "한아, 내일은 늦지 말고 와.", "한이가 오늘 지각했다."):
+        texts[text] = text
+        for sent in (texts, {"0": "\n".join(texts.values())}):
+            first = privacy.send(book, True, sent, [], roster=listed)["texts"]["0"]
+            assert re.match(r"\[교사1\] 선생님은 영어 교사다\. \[교사(이름)?\d\] ?(선생님|쌤)은 일이 많다\.", first)
+
+
+@pytest.mark.parametrize("hint", [None, "typed"])
+@pytest.mark.parametrize("past", ["한수빈 선생님은 영어 교사다. 한 선생님은 일이 많다.", "한 선생님은 일이 많다."])
+def test_다른_대화의_학생을_배워도_이미_보낸_선생님의_성은_바뀌지_않는다(tmp_path, past, hint):
+    other, mine = tmp_path / "다른 일", tmp_path / "이 일"
+    other.mkdir(), mine.mkdir()
+    listed = _listed(tmp_path, ["정한"])
+    for text in ("한아, 내일은 늦지 말고 와.", "한이가 오늘 지각했다."):
+        privacy.send(str(other / "이름표.json"), True, {"0": text}, [], roster=listed, hints={"0": hint})
+    book, known = str(mine / "이름표.json"), [str(other / "이름표.json")]
+    fake = re.findall(privacy.FAKE, privacy.send(book, True, {"0": past}, [], hints={"0": hint})["texts"]["0"])[-1]
+    back = privacy.receive(book, {"text": f"{fake}은 오늘 연수에 간다."}, [])["texts"]["text"]
+    hints = {"0": hint, "1": hint}
+    out = privacy.send(book, True, {"0": past, "1": "한이네 준비물"}, [], known=known, hints=hints)["texts"]
+    assert re.search(r"\[교사(이름)?\d\] 선생님은 일이 많다", out["0"]) and "[교사" not in out["1"]
+    assert privacy.receive(book, {"text": f"{fake}은 오늘 연수에 간다."}, [])["texts"]["text"] == back
+
+
+def test_성이_드문_학생과_이름이_같으면_누구의_번호도_주지_않는다(tmp_path):
+    out = _send(tmp_path, "견솔 학생이 발표했다. 솔아, 잘했어.", _listed(tmp_path, ["견솔", "김솔"]))["texts"]["text"]
+    assert "솔" not in out and "[학생이름" not in out
+
+
+@pytest.mark.parametrize("name", ["활동.csv", "표.csv"])
+def test_쉼표로_나눈_표의_칸에_적은_한_글자_이름도_가려_보내고_되돌린다(tmp_path, name):
+    path, folder = tmp_path / name, tmp_path / "놓는 곳"
+    folder.mkdir()
+    text = "구분,내용,비고\n발표,1조 솔,내일\n"
+    path.write_text(text, encoding="utf-8")
+    file = {"name": name, "path": str(path), "folder": str(folder)}
+    privacy.send(str(tmp_path / "이름표.json"), True, {"text": "봐 줘"}, [file], roster=_listed(tmp_path, ["김솔"]))
+    made = next(folder.iterdir()).read_text(encoding="utf-8-sig")
+    assert ("1조 솔" in made) == (name != "활동.csv")  # 다른 이름의 파일에서는 모델이 이름으로 보지 않는다
+    assert privacy.Book(str(tmp_path / "이름표.json")).unmask(made) == text
+
+
+def test_따옴표가_든_쉼표_표의_칸도_한_글자_이름을_가려_보내고_되돌린다(tmp_path):
+    path, folder = tmp_path / "활동.csv", tmp_path / "놓는 곳"
+    folder.mkdir()
+    text = '구분,내용,비고\n발표,"솔은 ""발표""를 맡았다.",내일\n'
+    path.write_text(text, encoding="utf-8")
+    file = {"name": path.name, "path": str(path), "folder": str(folder)}
+    privacy.send(str(tmp_path / "이름표.json"), True, {"text": "봐 줘"}, [file], roster=_listed(tmp_path, ["김솔"]))
+    made = next(folder.iterdir()).read_text(encoding="utf-8-sig")
+    assert "솔" not in made and '""발표""를' in made
+    assert privacy.Book(str(tmp_path / "이름표.json")).unmask(made) == text
+
+
+def test_명단의_학생과_성이_같은_선생님을_학생으로_가리지_않는다(tmp_path):
+    out = _send(tmp_path, "정수빈 선생님은 영어 교사다. 정 선생님은 일이 많다.", _listed(tmp_path, ["김정"]))
+    assert "[교사이름1] 선생님은 일이" in out["texts"]["text"]
+
+
+@pytest.mark.parametrize(
+    ("names", "text"),
+    [
+        (["김솔"], "[학생1]과 솔은 발표를 맡았다."),
+        (["김솔"], "모둠 발표\n  1조 솔"),
+        (["김하늘", "김솔"], "김하늘과 김솔이 만났다. 하늘이가 솔에게 편지를 썼다."),
+        ([], "솔이엄마께 전화 드려."),
+        ([], "\n".join(["솔이가 발표했다."] * 15)),
+    ],
+)
+def test_옆에_다른_이름이나_빈칸이_있어도_한_글자_이름을_가린다(tmp_path, names, text):
+    assert "솔" not in _send(tmp_path, text, _listed(tmp_path, names) if names else "")["texts"]["text"]
+
+
+def test_이름이_다른_두_학생의_끝_글자가_같아도_한_번호를_주지_않는다(tmp_path):
+    assert _send(tmp_path, "다솔아, 솔아, 두 사람 다 잘했어.", "")["texts"]["text"].startswith("[학생1]아, [학생2]아,")
+
+
+@pytest.mark.parametrize("text", ["1조 솔 ", "솔아, "])
+def test_줄_끝에_빈칸이_있어도_한_글자_이름을_가린다(tmp_path, text):
+    assert "솔" not in _send(tmp_path, text, _listed(tmp_path, ["김솔"]))["texts"]["text"]
+
+
+def test_표의_이름_칸을_가려도_준비물_칸의_같은_글자는_둔다(tmp_path):
+    path, book = tmp_path / "활동.xlsx", Workbook()
+    for row in (["모둠", "발표자", "준비물"], ["가", "솔 ", "가방"], ["나", "서윤", "솔"]):
+        book.active.append(row)
+    book.save(path)
+    file = {"name": path.name, "path": str(path), "folder": str(tmp_path)}
+    book = privacy.Book()
+    listed = _listed(tmp_path, ["김솔", "김별"])
+    privacy._discover(book, [], [], [file], [privacy.extract(path)], [], [], [], listed)
+    assert book.mask("솔") == "솔"
+    # '칫솔'의 '솔'만 굵어 조각이 나뉘어도 같다
+    assert [book.mask(piece) for piece in ("칫", "솔", "을 준비해 주세요.")] == ["칫", "솔", "을 준비해 주세요."]
+
+
 def test_한_글자_이름이_같은_두_학생을_부르면_누구의_번호도_주지_않는다(tmp_path):
     out = _send(tmp_path, "김솔과 한솔이 다퉜고 솔이가 먼저 사과했다.", _listed(tmp_path, ["김솔", "한솔"]))
     assert "솔" not in out["texts"]["text"] and len(set(re.findall(r"\[\D+(\d+)\]", out["texts"]["text"]))) == 3
@@ -983,3 +1167,23 @@ def test_번호_칸이_없으면_학번의_끝이_번호이고_한_표의_같은
         book.active.append(row)
     book.save(source)
     assert roster.read(str(source))["skipped"] == []
+
+
+def test_학번_칸에_날짜_서식이_걸려도_학번으로_읽는다(tmp_path):
+    book = Workbook()
+    book.active.append(["학번", "성명"])
+    book.active.append([20103, "김가온"])
+    book.active["A2"].number_format = "yyyy-mm-dd"
+    book.save(tmp_path / "명단.xlsx")
+    assert roster.read(str(tmp_path / "명단.xlsx"))["people"] == [{"name": "김가온", "number": "20103"}]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["윤 선생님, 김윤 학생 상담입니다. 윤이가 결석했습니다.", "학생: 최이\n이이가 결석했습니다."],
+)
+def test_선생님의_성이나_이와_같은_한_글자_이름도_부른_곳을_가린다(text):
+    book = privacy.Book()
+    book.link_given(privacy.find(book, [text], []))
+    made = book.mask(text)
+    assert "윤" not in made and "이이가" not in made

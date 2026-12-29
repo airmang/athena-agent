@@ -3,7 +3,7 @@ import {ui} from './screen/state.mjs'
 import {prefs} from './prefs.mjs'
 import {$, el} from './screen/dom.mjs'
 import {drafts, on, MAIN, notice, call, quiet, reload} from './screen/base.mjs'
-import {saidNow, LOST, sayLost, take, choose} from './screen/draft.mjs'
+import {saidNow, LOST, sayLost, take, choose, rewording} from './screen/draft.mjs'
 import {draw} from './screen/draw.mjs'
 import {sureBusy} from './screen/grades.mjs'
 import {drawLeaks} from './screen/model.mjs'
@@ -112,9 +112,10 @@ if (drafts.has('forms')) {
     const kept = JSON.parse(drafts.get('forms').text)
     for (const [map, list] of [
       [agentDrafts, kept.agents],
-      [rewriting, kept.learned]
+      [rewriting, kept.learned],
+      [rewording, kept.reworded]
     ])
-      for (const [key, value] of list) if (!map.has(key)) map.set(key, value)
+      for (const [key, value] of list || []) if (!map.has(key)) map.set(key, value)
     pad.restore(kept)
     $('tdo').value ||= kept.timed
   } catch (error) {

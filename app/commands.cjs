@@ -12,6 +12,7 @@ const memos = require('./memos.cjs')
 const market = require('./market.cjs')
 const {MANNERS, WHYS} = require('./look.cjs')
 const {spent} = require('./usage.cjs')
+const {updates, STORE} = require('./update.cjs')
 const webtool = require('./webtool.cjs')
 const {Faces, ASK} = require('./face.cjs')
 const {document, putSlow, unsaved} = require('./document.cjs')
@@ -36,7 +37,7 @@ const PLACE = /^https:\/\//.test(TELL)
 // picked: 교사가 고르거나 끌어다 놓거나 붙여 넣은 파일, errors: 최근 오류, sure(글, 설명, 단추): 되돌릴 수 없는 일을
 // 묻는 창
 // caution(까닭): 가리지 못하는 자료의 경고 창, anew(): 앱을 다시 켤 때 넘길 것,
-// developer(): 개발자 모드(dev.cjs). beta는 베타 판에만 있다
+// unfinished(): 지금 꺼지면 끊길 일이나 보내는 중인 말이 있는지, developer(): 개발자 모드(dev.cjs). beta는 베타 판에만 있다
 module.exports = function commandsOf({
   electron,
   works,
@@ -53,10 +54,12 @@ module.exports = function commandsOf({
   sure,
   caution,
   anew,
+  unfinished,
   developer
 }) {
   const {app, dialog, shell, clipboard, nativeImage, Menu} = electron
   const {pasted} = desk // 붙여 넣은 것을 두는 자리
+  const look = updates(() => app.getVersion())
   // signin: 지금 기다리는 로그인 주소, signed: 그 로그인에서 헤르메스가 적은 안내
   let signin = ''
   let signed = ''
@@ -794,7 +797,7 @@ module.exports = function commandsOf({
       } = await dialog.showOpenDialog(win(), {
         title: '학생 명단 고르기',
         properties: ['openFile'],
-        filters: [{name: '엑셀, 한글', extensions: ['xlsx', 'xls', 'csv', 'hwpx', 'hwp']}]
+        filters: [{name: '엑셀, 한글', extensions: ['xlsx', 'xls', 'cell', 'csv', 'hwpx', 'hwp']}]
       })
       return file ? works.school.readRoster(file) : null
     },
@@ -933,7 +936,7 @@ module.exports = function commandsOf({
       } = await dialog.showOpenDialog(win(), {
         title: '업무분장표 고르기',
         properties: ['openFile'],
-        filters: [{name: '한글, 엑셀', extensions: ['hwp', 'hwpx', 'xlsx', 'xls', 'csv']}]
+        filters: [{name: '한글, 엑셀', extensions: ['hwp', 'hwpx', 'xlsx', 'xls', 'cell', 'csv']}]
       })
       return file ? works.school.readCharge(file) : null
     },
@@ -1047,6 +1050,7 @@ module.exports = function commandsOf({
     hide: ({id, word}) => works.hide(id, word),
     copy: ({text}) => clipboard.writeText(String(text).replace(/\r?\n/g, process.platform === 'win32' ? '\r\n' : '\n')),
     sent: ({id, n}) => works.sentItem(id, n),
+    sentPictures: ({id, n}) => works.sentPictures(id, n), // 그때 AI에 보낸 그림 그대로
     view: ({id, name, version}) => works.view(id, name, version),
     viewGiven: ({id, name}) => works.viewGiven(id, String(name)),
     viewPicked: ({file}) => {
@@ -1448,6 +1452,31 @@ module.exports = function commandsOf({
     askGemini: async () => {
       await clipboard.writeText(ASK)
       return shell.openExternal('https://gemini.google.com/app')
+    },
+    // 스토어에서 받은 앱만 새 버전을 알아본다. now: 교사가 눌러 확인할 때. 인터넷이 없거나 막혀 있을 수
+    // 있어, 못 알아본 것은 오류로 알리지 않는다
+    update: async ({now} = {}) => {
+      if (!process.windowsStore) return {}
+      try {
+        return {store: true, fresh: await look(now === true)}
+      } catch (error) {
+        console.error(error)
+        return {store: true, failed: true}
+      }
+    },
+    // 스토어의 아테나 화면을 연다. 거기서 업데이트를 누르면 윈도가 아테나를 끄므로 하던 일이 있으면 먼저 알린다
+    openStore: async () => {
+      if (
+        unfinished() &&
+        !sure(
+          '아직 하고 있는 일이나 보내는 중인 말이 있습니다.',
+          '스토어에서 업데이트하면 아테나가 꺼지고 하던 일이 멈춥니다. 보내는 중인 말은 가지 않을 수 있습니다. 일이 끝난 뒤에 하셔도 됩니다.',
+          '스토어 열기'
+        )
+      )
+        return false
+      await shell.openExternal(STORE)
+      return true
     },
     broken: () => {
       try {

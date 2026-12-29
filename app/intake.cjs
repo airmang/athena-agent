@@ -9,7 +9,7 @@ const {document} = require('./document.cjs')
 // 그대로 가리거나 읽을 수 있는 짝으로 바꿔 가리는 형식(work/common.cjs의 placedAs). PACKED는 안이 압축 묶음이라 PK로 시작한다.
 // 암호를 걸면 그렇지 않다.
 const KNOWN = /\.(txt|md|csv|json|pdf|hwp|xls)$/i
-const PACKED = /\.(hwpx|xls[xm]|xlt[xm]|ppt[xm]|pps[xm]|pot[xm]|doc[xm]|dot[xm])$/i
+const PACKED = /\.(hwpx|cell|xls[xm]|xlt[xm]|ppt[xm]|pps[xm]|pot[xm]|doc[xm]|dot[xm])$/i
 // 글이지만 한글이 다른 꼴로 적혀 있어 이름을 찾지 못하는 것. privacy.py의 CODED와 같다.
 const CODED =
   /^\s*(?:\{\\rtf|%PDF-)|(?:^|[\r\n])Content-Transfer-Encoding:\s*(?:base64|quoted-printable)|(?:^|[\r\n])[A-Z.]+;[^:\r\n]*ENCODING=(?:QUOTED-PRINTABLE|B(?:ASE64)?)\b/i

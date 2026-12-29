@@ -55,7 +55,7 @@ async function send(works, {text, files = [], to = 'main', protect, letters = []
       if (late.length)
         throw Object.assign(
           new WorkError(
-            `${names}${late.length > 3 ? ` 외 ${late.length - 3}개` : ''}: ${late.every(({what}) => what === '사진') ? '사진 속 이름과 얼굴은 가리지 못합니다' : '읽지 못해 가리지 못합니다'}. 아직 보내지 않았습니다. 원본 그대로 보내려면 보내기를 다시 눌러 주세요.`
+            `${names}${late.length > 3 ? ` 외 ${late.length - 3}개` : ''}: ${late.every(({what}) => what === '사진') ? '사진 속 얼굴과 읽지 못한 글자는 가리지 못합니다' : '읽지 못해 가리지 못합니다'}. 아직 보내지 않았습니다. 원본 그대로 보내려면 보내기를 다시 눌러 주세요.`
           ),
           {late}
         )

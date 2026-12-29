@@ -155,9 +155,11 @@ test('보호를 켠 일은 가릴 수 있는 모든 형식을 가려서 놓고 �
 from openpyxl import Workbook
 from pptx import Presentation
 from pathlib import Path
+from test_unpack import hancell
 at, say = Path(sys.argv[1]), sys.argv[2]
 b = xlwt.Workbook(); s = b.add_sheet("김민준"); [s.write(r, c, v) for r, row in enumerate([["이름", "학번"], ["김민준", 20315]]) for c, v in enumerate(row)]; s.write(4, 0, say); b.save(str(at / "진짜.xls"))
 b = Workbook(); b.active.append(["이름", "학번"]); b.active.append(["김민준", 20315]); b.active.append([say]); b.save(at / "명단.xlsx")
+for name in ("점수표.cell", "저장한 점수표.xlsx"): hancell(b, at / name)
 def macro(name, src, main, kind):
     with zipfile.ZipFile(src) as a, zipfile.ZipFile(at / name, "w") as z:
         for n in a.namelist(): z.writestr(n, a.read(n).replace(main.encode(), kind.encode()) if n == "[Content_Types].xml" else a.read(n))
@@ -167,7 +169,11 @@ macro("발표.ppsx", at / "발표.pptx", "application/vnd.openxmlformats-officed
     at('.'),
     SAY
   )
-  files.push(...['진짜.xls', '명단.xlsx', '명단.xlsm', '발표.pptx', '발표.ppsx'].map(n => at(n)))
+  files.push(
+    ...['진짜.xls', '점수표.cell', '저장한 점수표.xlsx', '명단.xlsx', '명단.xlsm', '발표.pptx', '발표.ppsx'].map(n =>
+      at(n)
+    )
+  )
   const {got, seen, work} = await send(files)
   assert.deepEqual([got.bad, got.raw, seen.raw, work.raw], [[], undefined, undefined, undefined])
   assert.equal(placed(work).length, files.length)
@@ -175,6 +181,7 @@ macro("발표.ppsx", at / "발표.pptx", "application/vnd.openxmlformats-officed
   assert.ok(
     placed(work).includes('출석.py') &&
       placed(work).includes('진짜.xlsx') &&
+      placed(work).includes('점수표.xlsx') &&
       placed(work).some(n => /^발표.*\.pptx$/.test(n))
   )
   assert.deepEqual(works.told, [])
@@ -304,6 +311,16 @@ test('보호를 끈 일은 원본을 바이트 그대로 함께 놓고 압축 �
     assert.deepEqual(read(work, name), fs.readFileSync(at(name)), name)
   await works.say(work.id, '이어서')
   assert.ok(placed(work).includes('d.docx'))
+})
+test('옛 한셀은 원본 그대로 가고 넣을 때 알린다', async t => {
+  const {at, send, placed} = setup(t)
+  fs.writeFileSync(at('옛.cell'), Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0, 0]))
+  const {got, work} = await send([at('옛.cell')])
+  assert.deepEqual(
+    got.raw.map(r => r.what),
+    ['형식']
+  )
+  assert.deepEqual(placed(work), ['옛.cell'])
 })
 test('확인 창 없이 온 가리지 못하는 자료는 쓸 때 알린다', async t => {
   const {works, at} = setup(t)

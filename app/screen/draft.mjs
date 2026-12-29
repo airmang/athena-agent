@@ -262,7 +262,8 @@ export function showPicks() {
 // 한 곳만 선택했을 때 말로 시키지 않고 바로 고친다. 새 버전을 만들므로 되돌릴 수 있다. 하는 일이 있거나 적용을 기다리는
 // 버전이 있으면 두지 않는다.
 export const xlsx = name => /\.xlsx$/i.test(name)
-const rewording = new Map() // 자리마다 "글 고치기"에 쓰다 만 글. 다른 일이나 문서를 보고 와도 남는다
+// 자리마다 "글 고치기"에 쓰다 만 글. 다른 일이나 문서를 보고 오거나 앱을 껐다 켜도 남는다
+export const rewording = new Map()
 export function drawSpotActs() {
   const box = $('spot').querySelector('.spot-acts')
   const at = ui.spot
@@ -280,23 +281,28 @@ export function drawSpotActs() {
     can &&
     $('page').dataset.at === [ui.current, at.document, at.version].join('/') &&
     $('page').contentDocument?.querySelector(selector(at.spot))
+  box.hidden = !place
+  // 문서를 여는 동안에는 어느 줄인지 모른다. 적던 칸은 숨겨만 두고, 다 열리면 다시 부른다
+  if (can && !place) return
   // 파워포인트는 글만 바로 고친다
   const hwpx = /\.hwpx$/i.test(at?.document)
   const inTable = Boolean(place && place.closest('td, th, [data-cell-spot]'))
   const cell = can && (xlsx(at.document) || (hwpx && inTable))
   const plain = Boolean(place && hwpx && !inTable)
-  // 그 줄이 누구의 줄인지. 번호부터 처음 나오는 글(이름)까지다
-  const cells = [...(place?.closest?.('tr')?.querySelectorAll('td') || [])].map(td => td.textContent.trim())
-  const who = cells.slice(0, cells.findIndex(text => /\p{L}/u.test(text)) + 1 || undefined)
-  // seat: 쓰다 만 글을 두는 자리. 다른 칸을 고쳐 새 버전이 되어도 이어지고, 글이 바뀌었거나 줄이 밀려 다른 사람의 줄이
-  // 된 자리에는 채우지 않는다
-  const seat = can && JSON.stringify([ui.current, at.document, at.spot, at.text, who])
-  const key = can ? JSON.stringify([seat, at.version, cell, plain]) : ''
+  // seat: 쓰다 만 글을 두는 자리(where)와 그 버전. 새 버전에서는 줄이 밀려 다른 사람의 칸일 수 있어 채우지 않고 보이기만
+  // 한다
+  const where = can && JSON.stringify([ui.current, at.document, at.spot]).slice(0, -1)
+  const seat = can && `${where},${at.version}]`
+  const written = op => [...rewording.keys()].filter(k => k.startsWith(`${op}${where},`))
+  const forget = op => {
+    for (const k of written(op)) rewording.delete(k)
+    saveDrafts()
+  }
+  const key = can ? JSON.stringify([seat, cell, plain]) : ''
   if (box.dataset.key === key) return // 다시 그려도 쓰던 글을 지우지 않는다
   if (at && rewording.has(box.querySelector('textarea')?.name))
     notice('앞에서 적던 글은 아직 적용하지 않았습니다. 그 자리를 다시 누르면 이어 씁니다.')
   box.dataset.key = key
-  box.hidden = !can
   box.replaceChildren()
   if (!can) return
   const run = async (op, text, told) => {
@@ -312,7 +318,7 @@ export function drawSpotActs() {
       return box.querySelector('textarea')?.focus()
     }
     box.inert = false
-    rewording.delete(op + seat)
+    forget(op)
     if (ui.current === id && ui.doc === name) {
       ui.version = null
       ui.shown = ''
@@ -340,10 +346,13 @@ export function drawSpotActs() {
           rows: 1,
           name: op + seat,
           value: rewording.get(op + seat) ?? first,
-          oninput: () => rewording.set(op + seat, area.value)
+          oninput: () => {
+            rewording.set(op + seat, area.value)
+            saveDrafts()
+          }
         })
         const quit = () => {
-          rewording.delete(op + seat)
+          forget(op)
           close()
           button.focus()
         }
@@ -367,6 +376,18 @@ export function drawSpotActs() {
           el('button', '취소', {type: 'button', onclick: quit}),
           el('p', about)
         )
+        for (const old of written(op).filter(k => k !== op + seat)) {
+          const before = el('p', `앞에서 적던 글: ${rewording.get(old)} `, {className: 'before'})
+          const resume = () => {
+            area.value = rewording.get(old)
+            rewording.delete(old)
+            area.oninput()
+            before.remove()
+            area.focus()
+          }
+          before.append(el('button', '이어 쓰기', {type: 'button', onclick: resume}))
+          area.before(before)
+        }
         // 쓰다 만 글을 다시 보일 때는 쓰던 칸을 옮기지 않는다
         button.setAttribute('aria-expanded', true)
         box.append(edit)
@@ -436,6 +457,8 @@ export function saveDrafts() {
   const forms = {
     agents: [...agentDrafts],
     learned: [...rewriting],
+    // 열쇠는 하는 일(op) 뒤에 자리를 붙인 것이고, 자리의 첫째가 맡긴 일이다
+    reworded: [...rewording].filter(([key]) => ui.every.some(w => w.id === JSON.parse(key.slice(key.indexOf('[')))[0])),
     ...pad.drafts(),
     timed: retiming ? timedNew : $('tdo').value
   }

@@ -10925,7 +10925,7 @@ print("앱 열쇠", os.path.exists("앱.json"), os.getcwd())`
   assert.match(out.nophoto.error, /사진이 없다/)
   assert.match(out.photo.ok, /사진 모음\.gif/)
   assert.match(out.plain.ok, /False/)
-  assert.deepEqual(work.warned, ['사진']) // 여러 번 써도 경고는 한 번
+  assert.deepEqual(work.warned, ['사진 원본']) // 여러 번 써도 경고는 한 번
   const shown = await works.view(work.id, '행사.mp4')
   assert.equal(shown.media.type, 'video/mp4')
   assert.equal(String(shown.media.data), 'mp4')
@@ -12229,6 +12229,63 @@ test('보호를 켠 일의 사진은 줄이고 위치 정보를 버려 그림째
   assert.equal(sent().at(-1).images.length, 2)
 })
 
+test('보호를 켠 일의 사진 속 이름과 번호는 글과 같은 표시로 바뀌어 간다', async t => {
+  const {works, file, sent, quiet} = sight(t)
+  execFileSync(python, [
+    '-c',
+    `
+import sys
+from PIL import Image, ImageDraw, ImageFont
+page = Image.new('RGB', (1000, 400), 'white'); font = ImageFont.truetype(r'${FONT}', 36)
+for n, line in enumerate(sys.argv[2:]): ImageDraw.Draw(page).text((60, 60 + n * 100), line, 'black', font)
+page.save(sys.argv[1])`,
+    file('쪽지.png'),
+    '담임 김민준 선생님께',
+    '연락처 010-3482-1907 입니다'
+  ])
+  const read = image =>
+    execFileSync(
+      python,
+      [
+        '-c',
+        `import sys, base64, tempfile, os; sys.path.insert(0, r'${path.join(__dirname, '..', 'engine')}'); import scan
+at = os.path.join(tempfile.mkdtemp(), 'a.png'); open(at, 'wb').write(base64.b64decode(sys.stdin.read()))
+sys.stdout.buffer.write(scan.look(at)[0]['text'].encode())`
+      ],
+      {input: image.data, encoding: 'utf8'}
+    )
+  const {work, done} = works.start('담임 김민준 선생님께 온 쪽지를 읽어 줘', [file('쪽지.png')], quiet)
+  await done
+  assert.equal(work.state, 'done', work.messages.at(-1).text)
+  const seen = read(sent()[0].images[0])
+  assert.doesNotMatch(seen, /김민준|3482|1907/)
+  assert.match(seen, /담임 ?\[교사1\] ?선생님께/)
+  assert.match(seen, /연락처[ |]*\[전화1\]/)
+  // "보낸 내용 보기"에는 AI가 본 바로 그 그림이 나온다
+  assert.deepEqual(works.sentPictures(work.id, 1), [
+    `data:${sent()[0].images[0].mime};base64,${sent()[0].images[0].data}`
+  ])
+  // 남긴 그림을 읽지 못해도 창은 열린다
+  fs.mkdirSync(works.folder(work, '보낸 그림', '1', '2.png'))
+  assert.deepEqual(works.sentPictures(work.id, 1), [])
+  const words = sent()[0].text.join('\n')
+  assert.match(words, /담임 \[교사1\] 선생님께/) // 글의 표시와 같은 번호다
+  assert.match(words, /같은 표시와 같은 사람/)
+  assert.doesNotMatch(words, /김민준/)
+  // 가리지 못하면 그림은 가지 않고 읽은 글자만 간다
+  const mask = works.guard.mask.bind(works.guard)
+  works.guard.mask = (id, ask) =>
+    Object.hasOwn(ask.texts || {}, 'photo0') ? Promise.reject(new Error('가리개')) : mask(id, ask)
+  await works.say(work.id, '사진1을 다시 봐 줘', null, [], quiet)
+  assert.equal((sent().at(-1).images || []).length, 0)
+  assert.deepEqual(works.sentPictures(work.id, 2), [])
+  works.guard.mask = mask
+  // 보호를 끈 일에는 사진 그대로 간다
+  const open = works.start('쪽지를 읽어 줘', [file('쪽지.png')], {...quiet, protect: false})
+  await open.done
+  assert.match(read(sent().at(-1).images[0]), /김민준/)
+})
+
 test('글자만 보내기로 한 사진의 원본은 어느 길로도 AI에 가지 않는다', async t => {
   const {works, file, sent, quiet} = sight(t)
   const at = file('김민준 이름표.jpg')
@@ -12403,6 +12460,8 @@ test('엔진이 그림을 빼고 보냈거나 다른 AI로 새는 길을 막지 
   const a = one.works.start('읽어 줘', [one.file('갈무리.png')], one.quiet)
   await a.done
   assert.ok(a.work.messages.some(m => m.who === 'app' && /그림을 보지 못해/.test(m.text)))
+  // 가지 않은 그림을 보낸 것으로 보이지 않는다
+  assert.deepEqual([one.works.sentItem(a.work.id, 1).blind, one.works.sentPictures(a.work.id, 1)], [true, []])
   delete process.env.FAKE_BLIND
   const two = sight(t, {FAKE_NOEYES: '1'})
   const b = two.works.start('읽어 줘', [two.file('갈무리.png')], two.quiet)
@@ -12581,6 +12640,8 @@ test('메인의 AI가 읽은 일을 지우면 메인을 새 대화로 잇고, �
   fs.mkdirSync(works.folder(main, '보낸 것'), {recursive: true})
   for (const n of [1, 2, 3])
     fs.writeFileSync(record(n), JSON.stringify({text: n === 2 ? `일 ${work.id}: 우울 증상` : ''}))
+  const shots = n => works.folder(main, '보낸 그림', String(n)) // 그 말에 붙여 보낸 그림도 함께 지운다
+  for (const n of [1, 2]) fs.mkdirSync(shots(n), {recursive: true})
   Object.assign(main, {
     session: '앞',
     past: ['더 앞'],
@@ -12600,6 +12661,10 @@ test('메인의 AI가 읽은 일을 지우면 메인을 새 대화로 잇고, �
   assert.deepEqual(
     [1, 2, 3].map(n => fs.existsSync(record(n))),
     [true, false, true]
+  )
+  assert.deepEqual(
+    [1, 2].map(n => fs.existsSync(shots(n))),
+    [true, false]
   )
   // 메인이 읽지 않은 결과면 대화를 끊지 않는다
   const other = works.start('다른 일')

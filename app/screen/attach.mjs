@@ -569,8 +569,7 @@ export const questions = (out, ignored, hide = []) =>
 // 파일에서 실제로 가린 것을 종류별로 센다. 성을 뗀 표시([학생이름1])는 같은 사람이고, 문서에 원래 적힌 [택1]은 세지
 // 않는다.
 export const KIND = {전화: '연락처', 전자우편: '이메일', 학번자리: '번호', 생년: '생년월일'}
-// bared: 그림째 가는 사진. 읽은 글자에서 찾은 것이 그림에서는 가려지지 않는다
-export function hidden(out, files, bared = false) {
+export function hidden(out, files) {
   const kinds = new Map([['이름', new Set()]])
   for (const mark of files
     .map(file => `${file.name}\n${file.text || ''}`)
@@ -588,7 +587,6 @@ export function hidden(out, files, bared = false) {
       name === '이름' ? Math.max(set.size, ...files.map(file => file.people || 0)) : set.size
     ])
     .filter(([, n]) => n)
-  if (bared && list.length) return `사진 속 ${list.map(([name, n]) => `${name} ${n}개`).join(', ')}는 가려지지 않음`
   return (
     (!list.length
       ? '가린 것 없음'
@@ -624,7 +622,7 @@ export function how(file) {
     disabled: sending(),
     title: only
       ? '사진에서 읽은 글자만 이름을 가려 보냅니다. 누르면 그림째 보냅니다.'
-      : 'AI가 사진을 눈으로 봅니다. 사진 속 이름과 얼굴은 가려지지 않습니다. 누르면 읽은 글자만 보냅니다.',
+      : 'AI가 사진을 눈으로 봅니다. 읽은 이름과 번호는 [학생1] 같은 표시로 바꿔 보내고, 얼굴과 읽지 못한 글자는 가려지지 않습니다. 누르면 읽은 글자만 보냅니다.',
     onclick: () => {
       ui.letters = only ? ui.letters.filter(f => f !== file) : [...ui.letters, file]
       hint()

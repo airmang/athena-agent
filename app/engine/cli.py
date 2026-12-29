@@ -207,7 +207,7 @@ def answer(ask: dict) -> dict:
                     zipfile.ZipInfo(item.relative_to(folder).as_posix()), item.read_bytes(), zipfile.ZIP_DEFLATED
                 )
         out = {}
-    elif ask["do"] == "modern":  # xls와 매크로가 든 문서를 읽을 수 있는 짝으로
+    elif ask["do"] == "modern":  # xls와 한셀(cell), 매크로가 든 문서를 읽을 수 있는 짝으로
         import unpack
 
         Path(ask["target"]).write_bytes(unpack.modern(Path(ask["path"]), Path(ask["target"]).suffix))
@@ -231,7 +231,11 @@ def answer(ask: dict) -> dict:
     elif ask["do"] == "show":  # AI가 눈으로 볼 수 있게 줄인 그림
         import scan
 
-        out = scan.show(ask["path"], ask["folder"])
+        out = scan.show(ask["path"], ask["folder"], ask.get("seen"), ask.get("masked"))
+    elif ask["do"] == "photo":  # 사진에서 읽은 글과 글자의 자리
+        import scan
+
+        out = {"seen": scan.look(ask["path"])}
     elif ask["do"] == "timetable":
         import timetable
 
@@ -305,6 +309,7 @@ MAIN = {
     "hw": "Contents/header.xml",
     "do": "word/document.xml",
     "xl": "xl/workbook.xml",
+    "ce": "xl/workbook.xml",
     "pp": "ppt/presentation.xml",
     "po": "ppt/presentation.xml",
 }

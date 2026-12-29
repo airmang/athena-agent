@@ -12,7 +12,7 @@ const {peek} = require('./peek.cjs')
 const KINDS = {
   한글: 'hwp hwpx',
   워드: 'doc docx',
-  엑셀: 'xls xlsx xlsm',
+  엑셀: 'xls xlsx xlsm cell',
   발표: 'ppt pptx',
   PDF: 'pdf',
   표: 'csv',

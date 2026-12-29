@@ -195,7 +195,9 @@ async function pack(works, ask) {
     )
   )
   // AI가 이름을 코드에 바로 적었을 수 있다. 등록한 명단과 이 일에 넣은 표의 이름으로 본다
-  const sheets = work ? fs.readdirSync(works.folder(work, SOURCES)).filter(name => /\.(xlsx?|csv)$/i.test(name)) : []
+  const sheets = work
+    ? fs.readdirSync(works.folder(work, SOURCES)).filter(name => /\.(xlsx?|cell|csv)$/i.test(name))
+    : []
   const unread = []
   // 이름이 없는 표는 읽은 것이다
   const read = await Promise.all(

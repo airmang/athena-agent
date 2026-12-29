@@ -2,7 +2,7 @@
 import {ui} from './state.mjs'
 import {$, el} from './dom.mjs'
 import {sends, checks, panels, sending, hush, seatNotice, notice, call, quiet, earlier} from './base.mjs'
-import {saidNow, saveDrafts, hint, writing} from './draft.mjs'
+import {saidNow, saveDrafts, hint} from './draft.mjs'
 import {draw, drawChecks} from './draw.mjs'
 import {toCheck} from './asks.mjs'
 import {tell} from './waits.mjs'
@@ -51,13 +51,13 @@ export function drawFiles() {
     (PHOTO.test(file) || plainFiles.has(file) || out?.raw?.some(r => r.file === file))
   // 물음은 그 말이 든 파일에만 센다. 모두 몇 개인지는 보내기 옆에서 한 번 알린다.
   const asks = list => asking.filter(q => out.files.length === 1 || list.some(f => f.text?.includes(q.word))).length
-  const state = (list, name, bared = false) => {
+  const state = (list, name) => {
     const n = out && asks(list)
     const label = job.error
       ? '살피지 못함 · 다시 살피기'
       : !out
         ? '살피는 중'
-        : `${hidden(out, list, bared)} · ${n ? `확인할 말 ${n}개` : '확인'}`
+        : `${hidden(out, list)} · ${n ? `확인할 말 ${n}개` : '확인'}`
     return el('button', label, {
       type: 'button',
       disabled: !out && !job.error,
@@ -129,8 +129,7 @@ export function drawFiles() {
           onclick: () => showGiven(name, agent.do('viewPicked', {file}))
         })
       )
-    if (job && !out?.files[n].raw)
-      item.append(state(out && [out.files[n]], name, n < ui.files.length && PHOTO.test(name) && plain(file)))
+    if (job && !out?.files[n].raw) item.append(state(out && [out.files[n]], name))
     if (n < ui.files.length && guarded(seat) && PHOTO.test(name)) item.append(how(file))
     else if (n < ui.files.length && plain(file))
       item.append(el('em', '가리지 못함', {title: '이 파일은 이름과 개인정보를 다 가리지 못하고 AI에게 갑니다.'}))
@@ -634,12 +633,6 @@ export function review(
         })
       )
       box.querySelector('.unsure').hidden = !out.pairs.some(yellow)
-      // 그림째 가는 사진
-      const given = own ? sends.get(seat)?.draft || writing(seat) : {}
-      const whole = n => {
-        const file = given.files?.[n]
-        return PHOTO.test(file || '') && !given.letters?.includes(file)
-      }
       box.querySelector('.seen').replaceChildren(
         ...(scheduled ? [el('h3', '하신 말'), marked(out.text, true)] : []),
         ...out.files.flatMap((f, n) => {
@@ -648,7 +641,7 @@ export function review(
           const fold = el('details', '', {open: spread.has(n)})
           const title = el('summary')
           title.append(el('h3', name))
-          if (!f.raw) title.append(el('small', hidden(out, [f], whole(n))))
+          if (!f.raw) title.append(el('small', hidden(out, [f])))
           fold.ontoggle = () => (fold.open ? spread.add(n) : spread.delete(n))
           fold.append(title, ...shown(f.text))
           return [fold]

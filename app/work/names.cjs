@@ -5,7 +5,7 @@ const {realDay} = require('../school.cjs')
 const pdf = require('../pdf/read.cjs')
 const {paged} = require('../paged.cjs')
 const {parted} = require('../intake.cjs')
-const {WorkError, now, document, SOURCES, RESULTS, DRAFTS, FORMS, SHARED} = require('../document.cjs')
+const {WorkError, hash, now, document, SOURCES, RESULTS, DRAFTS, FORMS, SHARED} = require('../document.cjs')
 const {wanted, pack} = require('../photos.cjs')
 // MASKED: AI 폴더에서 말을 보낼 때마다 다시 읽고 가리는 파일이기도 하다
 const {MASKED, isTool} = require('../results.cjs')
@@ -53,7 +53,7 @@ module.exports = Base =>
       const met = new Set()
       const folder = this.folder(work, SOURCES)
       for (const name of fs.existsSync(folder) ? fs.readdirSync(folder) : [])
-        if (/\.(xlsx?|csv|hwpx?)$/i.test(name))
+        if (/\.(xlsx?|cell|csv|hwpx?)$/i.test(name))
           for (const p of (await document({do: 'roster', path: path.join(folder, name)}).catch(() => ({}))).people ||
             [])
             met.add(bare(p.name))
@@ -126,7 +126,7 @@ module.exports = Base =>
       const file = path.join(folder, placedAs(name))
       fs.mkdirSync(folder, {recursive: true})
       try {
-        if (/\.(xls|xlsm|xlt[xm]|pptm|pps[xm]|pot[xm])$/i.test(name)) {
+        if (/\.(xls|cell|xlsm|xlt[xm]|pptm|pps[xm]|pot[xm])$/i.test(name)) {
           say('문서를 여는 중')
           await document({do: 'modern', path: from, target: file}, run)
         } else if (/\.hwp$/i.test(name)) {
@@ -142,7 +142,9 @@ module.exports = Base =>
           if (run?.stopped) throw new WorkError('일을 멈췄습니다.')
           if (!scan || scan.length) {
             say('그림 속 글자를 읽는 중')
-            const seen = (await document({do: 'scan', path: from, pages: scan}, run)).pages
+            const seen = isPdf
+              ? (await document({do: 'scan', path: from, pages: scan}, run)).pages
+              : {1: (await this._readPhoto(from, run))[0].text}
             const had = Object.fromEntries(pages.map(p => [p.n, p.text]))
             // 글자가 조금 든 쪽은 그림에서 훨씬 많이 읽었을 때만 그쪽을 쓴다.
             const all = [...new Set([...Object.keys(had), ...Object.keys(seen)])]
@@ -215,6 +217,31 @@ module.exports = Base =>
           : ` 원본은 ${SOURCES}/${name}에 있어 vision_analyze로 다시 볼 수 있다.`)
       )
     }
+    // 사진에서 읽은 글과 글자의 자리. 넣을 때 읽은 것을 보낼 때 다시 쓴다. 실명이 들었으므로 메모리에만 둔다.
+    async _readPhoto(file, run) {
+      const key = hash(file)
+      const all = (this.photoRead ??= new Map())
+      const {seen} = all.get(key) || (await document({do: 'photo', path: file}, run))
+      all.delete(key)
+      all.set(key, {seen})
+      if (all.size > 20) all.delete(all.keys().next().value)
+      return seen
+    }
+    // AI가 볼 그림을 folder에 만든다. 보호를 켠 일에서는 읽은 이름과 번호의 자리에 글에서와 같은 표시([학생1])를 적는다.
+    // 가리지 못하면 그림을 만들지 않는다.
+    async _coverPhoto(work, file, folder, run) {
+      if (!work.protect) return document({do: 'show', path: file, folder}, run)
+      const seen = await this._readPhoto(file, run)
+      const via = work.messages.findLast(m => m.who === 'teacher')?.via
+      const texts = Object.fromEntries(seen.map(({text}, n) => ['photo' + n, text]))
+      const out = await this.guard.mask(work.id, {...this._maskOptions(work, via), texts})
+      if (out.added.length) {
+        run.learned = true
+        if (work.id !== MAIN) work.remask = true
+      }
+      const masked = seen.map((_, n) => out.texts['photo' + n])
+      return document({do: 'show', path: file, folder, seen, masked}, run)
+    }
     // 이번 말에 붙일 그림. 붙일 것이 없으면 null
     async _pictures(work, text) {
       const run = this.running.get(work.id)
@@ -228,20 +255,26 @@ module.exports = Base =>
       // 메인 대화는 자료의 번호로 일에 넘긴다
       const label = name => this._picture(work, name) + (work.id === MAIN ? `(f${order.indexOf(name) + 1})` : '')
       try {
-        return await pack(names, label, async name => {
-          if (run.stopped) throw Object.assign(new WorkError('일을 멈췄습니다.'), {stopped: true})
-          fs.rmSync(room, {recursive: true, force: true})
-          fs.mkdirSync(room, {recursive: true})
-          return document({do: 'show', path: this.folder(work, SOURCES, name), folder: room}, run).catch(error => {
-            throw Object.assign(error, {stopped: run.stopped})
-          })
-        })
+        return await pack(
+          names,
+          label,
+          async name => {
+            if (run.stopped) throw Object.assign(new WorkError('일을 멈췄습니다.'), {stopped: true})
+            fs.rmSync(room, {recursive: true, force: true})
+            fs.mkdirSync(room, {recursive: true})
+            return this._coverPhoto(work, this.folder(work, SOURCES, name), room, run).catch(error => {
+              throw Object.assign(error, {stopped: run.stopped})
+            })
+          },
+          work.protect
+        )
       } finally {
         fs.rmSync(room, {recursive: true, force: true})
       }
     }
     // 그림이 간 대화를 적고, 다 보내지 못했으면 교사에게 알린다.
     _looked(work, run, pictures) {
+      if (run.line?.blind) this._unsent(work)
       run.eyed = new Set([...(run.eyed || []), ...pictures.sent])
       for (const name of pictures.sent) Object.assign(work.photos[name], {shown: work.session, n: work.sent})
       const told =

@@ -11,7 +11,10 @@ import pytest
 from openpyxl import Workbook, load_workbook
 from pptx import Presentation
 
+import cells
+import cli
 import privacy
+import roster
 import unpack
 from edit import EditError
 
@@ -376,3 +379,75 @@ def test_망가진_사진은_읽을_수_없다고_알린다(tmp_path):
     (tmp_path / "a.png").write_bytes(b"\0\1")
     with pytest.raises(EditError):
         scan.scan(str(tmp_path / "a.png"))
+
+
+def hancell(book, path, plain=True):
+    """한셀이 저장한 것처럼 꾸민다. 칸 서식 하나를 한컴 것과 표준 것 두 벌로 묶고, 매크로가 든 문서의 이름표를 단다."""
+    book.save(path)
+    with zipfile.ZipFile(path) as old:
+        parts = {name: old.read(name).decode() for name in old.namelist()}
+    head, xfs = parts["xl/styles.xml"].split("<cellXfs", 1)
+    pair = lambda m: (
+        f'<mc:AlternateContent xmlns:mc="{cells.MC[1:-1]}"><mc:Choice xmlns:hs="urn:hs" Requires="hs">{m[0]}</mc:Choice>'
+        f"<mc:Fallback>{m[0] if plain else ''}</mc:Fallback></mc:AlternateContent>"
+    )
+    parts["xl/styles.xml"] = head + "<cellXfs" + re.sub(r"<xf .*?(?:/>|</xf>)", pair, xfs, count=1, flags=re.S)
+    parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
+        SHEET, "application/vnd.ms-excel.sheet.macroEnabled.main+xml"
+    )
+    with zipfile.ZipFile(path, "w") as new:
+        for name, part in parts.items():
+            new.writestr(name, part)
+
+
+def test_한셀의_생년월일은_날짜로_읽힌다(tmp_path):
+    book = Workbook()
+    book.active.append(["이름", "생년월일"])
+    book.active.append(["김민준", date(2009, 3, 10)])
+    hancell(book, tmp_path / "명단.cell")
+    data = unpack.modern(tmp_path / "명단.cell", ".xlsx")
+    assert _rows(data) == [["이름", "생년월일"], ["김민준", "2009-03-10"]]
+    assert unpack.plain(data) is data
+    hancell(book, tmp_path / "빈.cell", plain=False)  # 표준 것이 비어 있어도 서식 번호가 밀리지 않는다
+    assert _rows(unpack.modern(tmp_path / "빈.cell", ".xlsx")) == _rows(data)
+    with zipfile.ZipFile(io.BytesIO(data)) as file:
+        assert SHEET.encode() in file.read("[Content_Types].xml")
+    # 명단으로 넣을 때도 같다
+    assert [p["name"] for p in roster.read(str(tmp_path / "명단.cell"))["people"]] == ["김민준"]
+    (tmp_path / "글.xls").write_bytes("이름\t학번\n김민준\t20315\n".encode("cp949"))
+    assert [p["name"] for p in roster.read(str(tmp_path / "글.xls"))["people"]] == ["김민준"]
+
+
+def test_옛_한셀과_바이너리_한셀은_읽는_척하지_않는다(tmp_path):
+    path = tmp_path / "a.cell"
+    path.write_bytes(b"\xd0\xcf\x11\xe0" + b"\0" * 600)
+    with pytest.raises(EditError, match="옛 한셀"):
+        unpack.modern(path, ".xlsx")
+    with zipfile.ZipFile(path, "w") as file:
+        file.writestr("xl/workbook.bin", b"x")
+    with pytest.raises(EditError, match="바이너리"):
+        unpack.modern(path, ".xlsx")
+
+
+def test_한셀이_저장한_xlsx도_읽고_고치고_열리는_사본으로_놓는다(tmp_path):
+    book, path = Workbook(), tmp_path / "명단.xlsx"
+    for row in (["이름", "생년월일", "날"], ["김민준", date(2009, 3, 10), date(2026, 3, 2)]):
+        book.active.append(row)
+    hancell(book, path)
+    before = path.read_bytes()
+    with pytest.raises(IndexError):  # openpyxl로는 열리지 않는다
+        load_workbook(path)
+    assert cli.answer({"do": "rows", "path": str(path)})["sheets"]["Sheet"][1] == ["김민준", "2009-03-10", "2026-03-02"]
+    assert "2009-03-10" in cli.answer({"do": "open", "path": str(path)})["html"]
+    # AI가 짠 코드는 openpyxl로 연다. 보호를 켜든 끄든 놓인 사본의 날짜가 날짜다
+    for protect, birth in ((True, None), (False, "2009-03-10")):
+        desk = tmp_path / str(protect)
+        file = {"path": str(path), "name": path.name, "folder": str(desk)}
+        privacy.send(str(tmp_path / "짝.json"), protect, {}, [file])
+        [name, born, day] = _rows((desk / path.name).read_bytes())[1]
+        assert day == "2026-03-02" and (name == "김민준") is not protect
+        assert born == birth if birth else "2009" not in str(born)
+    edit = {"spot": "0!C2", "before": "2026-03-02", "after": "2026-03-03"}
+    cli.answer({"do": "apply", "path": str(path), "target": str(tmp_path / "2.xlsx"), "edits": [edit]})
+    assert _rows((tmp_path / "2.xlsx").read_bytes())[1] == ["김민준", "2009-03-10", "2026-03-03"]
+    assert path.read_bytes() == before

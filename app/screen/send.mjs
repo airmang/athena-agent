@@ -380,7 +380,7 @@ export const unveiled = list =>
     .map(({file}) => file.split(/[\\/]/).pop())
     .join(
       ', '
-    )}${list.length > 3 ? ` 외 ${list.length - 3}개` : ''}: ${list.every(({what}) => what === '사진') ? '사진 속 이름과 얼굴은 가리지 못합니다' : '읽지 못해 가리지 못합니다'}. 아직 보내지 않았습니다. 원본 그대로 보내려면 보내기를 다시 눌러 주세요.`
+    )}${list.length > 3 ? ` 외 ${list.length - 3}개` : ''}: ${list.every(({what}) => what === '사진') ? '사진 속 얼굴과 읽지 못한 글자는 가리지 못합니다' : '읽지 못해 가리지 못합니다'}. 아직 보내지 않았습니다. 원본 그대로 보내려면 보내기를 다시 눌러 주세요.`
 // folderOf: 폴더나 압축 파일째 넣은 파일 → 그 이름. unfolded: 자리마다 목록을 편 폴더
 export const plainFiles = new Map()
 const cautioned = new Set()

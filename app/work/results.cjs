@@ -14,6 +14,7 @@ const {
   now,
   aside: setAside,
   put,
+  keep,
   swap,
   flush,
   document,
@@ -26,7 +27,7 @@ const {placeholder} = require('../guard.cjs')
 const exam = require('./exam.cjs')
 // MASKED: AI 폴더에서 말을 보낼 때마다 다시 읽고 가리는 파일이기도 하다
 const {MASKED, MEDIA, TOOL, isTool, toolMeta, whole, inside, folderMark, forExcel} = require('../results.cjs')
-const {TROD, MAIN, ORIGINAL, placedAs, localRoster, sealed, safe, draftKind, inFilename} = require('./common.cjs')
+const {TROD, SEEN, MAIN, ORIGINAL, placedAs, localRoster, sealed, safe, draftKind, inFilename} = require('./common.cjs')
 const {cut, confirmedTitle, status, summary, leftover, spoken, planOnly, untaken} = require('./messages.cjs')
 
 const PAGES = 1.5e8 // 그려 둔 미리보기를 메모리에 두는 양(글자)
@@ -156,6 +157,44 @@ module.exports = Base =>
         used: (item.used || [])
           .filter(u => u.masked || !/^(skills?_(list|view)|tool_(search|describe))$/.test(u.name))
           .map(u => ({...u, label: status(u.name) + (u.after ? ' (답한 뒤에)' : '')}))
+      }
+    }
+    // 이번 말에 붙여 보낸 그림을 그대로 남긴다. 남기지 못해도 보내는 일은 멈추지 않는다
+    _keepPictures(work, blocks) {
+      try {
+        const folder = this.folder(work, SEEN, String(work.sent))
+        fs.mkdirSync(folder, {recursive: true})
+        blocks
+          .filter(b => b.type === 'image')
+          .forEach(({mimeType, data}, n) =>
+            fs.writeFileSync(path.join(folder, `${n + 1}.${mimeType.split('/')[1]}`), data, 'base64')
+          )
+      } catch (error) {
+        console.error(error)
+      }
+    }
+    // 엔진이 그림을 빼고 보냈다. "보낸 내용 보기"에 보낸 것으로 나오지 않게 한다
+    _unsent(work) {
+      fs.rmSync(this.folder(work, SEEN, String(work.sent)), {recursive: true, force: true})
+      const file = this.folder(work, '보낸 것', `${work.sent}.json`)
+      if (fs.existsSync(file))
+        keep(file, JSON.stringify({...JSON.parse(fs.readFileSync(file, 'utf8')), blind: true}, null, 1))
+    }
+    // 그림을 읽지 못해도 보낸 글은 보인다
+    sentPictures(id, n) {
+      const folder = this.folder(this.get(id), SEEN, String(Number(n)))
+      if (!fs.existsSync(folder)) return []
+      try {
+        return fs
+          .readdirSync(folder)
+          .sort((a, b) => parseInt(a, 10) - parseInt(b, 10))
+          .map(
+            name =>
+              `data:image/${path.extname(name).slice(1)};base64,${fs.readFileSync(path.join(folder, name), 'base64')}`
+          )
+      } catch (error) {
+        console.error(error)
+        return []
       }
     }
     async _restoreTexts(work, texts, files = []) {

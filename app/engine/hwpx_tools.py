@@ -342,7 +342,7 @@ markdown_plan._block_markdown = writing(markdown_plan._block_markdown)
 
 def _roster(path) -> list[dict]:
     """엑셀 명단을 칸에 보이는 대로 읽는다. 라이브러리는 날짜를 "2026-03-02 00:00:00", 001을 1, 50%를 0.5로 적는다."""
-    from openpyxl import load_workbook
+    from cells import load_workbook
 
     sheet, written = load_workbook(path, data_only=True).active, load_workbook(path).active
     at = sorted({row for row, _ in sheet._cells})  # 멀리 떨어진 줄에 서식만 있어도 그 사이의 빈 줄을 만들지 않는다

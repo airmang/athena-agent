@@ -200,7 +200,7 @@ module.exports = Base =>
               answer.text,
               said?.lack,
               said?.unread &&
-                `${said.unread.join(', ')}: 안에 든 그림이나 끼워 넣은 개체는 이름과 연락처가 있는지 살피지 못하고 보냈습니다.`
+                `${said.unread.join(', ')}: 안에 든 그림이나 끼워 넣은 개체는 이름과 연락처가 있는지 살피지 못하고 보냈습니다. 엑셀에 끼워 넣은 개체 가운데 읽지 못하는 것은 빼고 보냈습니다.`
             ]
               .filter(Boolean)
               .join('\n\n')

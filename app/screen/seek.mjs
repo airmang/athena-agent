@@ -162,7 +162,12 @@ export function seekBar(on) {
   lookFor(on ? 0 : undefined)
 }
 export async function showSent(id, all) {
-  const items = await Promise.all(all.map(n => call('sent', {id, n})))
+  const items = await Promise.all(
+    all.map(async n => {
+      const item = await call('sent', {id, n})
+      return {...item, shots: item.pictures?.length ? await call('sentPictures', {id, n}) : []}
+    })
+  )
   const body = $('sent').querySelector('div')
   const plain = value => (typeof value === 'string' ? value : JSON.stringify(value, null, 1))
   const part = ([name, value]) => [el('h3', name), el('pre', value)]
@@ -175,45 +180,55 @@ export async function showSent(id, all) {
   // 이번에 보낸 말(선생님 말, 메인 대화가 전한 말, 짚어 고친 뒤 앱이 이어 시킨 말)만 펴 보인다. 놓아 둔 자료, 앱이 붙인
   // 안내, 도구 기록도 나간 것이라 빼지 않고 접어 둔다. 보낸 말을 따로 적지 않던 때의 기록은 전체 글을 편다.
   body.replaceChildren(
-    ...items.flatMap(({text, said, files, used = [], added = [], addedVia = [], guide, pictures = [], to}) => [
-      ...part(
-        typeof said === 'string'
-          ? [`이번에 보낸 말${to ? ` (받은 AI: ${to})` : ''}`, said]
-          : ['AI에 보낸 글 전체', text]
-      ),
-      ...added.flatMap((more, k) => part([joinedAs(addedVia[k]), more])),
-      ...(pictures.length ? part([`그림째 보낸 사진 ${pictures.length}장`, pictures.join(', ')]) : []),
-      ...fold(
-        `AI가 열 수 있게 놓은 자료 ${files.length}개 (${files
-          .slice(0, 3)
-          .map(f => f.name)
-          .join(', ')}${files.length > 3 ? ' 등' : ''})`,
-        files.flatMap(f => part([f.name + (f.unread ? ' (그림이나 끼워 넣은 개체는 살피지 못했습니다)' : ''), f.text])),
-        used.length
-          ? '일하는 데 필요하면 AI가 열어 봅니다. 열어 본 것은 아래 AI가 한 일에 나옵니다.'
-          : '일하는 데 필요하면 AI가 열어 봅니다. 이번에 열어 본 기록은 없습니다.'
-      ),
-      ...fold(
-        `AI가 한 일 ${used.length}가지`,
-        used.flatMap(u => part([u.label, `${plain(u.args)}\n\n${plain(u.result)}`]))
-      ),
-      ...(typeof said === 'string'
-        ? fold(
-            'AI에 보낸 글 전체',
-            part(['', text]).slice(1),
-            typeof guide === 'string'
-              ? '선생님 말씀 뒤에 오늘 날짜처럼 이번에 필요한 것을 아테나가 덧붙입니다.'
-              : '선생님 말씀 뒤의 긴 글은 아테나가 일하는 방법을 적은 안내입니다.'
-          )
-        : []),
-      ...(guide
-        ? fold(
-            '아테나가 일하는 방법',
-            part(['', guide]).slice(1),
-            '대화를 시작할 때 AI에게 한 번만 준 안내입니다. 어느 일에나 같고, 선생님 자료나 학생 정보는 들어 있지 않습니다.'
-          )
-        : [])
-    ])
+    ...items.flatMap(
+      ({text, said, files, used = [], added = [], addedVia = [], guide, pictures = [], shots = [], blind, to}) => [
+        ...part(
+          typeof said === 'string'
+            ? [`이번에 보낸 말${to ? ` (받은 AI: ${to})` : ''}`, said]
+            : ['AI에 보낸 글 전체', text]
+        ),
+        ...added.flatMap((more, k) => part([joinedAs(addedVia[k]), more])),
+        ...(pictures.length
+          ? part([
+              `${blind ? 'AI가 그림을 보지 못해 글자만 보낸' : '그림째 보낸'} 사진 ${pictures.length}장`,
+              pictures.join(', ')
+            ])
+          : []),
+        ...shots.map((src, k) => el('img', '', {src, alt: `AI에 보낸 ${pictures[k] || '그림'}`})),
+        ...fold(
+          `AI가 열 수 있게 놓은 자료 ${files.length}개 (${files
+            .slice(0, 3)
+            .map(f => f.name)
+            .join(', ')}${files.length > 3 ? ' 등' : ''})`,
+          files.flatMap(f =>
+            part([f.name + (f.unread ? ' (그림이나 끼워 넣은 개체는 살피지 못했습니다)' : ''), f.text])
+          ),
+          used.length
+            ? '일하는 데 필요하면 AI가 열어 봅니다. 열어 본 것은 아래 AI가 한 일에 나옵니다.'
+            : '일하는 데 필요하면 AI가 열어 봅니다. 이번에 열어 본 기록은 없습니다.'
+        ),
+        ...fold(
+          `AI가 한 일 ${used.length}가지`,
+          used.flatMap(u => part([u.label, `${plain(u.args)}\n\n${plain(u.result)}`]))
+        ),
+        ...(typeof said === 'string'
+          ? fold(
+              'AI에 보낸 글 전체',
+              part(['', text]).slice(1),
+              typeof guide === 'string'
+                ? '선생님 말씀 뒤에 오늘 날짜처럼 이번에 필요한 것을 아테나가 덧붙입니다.'
+                : '선생님 말씀 뒤의 긴 글은 아테나가 일하는 방법을 적은 안내입니다.'
+            )
+          : []),
+        ...(guide
+          ? fold(
+              '아테나가 일하는 방법',
+              part(['', guide]).slice(1),
+              '대화를 시작할 때 AI에게 한 번만 준 안내입니다. 어느 일에나 같고, 선생님 자료나 학생 정보는 들어 있지 않습니다.'
+            )
+          : [])
+      ]
+    )
   )
   if (ui.current !== id || document.querySelector('.room[open]')) return // 그새 다른 일이나 화면으로 갔다
   $('sent').dataset.work = id

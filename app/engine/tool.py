@@ -119,7 +119,7 @@ def rows(path: str, sheet: str = "") -> dict:
         grids = {file.stem: csv.reader(io.StringIO(privacy._decode(file.read_bytes())))}
     else:
         # 수식 칸은 앱의 미리보기와 같은 값으로 준다: 앱이 계산한 값, 계산하지 못했으면 파일에 저장된 값
-        from openpyxl import load_workbook
+        from cells import load_workbook
 
         data = file.read_bytes()
         book = load_workbook(io.BytesIO(data))

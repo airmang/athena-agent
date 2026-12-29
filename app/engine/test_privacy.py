@@ -5557,3 +5557,199 @@ def test_이름이_대부분인_열에서_놓친_칸은_묻는다():
     book, grid = privacy.Book(), [["주제", "정리"], ["별", "우주 탐구"], ["학생", "내용"], *people, ["별", "진로"]]
     (found,) = privacy._questions(book, privacy.find(book, ["별 학생이 발표함"], [grid]))
     assert found["word"] == "별" and "별 | 진로" in found["context"]
+
+
+@pytest.mark.parametrize(
+    "text, real, fake",
+    [
+        # 7번째 자리가 1~8인 열세 자리 계좌는 주민번호 꼴이기도 하다
+        ("환불 계좌: 농협 3021234567891 (예금주 본인)", "3021234567891", "[계좌1]"),
+        ("국민은행 12345678901234로 입금", "12345678901234", "[계좌1]"),
+        ("농협 3021234567891 명의 본인", "3021234567891", "[계좌1]"),
+        ("여권번호는 M123A4567이고 만료일은 2031. 5. 2.", "M123A4567", "[번호1]"),
+        ("여권 No. EA1234567", "EA1234567", "[번호1]"),
+        ("운전면허 11-23-123456-78 (1종 보통)", "11-23-123456-78", "[번호1]"),
+        ("면허번호: 112312345678", "112312345678", "[번호1]"),
+        ("차량번호 12가 3456", "12가 3456", "[번호1]"),
+        ("운전면허번호 11 23 123456 78", "11 23 123456 78", "[번호1]"),
+        ("운전면허번호(1종 보통) 11-23-123456-78", "11-23-123456-78", "[번호1]"),
+        ("차량번호 12 가 3456", "12 가 3456", "[번호1]"),
+    ],
+)
+def test_이름표_곁에_적은_계좌와_신분증과_차량_번호를_가린다(text, real, fake):
+    book = privacy.Book()
+    privacy.find(book, [text], [])
+    masked = book.mask(text)
+    assert masked == text.replace(real, fake) and book.unmask(masked) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "제품 M123A4567 모델, 관리번호 11-23-123456-78",
+        "여권 발급일 20260302, 여권 사진 2매",
+        "계좌이체 1200000원, 은행 견학 2026 03 02 10시",
+        "은행 예산 12000000000원, 문제은행 1234567890개",
+        "면허 취득 2026-03-02, 차량 2대 3가 1234, 차량 12대 3000만원",
+    ],
+)
+def test_이름표가_없거나_꼴이_다른_수는_그대로_보낸다(text):
+    book = privacy.Book()
+    privacy.find(book, [text], [])
+    assert book.mask(text) == text
+
+
+@pytest.mark.parametrize(
+    "label, values",
+    [
+        ("차량번호", ["12가3456", "34나5678"]),
+        ("여권번호", ["M123A4567", "S98765432"]),
+        ("운전면허", ["11-23-123456-78", "13-19-654321-01"]),
+        ("계좌", ["3021234567891", "35212345678930"]),
+    ],
+)
+def test_한_이름표에_이어_적은_번호를_모두_가린다(label, values):
+    for mark in (", ", "/", " · "):
+        book, text = privacy.Book(), f"{label} {mark.join(values)}"
+        privacy.find(book, [text], [])
+        assert not [v for v in values if v in book.mask(text)] and book.unmask(book.mask(text)) == text
+
+
+@pytest.mark.parametrize(
+    "text,masked",
+    [
+        ("차량번호 12가-3456", "차량번호 [번호1]"),
+        ("운전면허번호 11 - 23 - 123456 - 78", "운전면허번호 [번호1]"),
+        ("여권 NoM123A4567", "여권 No[번호1]"),
+        ("여권 번호: M123A4567", "여권 번호: [번호1]"),
+        ("운전면허 번호: 11-23-123456-78", "운전면허 번호: [번호1]"),
+        ("차량 번호 12가3456", "차량 번호 [번호1]"),
+        ("차량 12호 1500cc", "차량 12호 1500cc"),
+        ("농협 예산 12000000000 원", "농협 예산 12000000000 원"),
+        # 금액이나 물건의 번호와 가를 수 없는 것은 보지 않는다. 띄어 적은 계좌도 그래서 놓친다(docs/가리기.md)
+        ("환불계좌 농협 123 45 678901 20000원", "환불계좌 농협 123 45 678901 20000원"),
+        ("차량 임차료 VAT 포함 120000000원", "차량 임차료 VAT 포함 120000000원"),
+        ("차량용 CCTV 모델 AB123456", "차량용 CCTV 모델 AB123456"),
+        ("계좌이체 수수료 100 200 300 400원", "계좌이체 수수료 100 200 300 400원"),
+    ],
+)
+def test_줄표를_달리_적은_번호와_가를_수_없는_수(text, masked):
+    book = privacy.Book()
+    privacy.find(book, [text], [])
+    assert book.mask(text) == masked
+
+
+def test_비밀번호_칸에_적은_차량번호라는_말이_아래_비밀번호를_드러내지_않는다():
+    rows = [["사이트", "비밀번호"], ["주차등록", "차량번호 뒷4자리"], ["수강신청", "sc-7832!"]]
+    text = "\n".join("\t".join(row) for row in rows)
+    for given in (([], [rows]), ([text], [])):
+        book = privacy.Book()
+        privacy.find(book, *given)
+        assert "sc-7832" not in book.mask(text)
+
+
+@pytest.mark.parametrize(
+    "text, masked",
+    [
+        ("여권 M 910101-1234567", "여권 M [주민번호1]"),
+        ("여권 M910101-1234567", "여권 M[주민번호1]"),
+        ("여권 M 0101234-5678", "여권 M [전화1]"),
+        ("여권 M 41111111-1111-1111", "여권 M [카드1]"),
+        ("비밀번호: 123456!Ab\n여권 M 123456!Ab", "비밀번호: [비밀번호1]\n여권 M [비밀번호1]"),
+    ],
+)
+def test_여권이라는_말_곁의_다른_번호를_앞부분만_가리지_않는다(text, masked):
+    book = privacy.Book()
+    privacy.find(book, text.split("\n"), [])
+    assert book.mask(text) == masked
+
+
+def test_엑셀에_끼워_넣은_옛_개체와_그_그림은_가린_사본에서만_비운다(tmp_path):
+    from openpyxl import Workbook, load_workbook
+    from PIL import Image
+    from xlrd.compdoc import CompDoc
+
+    import cells as xlsx
+
+    rels = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{}</Relationships>'
+    link = '<Relationship Id="{}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{}" Target="{}"/>'
+    source, inner = tmp_path / "표.xlsx", io.BytesIO()
+    book = Workbook()
+    book.active["A1"] = "이름"
+    book.active["A2"] = "김민준"
+    book.save(source)
+    book.save(inner)
+    secret = "김민준 010-1234-5678"
+    with zipfile.ZipFile(source) as old:
+        parts = {name: old.read(name) for name in old.namelist()}
+    ref = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id='
+    parts["xl/worksheets/sheet1.xml"] = parts["xl/worksheets/sheet1.xml"].replace(
+        b"</worksheet>",
+        f'<picture {ref}"rId4"/><legacyDrawing {ref}"rId3"/><legacyDrawingHF {ref}"rId5"/><oleObjects><oleObject shapeId="1025" {ref}"rId1">'
+        f'<objectPr {ref}"rId2"/></oleObject></oleObjects></worksheet>'.encode(),
+    )
+    ns = 'xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"'
+    shape = "<v:shape id='_x0000_s{}'><v:imagedata o:relid='{}'/></v:shape>"
+    with zipfile.ZipFile(source, "w") as file:
+        for name, part in parts.items():
+            file.writestr(name, part)
+        file.writestr(
+            "xl/worksheets/_rels/sheet1.xml.rels",
+            rels.format(
+                link.format("rId1", "oleObject", "../embeddings/oleObject1.bin")
+                + link.format("rId2", "image", "../media/image1.emf")
+                + link.format("rId4", "image", "../media/image3.png")
+                + link.format("rId5", "vmlDrawing", "../drawings/vmlDrawing2.vml")
+                + link.format("rId3", "vmlDrawing", "../drawings/vmlDrawing1.vml")
+            ),
+        )
+        file.writestr(
+            "xl/drawings/vmlDrawing1.vml",
+            f"<xml {ns}>{shape.format(1025, 'rId1')}{shape.format(1026, 'rId2')}</xml>",
+        )
+        # 머리글 로고의 도형은 개체와 번호가 같다
+        file.writestr(
+            "xl/drawings/vmlDrawing2.vml",
+            f'<xml {ns}><v:shape id="LH" o:spid="_x0000_s1025"><v:imagedata o:relid="rId1"/></v:shape></xml>',
+        )
+        file.writestr(
+            "xl/drawings/_rels/vmlDrawing2.vml.rels", rels.format(link.format("rId1", "image", "../media/image5.png"))
+        )
+        file.writestr(
+            "xl/drawings/_rels/vmlDrawing1.vml.rels",
+            rels.format(
+                link.format("rId1", "image", "../media/image2.wmf")
+                + link.format("rId2", "image", "../media/image4.png")
+            ),
+        )
+        for name in ("embeddings/oleObject1.bin", "media/image1.emf", "media/image2.wmf"):
+            file.writestr("xl/" + name, secret.encode("utf-16-le"))
+        for name in ("image3.png", "image4.png", "image5.png"):  # 개체와 상관없는 배경, 도형, 로고
+            file.writestr("xl/media/" + name, b"photo")
+        file.writestr("xl/embeddings/Microsoft_Excel.xlsx", inner.getvalue())  # 읽을 수 있는 개체는 가려서 둔다
+    before = source.read_bytes()
+    file = {"path": str(source), "name": source.name, "folder": str(tmp_path / "ai")}
+    [sent] = privacy.send(str(tmp_path / "짝.json"), True, {}, [file])["files"]
+    copy = tmp_path / "ai" / sent["name"]
+    with zipfile.ZipFile(copy) as made, zipfile.ZipFile(io.BytesIO(before)) as old:
+        assert sorted(made.namelist()) == sorted(old.namelist())
+        assert not any(secret.encode("utf-16-le") in made.read(n) for n in made.namelist())
+        CompDoc(made.read("xl/embeddings/oleObject1.bin"), io.StringIO())
+        for name in ("image1.emf", "image2.wmf"):
+            assert Image.open(io.BytesIO(made.read("xl/media/" + name))).format == "WMF"
+        for name in ("image3.png", "image4.png", "image5.png"):
+            assert made.read("xl/media/" + name) == b"photo"
+        value = load_workbook(io.BytesIO(made.read("xl/embeddings/Microsoft_Excel.xlsx"))).active["A2"].value
+        assert value == "[학생1]"
+    assert privacy.unread(copy) == ["image", "object"]
+    assert source.read_bytes() == before
+    # 도형을 읽지 못하면 그 자리의 그림을 모두 비운다
+    broken = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(before)) as old, zipfile.ZipFile(broken, "w") as new:
+        for name in old.namelist():
+            new.writestr(name, (b"X" if name.endswith("vmlDrawing1.vml") else b"") + old.read(name))
+    with zipfile.ZipFile(broken) as made:
+        assert {"xl/media/image2.wmf", "xl/media/image4.png"} <= {*xlsx.emptied(made)}
+    # 보호를 끈 일의 사본에는 그대로 있다
+    privacy.send("", False, {}, [{**file, "folder": str(tmp_path / "off")}])
+    assert (tmp_path / "off" / source.name).read_bytes() == before

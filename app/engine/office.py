@@ -164,7 +164,7 @@ def _unsure(data: bytes) -> list[str]:
     """저장된 값이 다시 계산한 값과 다르거나, 다시 계산하지 못한 수식 칸. 값은 주지 않는다. 저장된 값이 없으면 계산한 값을 보이므로 넣지 않는다.
     학번을 가명으로 바꾼 사본은 =COUNT 같은 수식의 결과가 달라지므로 어느 쪽이 맞는지 여기서는 모른다."""
     import sheets
-    from openpyxl import load_workbook
+    from cells import load_workbook
 
     made, saved = sheets.values(data, load_workbook(io.BytesIO(data)))
     number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
@@ -207,7 +207,7 @@ def _sheets_text(data: bytes, day: date | None = None) -> str:
     import calc
     import privacy
     import sheets
-    from openpyxl import load_workbook
+    from cells import load_workbook
     from openpyxl.utils import get_column_letter as letter
 
     book, saved, out = load_workbook(io.BytesIO(data)), load_workbook(io.BytesIO(data), data_only=True), []
@@ -417,7 +417,7 @@ def tool_build(name: str, body: str, about: str, uses: list[Use] | None = None, 
     모양: 스킬이 모양을 정하지 않으면 담백하게 한다. 흰 바탕, 짙은 글자, 강조색은 #1c1b19 하나, 글꼴은 system-ui. 둥근 카드, 그림자, 그라데이션, 이모지를 쓰지 않는다. 어느 쪽이든 창 넓이에 맞춰 늘어나게 한다.
     고칠 때는 file_read("결과", "이름.html")로 지금 body를 읽고 전체를 다시 준다. 맨 위 주석에 지금 연결한 자료와 번호가 적혀 있다. uses와 internet은 주지 않으면 그대로 두고, 주면 그것으로 바꾼다(uses는 8개까지). 답에는 도구 이름과 무엇을 볼 수 있는지만 알린다."""
     import tool as screen_tool
-    from openpyxl import load_workbook
+    from cells import load_workbook
 
     results = (_work() / "결과").resolve(strict=True)
     file = (results / (re.sub(r"\.html?$", "", _bare(name), flags=re.I) + ".html")).resolve()
@@ -958,7 +958,7 @@ def sheet_read(path: str, first_row: int = 0, last_row: int = 0) -> dict:
     답에 합계를 말할 때는 계산값을 쓴다. 계산값이 null이면 앱이 계산하지 못한 것이다. 그런 칸의 "저장된 값"은 낡았을 수 있으니 확인하지 못했다고 밝힌다.
     줄이 200줄을 넘는 시트나, 시트를 모두 보이면 너무 긴 파일은 "줄 수"를 알리고 앞과 끝의 몇 줄만 보인다. 다른 줄은 first_row와 last_row에 줄 번호를 넣어 읽는다(모든 시트에서 그 줄을 준다). 그래도 줄 수가 알려지면 범위를 더 좁힌다."""
     import sheets
-    from openpyxl import load_workbook
+    from cells import load_workbook
     from openpyxl.utils.cell import coordinate_to_tuple
 
     data = _target(path, ".xlsx", True).read_bytes()
@@ -1257,7 +1257,7 @@ def sheet_edit(path: str, sheet: str, cells: dict[str, Any], allow_formula: bool
     움직이면 안 되는 범위는 $로 묶는다(=RANK(E2,E$2:E$1009)). 범위의 끝 줄은 표의 마지막 줄과 같아야 한다.
     기존 수식을 지우거나 상수로 바꾸는 작업에만 allow_formula=True를 명시한다. 수식을 다른 수식으로 바꿀 때는 필요 없다."""
     import cells as raw
-    from openpyxl import load_workbook
+    from cells import load_workbook
     from openpyxl.cell.cell import MergedCell
     from openpyxl.utils import get_column_letter, range_boundaries
     from sheets import days, typed

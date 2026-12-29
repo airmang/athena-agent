@@ -195,6 +195,7 @@ fs.cpSync(path.join(app, 'engine'), path.join(out, 'engine'), {
       file
     )
 })
+fs.copyFileSync(path.join(app, 'fonts', 'Pretendard-SemiBold.woff2'), path.join(out, 'engine', 'label.woff2')) // scan.py가 사진에 표시를 적는 글꼴
 fs.copyFileSync(
   path.join(app, '..', 'aegis', 'spec', '0.3', 'protocol.json'),
   path.join(out, 'engine', 'protocol.json')

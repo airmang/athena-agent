@@ -9,10 +9,11 @@ import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from openpyxl import Workbook, load_workbook
+from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
+from cells import load_workbook
 import sheets
 from edit import EditError
 

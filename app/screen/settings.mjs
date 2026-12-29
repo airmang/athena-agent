@@ -269,6 +269,38 @@ export function start() {
       $('notices').hidden = !have
     })
   )
+  // 새 버전이 나오면 왼쪽 메뉴 줄의 "업무" 위에 "업데이트"가 보인다. 스토어에서 받은 앱에만 있다
+  const openStore = why =>
+    call('openStore').then(opened => {
+      if (opened)
+        notice(
+          `${why}스토어를 열었습니다. 거기에 "업데이트"가 보이면 누르세요. 업데이트하는 동안 아테나가 꺼지니 끝나면 다시 켜 주세요.`
+        )
+    })
+  const look = now =>
+    call('update', {now}).then(got => {
+      $('updates').hidden = !got?.store
+      if (!got?.failed) $('update').hidden = !got?.fresh
+      return got
+    })
+  $('update').onclick = () => quiet(openStore(''))
+  $('updates').firstElementChild.onclick = ({currentTarget: button}) => {
+    button.disabled = true
+    quiet(
+      look(true)
+        .then(({fresh, failed}) => {
+          if (fresh) return openStore('새 버전이 나왔습니다. ')
+          if (failed) return openStore('새 버전이 있는지 알아보지 못했습니다. ')
+          notice('이미 가장 새 버전입니다.')
+        })
+        .finally(() => {
+          button.disabled = false
+        })
+    )
+  }
+  // 아테나는 며칠씩 켜 두므로 켠 뒤에도 이따금 묻는다
+  quiet(look(false))
+  setInterval(() => quiet(look(false)), 3600_000)
   for (const button of $('about').querySelectorAll('[data-notice]'))
     button.onclick = () => quiet(call('notices', {open: button.dataset.notice}))
   $('tools').ontoggle = () => {

@@ -116,7 +116,11 @@ const CAUTION = {
   브라우저: ['브라우저에서는', 'AI가 웹 화면을 직접 읽습니다. 학생 정보가 보이는 화면은 열지 마세요.'],
   사진: [
     '사진에서는',
-    'AI가 선생님이 넣은 사진을 그림째 봅니다. 사진 속 이름표나 얼굴은 가려지지 않습니다. 보이면 안 되는 사진은 파일 옆의 "그림째 보냄"을 눌러 글자만 보내기로 바꿔 주세요.'
+    'AI가 선생님이 넣은 사진을 그림째 봅니다. 이 PC에서 읽은 이름과 번호는 [학생1] 같은 표시로 바꿔 보내지만, 얼굴과 읽지 못한 글자(손글씨, 흐린 글자)는 그대로 보입니다. 보이면 안 되는 사진은 파일 옆의 "그림째 보냄"을 눌러 글자만 보내기로 바꿔 주세요.'
+  ],
+  '사진 원본': [
+    '사진의 원본에서는',
+    'AI가 짠 코드가 그림이나 동영상을 만들려고 사진의 원본을 씁니다. 사진 속 이름표나 얼굴은 가려지지 않습니다.'
   ],
   그림: [
     '그림에서는',
@@ -410,12 +414,12 @@ const sureClose = () =>
     cancelId: 0,
     noLink: true
   }) === 1
+const waiting = () => pendingSends > 0 || desk.sending() // 자료를 살피고 보내는 중인 말
+const behind = () => works.list().some(w => w.behind) // 뒤에서 도는 명령
 function sureQuit() {
-  const waiting = pendingSends > 0 || desk.sending()
-  const behind = works.list().some(w => w.behind)
-  if (!works.running.size && !behind) return !waiting || sureClose()
+  if (!works.running.size && !behind()) return !waiting() || sureClose()
   const what = works.running.size ? '그 일은' : '뒤에서 도는 명령이'
-  const detail = waiting
+  const detail = waiting()
     ? `지금 끝내면 ${what} 멈추고, 자료를 살피는 중인 말은 보내지 않습니다.`
     : `지금 끝내면 ${what} 멈춥니다.`
   return (
@@ -547,6 +551,7 @@ else {
         sure,
         caution,
         anew,
+        unfinished: () => Boolean(works.running.size || behind() || waiting()),
         developer: () => developer
       })
       const {removeWorks, faces} = made
@@ -717,7 +722,7 @@ else {
             await dialog.showOpenDialog(win, {
               title: '점검할 세특 고르기',
               properties: ['openFile'],
-              filters: [{name: '엑셀, 한글', extensions: ['xlsx', 'xls', 'csv', 'hwpx', 'hwp']}]
+              filters: [{name: '엑셀, 한글', extensions: ['xlsx', 'xls', 'cell', 'csv', 'hwpx', 'hwp']}]
             })
           ).filePaths[0],
         warn: shown => webtool.warn({works, dialog, win, prefs: desk.prefs, setPrefs: desk.commands.setPrefs}, shown)

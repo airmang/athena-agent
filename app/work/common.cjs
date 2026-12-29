@@ -20,6 +20,8 @@ const guideOf = work =>
   guides[work.id === 'main' ? (work.protect ? 'GUIDE_MAIN' : 'GUIDE_MAIN_OPEN') : work.protect ? 'GUIDE' : 'GUIDE_OPEN']
 // 일의 폴더에서 한 일을 차례대로 적어 두는 자리. 보낸 것 폴더에 두면 말할 때마다 가명을 다시 살핀다
 const TROD = '일한 과정'
+// 말마다 AI에 보낸 그림 그대로. 번호 폴더에 붙은 차례로 두고 "보낸 내용 보기"에서만 연다
+const SEEN = '보낸 그림'
 // 메인 대화. 다른 일과 같은 모양으로 적는다. 보호를 켜 두면 일을 시키기만 해서 문서가 없고, 끄면 일처럼 직접 한다.
 const MAIN = 'main'
 // 교사가 넣은 사진과 그림의 원본. 문서 도구(school.py)가 이름표(사진1.jpg)를 보고 넣는다. AI에게는 줄인 그림과 이름표가
@@ -50,7 +52,7 @@ const placedAs = name =>
     : name
         .replace(/\.(pdf|doc[xm]|dot[xm])$/i, '$&.md')
         .replace(/\.(hwp|xls)$/i, '$&x')
-        .replace(/\.(xlsm|xlt[xm])$/i, '.xlsx')
+        .replace(/\.(cell|xlsm|xlt[xm])$/i, '.xlsx')
         .replace(/\.(pptm|pps[xm]|pot[xm])$/i, '.pptx')
 // 학교 양식과 공통 자료로 넣는 형식. 모든 일에 놓이므로 가릴 수 있는 문서만 받는다
 const SHELF = /\.(hwpx?|xlsx|pptx|docx|pdf|txt|md|csv|json)$/i
@@ -110,6 +112,7 @@ module.exports = {
   RAW,
   needsReview,
   TROD,
+  SEEN,
   guides,
   safe,
   draftKind,

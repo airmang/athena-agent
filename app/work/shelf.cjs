@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const {claude} = require('../ais.cjs')
 const {WorkError, document} = require('../document.cjs')
-const {TROD, MAIN, GONE} = require('./common.cjs')
+const {TROD, SEEN, MAIN, GONE} = require('./common.cjs')
 const {cut} = require('./messages.cjs')
 
 // 앱 자료 폴더에서 일(works) 말고 앱이 만든 것. 새로 만들면 여기에 더한다.
@@ -215,7 +215,10 @@ module.exports = Base =>
             if (m.talk && m.talk !== main.session) past.add(n)
           }
       if (run?.trail && met.has(run.trail.n)) run.trail.to = null // 아직 도는 말의 과정은 끝나며 적힌다
-      for (const n of met) for (const at of kinds) fs.rmSync(path.join(at, `${n}.json`), {force: true})
+      for (const n of met) {
+        for (const at of kinds) fs.rmSync(path.join(at, `${n}.json`), {force: true})
+        fs.rmSync(this.folder(main, SEEN, String(n)), {recursive: true, force: true})
+      }
       this._owe(main, {main: true})
       if ([...met].some(n => !past.has(n))) this._renew(main)
       else this.save(main, main.updated)

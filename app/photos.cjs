@@ -31,9 +31,9 @@ function wanted(work, text, gone) {
 }
 
 // names의 사진을 붙일 블록과, 교사에게 알릴 말. label은 이름표를, shrink는 줄인 그림의 파일들과 전체 쪽수를 준다.
-// 이름표에는 원래 파일 이름을 넣지 않는다.
+// 이름표에는 원래 파일 이름을 넣지 않는다. covered: 사진 속 이름과 번호를 표시로 바꾼 그림인지.
 // 엔진은 글 조각을 모두 앞에 모으고 그림을 차례대로 뒤에 붙이므로, 이름표마다 몇 번째 그림인지 적는다.
-async function pack(names, label, shrink) {
+async function pack(names, label, shrink, covered = false) {
   const blocks = []
   const labels = []
   const sent = []
@@ -77,6 +77,9 @@ async function pack(names, label, shrink) {
   }
   const note = [
     labels.length ? '교사가 넣은 사진을 이 말에 그림으로 붙였다. 아래는 붙은 차례와 이름표다.' : '',
+    labels.length && covered
+      ? '사진 속 이름과 번호는 가려서 그 자리에 [학생1] 같은 표시를 적었다. 글과 자료에 나온 같은 표시와 같은 사람, 같은 값이다. 답과 문서에는 표시를 그대로 적는다.'
+      : '',
     ...cut.map(c => `${label(c.name)}: 모두 ${c.total}쪽인데 앞 ${c.few}쪽만 붙였다.`),
     left.length
       ? `한 번에 보낼 수 있는 만큼만 붙여 ${left.length}장이 남았다: ${left.map(label).join(', ')}. 남은 것은 다음 말에 이어서 붙는다. 아직 보지 못했다고 교사에게 알린다.`

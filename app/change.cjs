@@ -45,7 +45,7 @@ const PANES = {
   storage: '저장과 모두 지우기',
   move: '다른 PC로 옮기기',
   trouble: '의견 보내기',
-  about: '정보',
+  about: '정보와 업데이트 확인',
   agents: '에이전트',
   skills: '스킬',
   term: '할 일',
