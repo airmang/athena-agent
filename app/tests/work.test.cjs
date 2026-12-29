@@ -12394,6 +12394,29 @@ test('덜 가려져 멈춘 말의 사진은 그 말을 다시 보낼 때만 함�
   assert.deepEqual(work.messages.findLast(m => m.who === 'teacher').files, held.carry)
 })
 
+test('여러 쪽인 tiff는 그림으로 보내지 않는 쪽도 글자를 읽어 가려서 전한다', async t => {
+  const {works, file, quiet} = sight(t)
+  execFileSync(python, [
+    '-X',
+    'utf8',
+    '-c',
+    `import sys
+from PIL import Image, ImageDraw, ImageFont
+font = ImageFont.truetype(r'${path.join(__dirname, '..', 'fonts', 'Pretendard-SemiBold.woff2')}', 40)
+pages = [Image.new('RGB', (900, 200), 'white') for _ in range(5)]
+for n, page in enumerate(pages): ImageDraw.Draw(page).text((60, 60), f'{n + 1}번째 안내 담임 김민준 선생님', 'black', font)
+pages[0].save(sys.argv[1], save_all=True, append_images=pages[1:])`,
+    file('팩스.tiff')
+  ])
+  const {work, done} = works.start('읽어 줘', [file('팩스.tiff')], quiet)
+  await done
+  assert.equal(work.state, 'done', work.messages.at(-1).text)
+  const text = fs.readFileSync(works.desk(work, '자료', '팩스.tiff.md'), 'utf8')
+  for (const n of [1, 2, 3, 4, 5]) assert.match(text, new RegExp(`## ${n}쪽\\s+${n}번째 안내`))
+  assert.doesNotMatch(text, /김민준/)
+  assert.deepEqual(works.sentPictures(work.id, 1).length, 3)
+})
+
 test('보호를 끈 일은 사진의 원본도 자료 폴더에 두어 다시 열어 볼 수 있다', async t => {
   const {works, file, sent, look} = sight(t)
   works.hermes.shell.ready = () => true
@@ -16711,6 +16734,22 @@ test('붙인 폴더의 파일은 그때 모아 가려서 넣고, 없거나 넣�
     () => works.keepTimed({text: '일', kind: 'daily', time: '08:00', protect: false, paths: [works.root]}),
     /아테나가 쓰는 폴더/
   )
+  await works.arming
+})
+test('예약에 붙인 사진은 원본 그대로 보냈다고 하지 않고, 표시로 바꿔 그림째 보냈다고 알린다', async t => {
+  const {works, folder, put, keep, go, made} = filled(t)
+  put('메모.txt', '학생: 김하늘')
+  put('녹음.mp3', Buffer.from([0, 1, 2, 3]))
+  execFileSync(python, [
+    '-c',
+    "import sys; from PIL import Image; Image.new('RGB', (300, 200), 'white').save(sys.argv[1])",
+    path.join(folder, '칠판.png')
+  ])
+  await keep({text: '정리', kind: 'daily', time: '08:00', paths: [folder]})
+  await go(8)
+  const text = made()[0].messages.at(-1).text
+  assert.match(text, /가리지 못하고 원본 그대로 보낸 자료가 있습니다: 녹음\.mp3$/m)
+  assert.match(text, /얼굴과 읽지 못한 글자는 가려지지 않습니다: 칠판\.png$/m)
   await works.arming
 })
 test('예약에 붙인 폴더의 가리지 못하는 파일은 원본으로 가고 답에서 알린다', async t => {

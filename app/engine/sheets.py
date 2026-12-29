@@ -184,6 +184,8 @@ def typed(cell, text: str):
     before, bare = cell.value, text.strip()
     if isinstance(before, str) and not before.startswith("=") and not NUMBER.fullmatch(before.strip()):
         before = None  # "결시"나 "미정"이던 칸은 빈칸처럼 본다. 수로 읽히는 글은 학번처럼 일부러 글로 둔 것이다
+    if isinstance(before, (int, float)) and is_date_format(cell.number_format):
+        before = None  # 날짜가 될 수 없는 큰 번호가 있던 날짜 칸. 짧은 번호로 고치면 날짜로 보인다
     if text == "":
         return None
     if text.startswith("="):
@@ -412,7 +414,8 @@ def _restore(previous, cell, ref: str, after: str) -> cells.Constant:
         raise EditError("수식 칸은 하나씩 되돌릴 수 없습니다.")
     value, code = old.value, None
     if old.data_type == "d":
-        if type(value) is not date:  # ISO 날짜만 든 칸은 시각을 붙이지 않고 그대로 쓴다.
+        # ISO 날짜만 든 칸은 시각을 붙이지 않고, 날짜가 될 수 없던 수도 그대로 쓴다.
+        if isinstance(value, (datetime, time, timedelta)):
             value = to_excel(value, cell.parent.parent.epoch)
         code = old.number_format if is_date_format(old.number_format) else "yyyy-mm-dd hh:mm:ss"
     elif old.data_type == "n" and value is not None and is_date_format(cell.number_format):

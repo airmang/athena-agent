@@ -15,6 +15,7 @@ import cells
 import cli
 import privacy
 import roster
+import sheets
 import unpack
 from edit import EditError
 
@@ -451,3 +452,28 @@ def test_한셀이_저장한_xlsx도_읽고_고치고_열리는_사본으로_놓
     cli.answer({"do": "apply", "path": str(path), "target": str(tmp_path / "2.xlsx"), "edits": [edit]})
     assert _rows((tmp_path / "2.xlsx").read_bytes())[1] == ["김민준", "2009-03-10", "2026-03-03"]
     assert path.read_bytes() == before
+
+
+def test_날짜가_될_수_없는_큰_번호에_날짜_서식이_걸려도_가린다(tmp_path):
+    book, path = Workbook(), tmp_path / "명단.xlsx"
+    for row in (["학번", "이름", "전화"], [20260315, "김민준", 1012345678]):
+        book.active.append(row)
+    for ref in ("A2", "C2"):
+        book.active[ref].number_format = "yyyy-mm-dd"
+    book.save(path)
+    table, desk = str(tmp_path / "짝.json"), tmp_path / "ai"
+    privacy.send(table, True, {}, [{"path": str(path), "name": path.name, "folder": str(desk)}])
+    with zipfile.ZipFile(desk / path.name) as file:
+        parts = b"".join(file.read(name) for name in file.namelist())
+    assert b"20260315" not in parts and b"1012345678" not in parts
+    privacy.receive(table, {}, [{"path": str(desk / path.name), "target": str(tmp_path / "결과.xlsx")}])
+    back = cells.load_workbook(tmp_path / "결과.xlsx").active
+    assert [cell.value for cell in back[2]] == [20260315, "김민준", 1012345678]
+    # 지웠다가 되돌려도 같은 수다
+    emptied = sheets.change(path.read_bytes(), [{"spot": "0!A2", "before": "20260315", "after": ""}])
+    edit = {"spot": "0!A2", "before": "", "after": "20260315"}
+    undone = sheets.change(emptied, [edit], restore=path.read_bytes())
+    assert cells.load_workbook(io.BytesIO(undone)).active["A2"].value == 20260315
+    # 짧은 번호로 고쳐도 날짜로 보이지 않는다
+    fixed = sheets.change(path.read_bytes(), [{"spot": "0!A2", "before": "20260315", "after": "30411"}])
+    assert cells.load_workbook(io.BytesIO(fixed)).active["A2"].value == "30411"

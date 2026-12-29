@@ -3501,6 +3501,28 @@ def test_멀리_떨어진_짧은_칸의_똑바른_표는_줄이_섞이지_않는
         assert [re.findall(r"\w+", line) for line in lines] == rows
 
 
+def test_뒤쪽이_망가진_tiff도_앞쪽은_읽는다(tmp_path):
+    import scan
+
+    pages = [_note([f"{n}번째 안내문입니다"]) for n in range(1, 5)]
+    pages[0].save(tmp_path / "a.tiff", save_all=True, append_images=pages[1:])
+    whole = (tmp_path / "a.tiff").read_bytes()
+    from PIL import Image
+
+    with Image.open(tmp_path / "a.tiff") as image:
+        image.seek(3)
+        start = min(image.tag_v2[273])
+    # 마지막 쪽의 그림 자료가 파일 밖에 있다
+    at = whole.rindex(start.to_bytes(4, "little"))
+    (tmp_path / "a.tiff").write_bytes(whole[:at] + (len(whole) * 2).to_bytes(4, "little") + whole[at + 4 :])
+    read = scan.scan(str(tmp_path / "a.tiff"))
+    assert [bool(read[n]) for n in (1, 2, 3, 4)] == [True, True, True, False]
+    # 첫 쪽부터 읽지 못하면 망가진 사진이다
+    (tmp_path / "b.tiff").write_bytes(b"x" * 200)
+    with pytest.raises(edit.EditError):
+        scan.scan(str(tmp_path / "b.tiff"))
+
+
 def test_좁은_칸에서는_표시가_옆_글줄을_침범하지_않는다():
     import numpy as np
     import scan

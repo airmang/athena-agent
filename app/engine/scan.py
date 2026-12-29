@@ -160,8 +160,8 @@ def _look(reader, image) -> tuple[str, list]:
     return out + text[at:], kept + spots[at:]
 
 
-def _photo(path: str, most: int):
-    """사진을 찍은 방향대로 세워 앞의 most장까지와 모두 몇 장인지. 찍은 곳과 때 같은 덧붙은 정보는 새 그림에 옮기지 않는다."""
+def _photo(path: str, most: int, first: int = 0):
+    """사진을 찍은 방향대로 세워 first번째부터 most장까지와 모두 몇 장인지. 찍은 곳과 때 같은 덧붙은 정보는 새 그림에 옮기지 않는다."""
     from PIL import Image, ImageOps
 
     out = []
@@ -169,7 +169,7 @@ def _photo(path: str, most: int):
         total = getattr(image, "n_frames", 1) if image.format == "TIFF" else 1  # 움직이는 그림은 첫 장면만 본다
         sharp = image.format != "JPEG" and image.format != "MPO"
         image.draft("RGB", (LONG, LONG))  # 큰 사진은 처음부터 작게 푼다
-        for number in range(min(total, most)):
+        for number in range(first, min(total, first + most)):
             if number:
                 image.seek(number)
             page = ImageOps.exif_transpose(image)
@@ -182,20 +182,27 @@ def _photo(path: str, most: int):
 
 
 def look(path: str) -> list[dict]:
-    """AI에게 보일 사진마다 읽은 글과 글자의 자리. 글을 가린 뒤 show에 함께 주면 그 자리에 표시를 적는다."""
-    try:
-        images, *_ = _photo(path, FEW)
-    except OSError as error:
-        if error.errno is not None:  # 디스크 등 PC의 탓이다
-            raise
-        raise EditError("망가진 사진이라 읽지 못했습니다.") from error
-    return [dict(zip(("text", "spots"), _look(_reader(), image))) for image in images]
+    """사진의 쪽마다 읽은 글과 글자의 자리. 글을 가린 뒤 show에 함께 주면 그 자리에 표시를 적는다."""
+    out, total = [], 1
+    while len(out) < total:  # 쪽이 많아도 메모리에는 한 쪽씩만 편다
+        try:
+            [image], total, _ = _photo(path, 1, len(out))
+        except OSError as error:
+            if error.errno is not None:  # 디스크 등 PC의 탓이다
+                raise
+            if not out:
+                raise EditError("망가진 사진이라 읽지 못했습니다.") from error
+            out.append({"text": "", "spots": []})  # 뒤쪽만 망가졌으면 읽은 쪽은 쓴다
+            continue
+        text, spots = _look(_reader(), image)
+        out.append({"text": text, "spots": spots if len(out) < FEW else []})  # 뒤쪽은 그림으로 보내지 않는다
+    return out
 
 
 def scan(path: str, pages: list[int] | None = None) -> dict[int, str]:
-    """쪽마다 읽은 글. pages는 1부터 센 쪽 번호이고, 없으면 모두 읽는다. 사진은 1쪽이다."""
+    """쪽마다 읽은 글. pages는 1부터 센 쪽 번호이고, 없으면 모두 읽는다. 사진은 늘 모두 읽는다."""
     if not path.lower().endswith(".pdf"):
-        return {1: look(path)[0]["text"]}
+        return {n: page["text"] for n, page in enumerate(look(path), 1)}
     import pypdfium2
 
     reader, out = _reader(), {}
@@ -359,7 +366,7 @@ def show(path: str, folder: str, seen: list[dict] | None = None, masked: list[st
     """AI가 눈으로 볼 그림을 folder에 만든다. seen(look)과 그 글을 가린 masked를 주면 가린 값을 그림에서도 표시로 바꾼다."""
     out = []
     pages, total, sharp = _photo(path, FEW)  # sharp: 갈무리와 스캔은 글자가 번지지 않게 PNG로 둔다
-    if seen is not None and not len(pages) == len(seen) == len(masked or []):
+    if seen is not None and not total == len(seen) == len(masked or []):
         raise ValueError("읽은 쪽과 그림의 쪽이 다르다.")
     for number, clean in enumerate(pages):
         wide, high = clean.size

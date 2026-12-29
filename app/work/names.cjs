@@ -144,7 +144,7 @@ module.exports = Base =>
             say('그림 속 글자를 읽는 중')
             const seen = isPdf
               ? (await document({do: 'scan', path: from, pages: scan}, run)).pages
-              : {1: (await this._readPhoto(from, run))[0].text}
+              : Object.fromEntries((await this._readPhoto(from, run)).map(({text}, n) => [n + 1, text]))
             const had = Object.fromEntries(pages.map(p => [p.n, p.text]))
             // 글자가 조금 든 쪽은 그림에서 훨씬 많이 읽었을 때만 그쪽을 쓴다.
             const all = [...new Set([...Object.keys(had), ...Object.keys(seen)])]
@@ -160,7 +160,7 @@ module.exports = Base =>
                 : all
                     .map(
                       ([n, t]) =>
-                        (isPdf ? `## ${n}쪽\n\n` : '') +
+                        (isPdf || all.length > 1 ? `## ${n}쪽\n\n` : '') +
                         (t || '(이 쪽은 글자가 없거나 읽지 못했다. 원본을 확인해야 한다.)')
                     )
                     .join('\n\n'))

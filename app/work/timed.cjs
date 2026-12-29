@@ -168,6 +168,7 @@ module.exports = Base =>
       let files = [...marks.keys()]
       let opts = {hide, free}
       let plain = []
+      let photos = []
       const refuse = (bad, why) => {
         // 다른 프로그램이 잠근 파일은 다음 회차에 다시 본다
         files = files.filter(f => !bad.includes(f))
@@ -187,7 +188,10 @@ module.exports = Base =>
         try {
           const out = await this.check(ask)
           if (!out.gone) {
-            plain = [...(this.sift({files, protect}).raw || []), ...(out.raw || [])].map(r => path.basename(r.file))
+            const raw = [...(this.sift({files, protect}).raw || []), ...(out.raw || [])]
+            const named = photo => raw.filter(r => (r.what === '사진') === photo).map(r => path.basename(r.file))
+            plain = named(false)
+            photos = named(true)
             opts = this.approve({...ask, seal: out.seal}, true)
             break
           }
@@ -212,7 +216,9 @@ module.exports = Base =>
               .join('\n')}`,
           // 물어볼 창이 없는 길이라 답에서 알린다
           plain.length &&
-            `이름과 개인정보를 가리지 못하고 원본 그대로 보낸 자료가 있습니다: ${[...new Set(plain)].join(', ')}`
+            `이름과 개인정보를 가리지 못하고 원본 그대로 보낸 자료가 있습니다: ${[...new Set(plain)].join(', ')}`,
+          photos.length &&
+            `사진을 그림째 보낼 때는 읽은 이름과 번호를 표시로 바꿉니다. 얼굴과 읽지 못한 글자는 가려지지 않습니다: ${[...new Set(photos)].join(', ')}`
         ]
           .filter(Boolean)
           .join('\n\n')
