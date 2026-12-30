@@ -1553,7 +1553,12 @@ module.exports = function commandsOf({
     savedAt: async ({id, name}) => shell.showItemInFolder(await works.savedAt(id, name)),
     reveal: ({id, name}) => shell.showItemInFolder(works.file(id, name)),
     refresh: () => {
-      for (const work of works.list()) if (!works.running.has(work.id)) works.absorb(work, undefined, true)
+      for (const work of works.list())
+        if (!works.running.has(work.id)) {
+          works.absorb(work, undefined, true)
+          works._putPending(work) // 열려 있던 파일을 닫고 돌아왔으면 못 넣은 것을 넣는다
+        }
+      works._resume()
     }
   }
   return {commands, removeWorks, faces}

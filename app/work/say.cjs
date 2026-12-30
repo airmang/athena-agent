@@ -165,10 +165,8 @@ module.exports = Base =>
             '보호를 켠 아테나와의 대화에서는 문서를 고치지 않습니다. 답 아래 "여기까지 복사해 새 일 열기"를 누르면 문서를 들고 새 일로 이어집니다.'
           )
         this._here(called)
-        if (!this.running.has(id) && this._held(work))
-          throw new WorkError(
-            `"${this._held(work).name}" 문서에 확인을 기다리는 바꿀 내용이 있습니다. 먼저 적용하거나 버려 주세요.`
-          )
+        this._putPending(work)
+        if (!this.running.has(id) && this._held(work)) throw new WorkError(this._heldWhy(work))
         if (spot && this._doc(work, spot.document).versions.at(-1).localRoster)
           throw new WorkError('명단을 채운 문서는 AI에게 보내지 않습니다. 선택한 곳을 직접 고쳐 주세요.')
         // 고친 말은 줄 세우지 않는다. 부르는 쪽이 먼저 멈춘다(halt)
@@ -534,7 +532,8 @@ module.exports = Base =>
       const fail = work.state === 'failed' && work.fail
       if (this.closing || this.running.has(id) || !fail?.again) throw new WorkError('다시 할 일이 없습니다.')
       if (this.relisting) throw new WorkError('학생 명단을 바꾸는 중입니다. 잠시 뒤에 다시 해 주세요.')
-      if (this._held(work)) throw new WorkError('확인을 기다리는 내용을 먼저 적용하거나 버려 주세요.')
+      this._putPending(work)
+      if (this._held(work)) throw new WorkError(this._heldWhy(work))
       // 메인 대화의 같은 말은 처음 받은 AI에게만 다시 보낸다. 맡긴 일은 그 일의 AI가 받는다(move)
       const asked = work.messages.findLast(m => m.who === 'teacher')
       const main = this.get(MAIN)

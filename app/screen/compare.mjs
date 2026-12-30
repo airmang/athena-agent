@@ -8,7 +8,7 @@ import {showPeek} from '../peek.mjs'
 import {folding, foldersOf, refolder} from '../folders.mjs'
 import {$, el} from './dom.mjs'
 import {sending, work, MAIN, hush, notice, call, quiet, reload, seeWorks} from './base.mjs'
-import {saveDrafts, hint, cameLines, goneLines, mark} from './draft.mjs'
+import {choose, saveDrafts, hint, cameLines, goneLines, mark} from './draft.mjs'
 import {draw} from './draw.mjs'
 import {card} from './grades.mjs'
 import {drawSummary} from './verify.mjs'
@@ -321,9 +321,15 @@ export function start() {
     [$('accept'), 'accept'],
     [$('reject'), 'reject']
   ])
-    button.onclick = () =>
+    button.onclick = () => {
+      const id = ui.current
+      const name = ui.doc
+      $('accept').disabled = $('reject').disabled = accepting = true // 두 번 눌러도 한 번만 듣는다
+      const answered = call(command, {id, name}).finally(() => {
+        accepting = false
+      })
       quiet(
-        call(command, {id: ui.current, name: ui.doc}).then(
+        answered.then(
           () => {
             hush()
             ui.version = null
@@ -332,11 +338,24 @@ export function start() {
               ui.versus = false
               notice('버렸습니다. 문서는 그대로입니다.')
             }
+            // 정할 문서가 더 있으면 알린다. 저절로 넘기면 두 번 누른 것이 보지 않은 문서에 듣는다
+            const left = (ui.current === id && work()?.documents.filter(d => d.pending && d.name !== name)) || []
+            if (left.length)
+              notice(
+                `${command === 'reject' ? '버렸습니다' : '적용했습니다'}. 정하실 문서가 ${left.length}개 더 있습니다.`,
+                true,
+                () => choose(id, {name: left[0].name}),
+                '다음 문서 열기'
+              )
             draw()
           },
-          error => notice(error.message, true)
+          error => {
+            notice(error.message, true)
+            draw()
+          }
         )
       )
+    }
   $('acceptall').onclick = () => {
     const id = ui.current
     accepting = true

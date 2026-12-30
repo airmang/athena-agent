@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const {WorkError, hash, now, put, reason, RESULTS, VERSIONS} = require('../document.cjs')
 const {isTool} = require('../results.cjs')
+const exam = require('./exam.cjs')
 
 module.exports = Base =>
   class extends Base {
@@ -143,6 +144,16 @@ module.exports = Base =>
     }
     _held(work) {
       return work.documents.find(d => d.pending)
+    }
+    // 고친 내용을 아직 넣지 않아 다음 말을 받지 못하는 까닭과 할 일. 화면은 이 글 옆에 그 문서를 여는 단추를 둔다
+    _heldWhy(work) {
+      const doc = work.documents.find(d => d.pending?.reason || d.pending?.locked) || this._held(work)
+      const {name, pending} = doc
+      if ((pending.reason === 'locked' || (!pending.reason && pending.locked)) && !exam.isExam(work, doc))
+        return `"${name}" 파일이 다른 프로그램에 열려 있어 고친 내용을 넣지 못했습니다. 그 프로그램에서 파일을 닫은 뒤 다시 보내 주세요. 직접 고쳐 저장하셨으면 저장하신 문서를 쓰고 아테나가 고친 내용은 버립니다.`
+      if (pending.reason) return `"${name}" 문서에 고친 내용을 넣지 못했습니다. ${pending.why}`
+      const more = work.documents.filter(d => d.pending).length - 1
+      return `"${name}" 문서${more ? ` 외 ${more}개` : ''}에 고친 내용을 넣을지 아직 정하지 않으셨습니다. 문서를 열어 "적용"이나 "버리기"를 누르면 다시 보낼 수 있습니다.`
     }
     // 교사가 지우거나 이름을 바꿔 없어졌으면 최신 판을 다시 놓고 연다.
     file(id, name) {

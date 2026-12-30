@@ -414,6 +414,7 @@ module.exports = Base =>
       while (work && this.running.get(id)?.stopped) await this.running.get(id).over
       const busy = () => Boolean(work && (this.running.has(id) || (this.cutting.has(id) && work.state === 'done')))
       // 문서 이름은 가리지 않은 것이라 적지 않는다
+      if (work && !busy()) this._putPending(work)
       if (work && !busy() && this._held(work))
         throw new WorkError(
           '그 일에 교사의 확인을 기다리는 바꿀 내용이 있다. 그 일을 열어 적용하거나 버린 뒤에 시킬 수 있다고 알린다.'

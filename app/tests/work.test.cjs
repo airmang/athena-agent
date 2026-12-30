@@ -608,7 +608,7 @@ test('연동 수정은 이번 요청의 대기본만 통과하고 모두 적용�
     assert.ok(Object.values((await works.view(work.id, d.name, 2)).spots).includes('28명'))
   }
   works.accept(work.id, '계획.hwpx')
-  assert.throws(() => works.say(work.id, '새 요청'), /먼저 적용/)
+  assert.throws(() => works.say(work.id, '새 요청'), /"안내\.hwpx" 문서에 고친 내용을 넣을지.*"적용"이나 "버리기"/)
 })
 
 test('연동 중 앞에서 고친 문서의 추가 변경을 건너뛰면 알리고 사본을 다시 보낼 상태로 둔다', async t => {
@@ -670,6 +670,94 @@ for (const code of ['EBUSY', 'ENOSPC'])
     for (const key of ['reason', 'locked', 'why']) assert.ok(!(key in doc.versions.at(-1)))
     assert.equal((await works.view(work.id, doc.name)).spots[second], '28명')
   })
+
+test('파일이 열려 있어 넣지 못한 내용은 닫은 뒤 다음 말을 하면 저절로 들어가고, 아직 열려 있으면 할 일을 알린다', async t => {
+  const {works, work, spot, result, second} = await begin(t)
+  const doc = work.documents[0]
+  const rename = fs.renameSync
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (from === result) throw Object.assign(new Error('열림'), {code: 'EBUSY'})
+    return rename(from, to)
+  })
+  works.answer = fix(spot)
+  await works.say(work.id, '28명으로', spot)
+  assert.equal(doc.pending.reason, 'locked')
+  works.answer = async () => '했습니다.'
+  assert.throws(
+    () => works.say(work.id, '이어서 해 줘'),
+    /"계획\.hwpx" 파일이 다른 프로그램에 열려 있어.*닫은 뒤 다시.*직접 고쳐 저장하셨으면/
+  )
+  assert.ok(doc.pending)
+  t.mock.restoreAll()
+  await works.say(work.id, '이어서 해 줘')
+  assert.deepEqual([doc.pending, doc.versions.length, work.state], [undefined, 2, 'done'])
+  assert.equal((await works.view(work.id, doc.name)).spots[second], '28명')
+  assert.ok(work.messages.some(m => m.applied && /넣지 못했던 고친 내용을/.test(m.text)))
+})
+
+test('짚은 문서가 열려 있어 함께 기다린 문서도 앞 문서가 들어가면 따라 들어가고, 앞 문서를 버렸으면 교사가 정한다', async t => {
+  for (const dropped of [false, true]) {
+    const works = setup(t)
+    works.answer = async w => {
+      for (const name of ['안내.hwpx', '계획.hwpx']) make(works.desk(w, '결과', name), '30명')
+      return '만들었습니다.'
+    }
+    const {work, done} = works.start('계획과 안내')
+    await done
+    const {spots} = await works.view(work.id, '계획.hwpx')
+    const spot = {
+      document: '계획.hwpx',
+      version: 1,
+      spot: Object.keys(spots).find(k => spots[k] === '30명'),
+      text: '30명'
+    }
+    works.answer = async (w, prompt, {tools}) => {
+      if (tools === false) return JSON.stringify({...JSON.parse(await fix(spot)()), related: '30명에서 28명으로'})
+      make(works.desk(w, '결과', '안내.hwpx'), '28명')
+      return '안내도 고쳤습니다.'
+    }
+    const open = works.folder(work, '결과', '계획.hwpx')
+    const rename = fs.renameSync
+    const held = t.mock.method(fs, 'renameSync', (from, to) => {
+      if (from === open) throw Object.assign(new Error('열림'), {code: 'EBUSY'})
+      return rename(from, to)
+    })
+    await works.say(work.id, '28명으로', spot)
+    const waiting = () => work.documents.filter(d => d.pending).map(d => d.name)
+    assert.equal(waiting().length, 2)
+    works._putPending(work)
+    assert.equal(waiting().length, 2)
+    assert.throws(() => works.say(work.id, '다음'), /"계획\.hwpx" 파일이/)
+    held.mock.restore()
+    if (dropped) works.reject(work.id, '계획.hwpx')
+    else {
+      // 앞 문서만 먼저 닫았으면 안내문은 제 까닭으로 기다리다가 닫은 뒤에 들어간다
+      const other = works.folder(work, '결과', '안내.hwpx')
+      const still = t.mock.method(fs, 'renameSync', (from, to) => {
+        if (from === other) throw Object.assign(new Error('열림'), {code: 'EBUSY'})
+        return rename(from, to)
+      })
+      works._putPending(work)
+      assert.deepEqual(waiting(), ['안내.hwpx'])
+      assert.throws(() => works.say(work.id, '다음'), /"안내\.hwpx" 파일이 다른 프로그램에 열려/)
+      still.mock.restore()
+    }
+    works._putPending(work)
+    assert.deepEqual(waiting(), dropped ? ['안내.hwpx'] : [])
+    assert.ok(work.documents.every(d => !('after' in d.versions.at(-1))))
+  }
+})
+
+test('고치기 전에 묻기로 기다리는 내용은 교사가 정할 때까지 저절로 넣지 않는다', async t => {
+  const {works, work, spot} = await begin(t)
+  const doc = work.documents[0]
+  works.confirming = () => true
+  works.answer = fix(spot)
+  await works.say(work.id, '28명으로', spot)
+  works._putPending(work)
+  assert.deepEqual([doc.pending?.n, doc.versions.length], [2, 1])
+  assert.throws(() => works.say(work.id, '이어서 해 줘'), /넣을지 아직 정하지/)
+})
 
 test('문서가 열려 있어 기다리던 고친 내용은 교사가 저장하고 닫으면 버리고, 확인할 것에 알린다', async t => {
   const {works, work, spot, result} = await begin(t)
@@ -2539,6 +2627,13 @@ test('고치기 전에 묻기를 켜면 시험지는 한 벌씩 적용하고 버
   assert.ok(doc(plain).pending && doc(key).pending)
   await assert.rejects(works.restore(work.id, plain, 1), WorkError)
   again.mock.restore()
+  // 원고 기록이 없는 옛 시험지도 한쪽만 저절로 들어가지 않게, 한 벌은 교사가 직접 적용한다
+  const scripts = [plain, key].map(name => doc(name).pending.script)
+  for (const name of [plain, key]) delete doc(name).pending.script
+  works._putPending(work)
+  assert.ok(doc(plain).pending && doc(key).pending)
+  for (const [n, name] of [plain, key].entries()) doc(name).pending.script = scripts[n]
+  assert.throws(() => works.say(work.id, '다음'), /적용을 눌러/)
   // 그사이 교사가 하나를 고쳐 저장하면 기다리던 한 벌을 모두 버린다
   make(works.folder(work, '결과', plain), '손으로 고침')
   assert.throws(() => works.accept(work.id, key), /적용할 내용이 없습니다/)

@@ -82,7 +82,11 @@ export function restore(seat, send, error, check = false) {
         if (check) openCheck(true)
       }
     )
-  else if (error) notice(error.message, true)
+  else if (error) {
+    // 고친 내용을 넣을지 정하지 않아 막혔으면 그 문서를 바로 열 수 있게 한다
+    const held = w?.documents.find(d => d.pending && error.message.startsWith(`"${d.name}"`))
+    notice(error.message, true, held && (() => choose(seat, {name: held.name})), '문서 열기')
+  }
 }
 // refuse: 이 말과 함께 거절할 허락 물음, coming: 아직 넣고 있는 자료(adding). 다 들어온 뒤에 살핀다
 export function submit(seat, given, choice = false, after = false, refuse = '', coming = null) {

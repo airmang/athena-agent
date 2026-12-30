@@ -423,10 +423,48 @@ module.exports = Base =>
         delete held.locked
         delete held.reason
         delete held.why
+        delete held.after
         d.versions.push(held)
         this._copyOut(work, d, held)
       }
       return docs.map(d => d.name)
+    }
+    // 파일이 열려 있거나 공간이 모자라 넣지 못한 것을 다시 넣어 본다. 교사가 정하기를 기다리는 것(고치기 전에 묻기)은 두고,
+    // 이번에도 못 넣은 것은 그대로 기다린다. 시험지 한 벌은 도중에 막히면 한쪽만 바뀌므로 교사가 직접 적용한다.
+    // after: 함께 고친 앞 문서를 넣지 못해 따라 기다린 것. 앞 문서가 들어갔을 때만 넣는다
+    _putPending(work) {
+      const missed = d => d.pending?.reason || d.pending?.locked
+      const followed = ({pending}) => {
+        const {name, n} = pending?.after || {}
+        return name && this._doc(work, name).versions.at(-1).n === n
+      }
+      if (this.running.has(work.id) || !work.documents.some(d => missed(d) || followed(d))) return
+      this.absorb(work) // 그사이 교사가 고쳐 저장했으면 여기서 버려진다
+      const applied = []
+      const waiting = work.documents.filter(d => d.pending)
+      for (const doc of [...waiting.filter(missed), ...waiting.filter(d => !missed(d))]) {
+        if (!(missed(doc) || followed(doc)) || exam.isExam(work, doc)) continue
+        try {
+          applied.push(...this._applyPending(work, doc))
+        } catch (error) {
+          if (!(error instanceof WorkError)) console.error(error)
+          // 앞 문서는 들어갔으므로 이제 이 문서가 막힌 까닭으로 기다린다
+          if (error.placement && doc.pending)
+            Object.assign(doc.pending, {
+              locked: error.placement === 'locked',
+              reason: error.placement,
+              why: error.message
+            })
+        }
+      }
+      if (!applied.length) return
+      work.messages.push({
+        who: 'app',
+        at: now(),
+        text: `넣지 못했던 고친 내용을 ${applied.map(n => `"${n}"`).join(', ')} 문서에 적용했습니다.`,
+        applied: true
+      })
+      this.save(work)
     }
     acceptAll(id) {
       const work = this.get(id)

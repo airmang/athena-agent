@@ -818,7 +818,10 @@ module.exports = Base =>
       }
       const tool = isTool(doc, version)
       const canHold = hold && latest && !work.timed && !tool
-      if (canHold && (this.running.get(work.id)?.linked?.pending || this.confirming?.())) {
+      const linked = this.running.get(work.id)?.linked
+      if (canHold && linked?.pending?.reason && !this.confirming?.())
+        version.after = {name: linked.doc.name, n: linked.pending.n}
+      if (canHold && (linked?.pending || this.confirming?.())) {
         if (fs.existsSync(target) && hash(target) !== latest.hash && !this._halved(target)) {
           fs.rmSync(source, {force: true})
           throw new WorkError(

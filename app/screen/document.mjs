@@ -276,7 +276,7 @@ export function drawDocument(now) {
   const blocked =
     held?.reason && held.reason !== 'locked' && (held.why || '저장 위치나 여유 공간을 확인한 뒤 적용을 눌러 주세요.')
   $('hold').querySelector('span').textContent = locked
-    ? `${locked}. 고친 내용은 보관해 두었습니다. 닫으면서 새로 저장하시면 저장하신 문서를 쓰고 고친 내용은 버립니다.`
+    ? `${locked}. 고친 내용은 보관해 두었${held.script ? '습니다' : '고, 닫고 아테나로 돌아오시면 저절로 들어갑니다'}. 닫으면서 새로 저장하시면 저장하신 문서를 쓰고 고친 내용은 버립니다.`
     : blocked ||
       (isOffice(ui.doc)
         ? HOLD
@@ -319,7 +319,8 @@ export function drawDocument(now) {
   $('size').hidden = isTool(chosen) || Boolean(ui.peeked && !ui.peeked.frame)
   $('open').textContent = /\.hwpx$/i.test(ui.doc) ? '한글에서 열기' : '열기'
   // 도구는 연결한 엑셀이 새 판이 되어도 다시 띄워 새 값을 읽게 한다
-  const key = [ui.current, ui.doc, n, ...(isTool(chosen) ? docs.map(d => d.name + d.versions.at(-1).n) : [])].join('/')
+  const at = n + (n === held?.n ? ' 적용 전' : '') // 적용되면 번호는 같아도 되돌리기와 채점이 나와야 한다
+  const key = [ui.current, ui.doc, at, ...(isTool(chosen) ? docs.map(d => d.name + d.versions.at(-1).n) : [])].join('/')
   if (ui.shown !== key) {
     ui.shown = key
     if (ui.spot?.document !== ui.doc) setSpot(null)
