@@ -530,6 +530,7 @@ class Guard {
       known = [],
       hide = [],
       free = [],
+      titles = [],
       draft = false,
       marked = false,
       seen = false,
@@ -541,17 +542,20 @@ class Guard {
     return this.#run([scope, ...known.filter(name => !calm.includes(name))], async () => {
       const inputs = files.map(({name, path, folder}, n) => ({id: 'f' + n, name, path, out: folder}))
       this.#files(inputs)
-      if (draft || free.length || files.some(f => f.form)) this.#need('review')
+      if (draft || free.length || titles.length || files.some(f => f.form)) this.#need('review')
       if (known.length) this.#need('known')
       if (calm.some(name => !this.opened.has(name))) throw failure(-32003) // 그새 지운 일이다. 다시 만들지 않는다
       for (const name of [scope, ...known]) if (!calm.includes(name)) await this.#open(name)
-      const send = (batch, words, draft) => {
+      const split = this.extensions.has('athena/titles@1')
+      if (!split) free = [...free, ...titles]
+      const send = async (batch, words, draft) => {
         const hints = {}
         if (this.features.has('hints'))
           Object.keys(words).forEach((key, n) => {
             const hint = seen ? 'seen' : {text: 'typed', title: 'title', label: 'seen', past: 'seen'}[key]
             if (hint) hints['t' + n] = hint
           })
+        if (titles.length && split) await this.#rpc('athena/titles', {scope, words: titles})
         return this.#rpc('mask', {
           scope,
           marked,

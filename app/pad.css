@@ -71,4 +71,248 @@
 #pad .charge .row { display: flex; gap: 8px; }
 @media (max-width: 64rem) { #padhead { gap: 0 24px; } #padtabs { gap: 0 16px; } #pad .duty { grid-template-columns: auto minmax(0, 1fr) auto; } #pad .duty > small { grid-area: 2 / 2; } #pad .duty > .under { grid-area: 3 / 2 / 4 / 4; } }
 /* 좁은 창에서는 탭을 옮겨도 자리가 바뀌지 않게 시간표, 학사일정, 학생 명단처럼 목록 자리까지 쓴다. 찾기나 목록을 직접 열면(listing) 내준다 */
-@media (max-width: 64rem) { body:not(.listing):has(#pad:not([hidden])) { & #side, & #side + .grip { visibility: hidden; } & #work { grid-column: 1 / 3; } & #top { grid-column: 1 / 3; } } }
+@media (max-width: 64rem) { body:not(.listing):has(> #work > #pad:not([hidden])) { & #side, & #side + .grip { visibility: hidden; } & #work { grid-column: 1 / 3; } & #top { grid-column: 1 / 3; } } }
+
+/* 스크롤바 위치를 오늘 화면(#board)과 맞춘다 */
+:root #pad { margin-right: -16px; padding-right: 20px; scrollbar-gutter: stable; }
+@media (max-width: 64rem) {
+  :root #pad { margin-right: -8px; padding-right: 16px; }
+}
+/* 교무수첩 탭 전환 시 위치 고정 — 할 일·메모·업무분장과 시간표·학사일정·학생 명단을 같은 열·폭·여백으로 맞춘다 */
+:root :is(.room[open]:has(> #padhead), #side:not([hidden]) ~ .room[open]:has(> #padhead)) {
+  grid-area: 2 / 2 / 3 / 3;
+  padding-inline: max(40px, calc((100% - 1120px) / 2));
+  grid-template-columns: min(var(--list, 360px), 44%) minmax(0, 1fr);
+}
+/* 학사일정은 두 칸 사이의 여백을 빼고 1:3으로 시작한다. 조절한 너비가 있으면 우선한다. */
+:root :is(#calendar[open], #side:not([hidden]) ~ #calendar[open]):has(> #padhead) {
+  grid-template-columns: min(var(--list, clamp(240px, calc((100% - var(--gap)) / 4), 560px)), 44%) minmax(0, 1fr);
+}
+:root .room > #padhead { margin: 14px 4px 18px 4px; }
+:root #padhead > #float { display: inline-grid; place-items: center; width: 32px; height: 32px; min-height: 32px; padding: 0; border-radius: 7px; font-size: 0; text-decoration: none; }
+:root #padhead > #float::before { content: ''; width: 18px; height: 18px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 10V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4'/%3E%3Crect x='11' y='12' width='10' height='8' rx='1.5'/%3E%3C/svg%3E") center / contain no-repeat; }
+:root #padhead > #float:hover:enabled { background: var(--hover); color: var(--brand); text-decoration: none; }
+:root #pad #due { position: relative; width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--soft); cursor: pointer; }
+:root #pad #due:hover { background: var(--hover); color: var(--brand); }
+:root #pad #due.has-value { width: auto; padding: 0 10px 0 32px; background: var(--subtle); color: var(--ink); }
+:root #pad #due::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+:root #pad #due::before { content: ''; position: absolute; left: 8px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15.5' rx='2'/%3E%3Cpath d='M3.5 9.5h17M8 3v4M16 3v4'/%3E%3C/svg%3E") center / contain no-repeat; pointer-events: none; }
+:root #pad #due:not(.has-value)::-webkit-datetime-edit { display: none; }
+:root #pad .add > button:not(.until) { display: inline-grid; place-items: center; width: 34px; height: 34px; min-height: 34px; padding: 0; border: 0; border-radius: 8px; background: var(--subtle); color: var(--ink); font-size: 0; }
+:root #pad .add { align-items: center; padding: 8px 8px 8px 16px; }
+:root #pad .add > button:not(.until)::before { content: ''; width: 18px; height: 18px; transform: translateY(2.5px); background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat; }
+:root #pad .add > button:not(.until):hover:enabled { background: var(--brand); color: var(--on-brand); }
+:root :is(#pad .add, #pad .over > input, #pad .edit > :is(input, textarea), #pad .charge input, #pad .charge textarea) {
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px var(--shadow-sm);
+  transition: box-shadow 140ms ease, border-color 140ms ease;
+}
+:root #pad .add:has(textarea:focus-visible, input:focus-visible),
+:root :is(#pad .over > input, #pad .edit > :is(input, textarea), #pad .charge input, #pad .charge textarea):focus-visible {
+  border-color: transparent;
+  outline: 2px solid transparent; /* 고대비에서만 보인다 */
+  box-shadow: 0 3px 12px var(--shadow-md), 0 0 0 2px var(--brand-ring);
+}
+:root #pad :is(.duty .acts, .memo small) > button[data-act]:not(.later) {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--soft);
+  font-size: 0;
+}
+:root #pad :is(.duty .acts, .memo small) > button[data-act]:not(.later)::before {
+  content: '';
+  width: 15px;
+  height: 15px;
+  background: currentColor;
+  mask: var(--act-icon) center / contain no-repeat;
+}
+:root #pad :is(.duty .acts, .memo small) > button[data-act]:not(.later):hover:enabled {
+  background: var(--hover);
+  color: var(--brand);
+}
+:root #pad .memo small > button[data-act="고치기"] {
+  --act-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'/%3E%3Cpath d='M14 6l4 4'/%3E%3C/svg%3E");
+}
+:root #pad .memo small > button:is([data-act="고정"], [data-act="고정 풀기"]) {
+  --act-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z'/%3E%3C/svg%3E");
+}
+:root #pad .memo small > button[data-act="고정 풀기"] {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+:root #pad .memo small > button[data-act="할 일로"] {
+  --act-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='16' height='16' rx='3'/%3E%3Cpath d='M8.5 12l2.5 2.5 4.5-5'/%3E%3C/svg%3E");
+}
+:root #pad :is(.duty .acts, .memo small) > button[data-act="맡기기"] {
+  --act-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.7-.3-3.9-.9L4 20l.9-4.6A8.5 8.5 0 1 1 21 11.5z'/%3E%3Cpath d='M9 11.5h6M12.5 8.5l3 3-3 3'/%3E%3C/svg%3E");
+}
+:root #pad .duties .duty { min-height: 34px; padding: 2px 2px; border-bottom: 0; }
+:root #pad .duties .duty > .text { min-height: 28px; }
+:root #pad .duties .list h2 { margin: 14px 0 4px; padding-top: 10px; border-top: 1px solid var(--hairline); }
+:root #pad .duties .list h2:first-child { margin-top: 16px; padding-top: 0; border-top: 0; }
+:root #pad .duties .old { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--hairline); }
+:root #pad .over {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+:root #pad .over > input {
+  width: 220px;
+  min-height: 50px;
+  padding: 0 14px 0 40px;
+  background-color: var(--surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23686868' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M16.5 16.5L21 21'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 15px center;
+  background-size: 18px 18px;
+  transition: width 160ms ease, padding 160ms ease, box-shadow 140ms ease;
+}
+:root #pad .over > input:placeholder-shown:not(:focus) {
+  width: 50px;
+  padding: 0;
+  background-position: center;
+  color: transparent;
+  cursor: pointer;
+}
+:root #pad .over > input:placeholder-shown:not(:focus)::placeholder {
+  color: transparent;
+}
+[data-mode="dark"]:root #pad .over > input {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b8b8b8' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M16.5 16.5L21 21'/%3E%3C/svg%3E");
+}
+:root #pad { margin-left: -10px; padding-left: 10px; }
+:root .room:has(> #padhead) > section { margin-left: -6px; padding: 0 16px 8px 10px; }
+:root .room:has(> #padhead) .head > .back { display: none; }
+:root #roster:has(> article[hidden]) > section { grid-column: 1 / -1; }
+:root #roster:has(> article[hidden]) > .grip { display: none; }
+:root :is(#roster[open], #side:not([hidden]) ~ #roster[open]):has(> article:not([hidden])) {
+  grid-template-columns: minmax(240px, var(--list, 1.35fr)) minmax(220px, 0.65fr);
+}
+:root #roster .roster-note { display: grid; gap: 6px; margin: 10px 0 20px; padding-left: 18px; color: var(--soft); font-size: 14px; line-height: 1.65; list-style: disc; }
+:root #roster form { align-items: center; max-width: 520px; padding: 6px 8px 6px 16px; border-radius: 16px; background: var(--surface); box-shadow: 0 2px 8px var(--shadow-sm); transition: box-shadow 140ms ease; }
+:root #roster form:has(input:focus-visible) { outline: 2px solid transparent; box-shadow: 0 3px 12px var(--shadow-md), 0 0 0 2px var(--brand-ring); }
+:root #roster form input:not([type="checkbox"]),
+:root #roster form input:not([type="checkbox"]):focus-visible { min-height: 36px; padding: 0; border: 0; border-radius: 0; outline: 0; background: transparent; box-shadow: none; }
+:root #roster form button { min-height: 34px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--subtle); color: var(--ink); font-size: 13.5px; font-weight: 500; }
+:root #roster form button:hover:enabled { background: var(--brand); color: var(--on-brand); }
+:root #roster .list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+:root #roster .list > :not(div) { flex: 1 0 100%; }
+:root #roster .list > div { display: inline-flex; align-items: center; gap: 4px; width: fit-content; max-width: 100%; min-height: 36px; margin: 0; padding: 3px 6px 3px 14px; border: 0; border-radius: 999px; background: var(--subtle); }
+:root #roster .list > div + div { margin-top: 0; }
+:root #roster .list > div > button { display: inline-grid; place-items: center; width: 26px; height: 26px; min-height: 26px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--soft); font-size: 0; text-decoration: none; }
+:root #roster .list > div > button::before { content: ''; width: 17px; height: 17px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M8 12h8'/%3E%3C/svg%3E") center / contain no-repeat; }
+:root #roster .list > div > button:hover:enabled { background: var(--hover); color: var(--ink); text-decoration: none; }
+:root #pad .charge .charge-saved { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; width: fit-content; max-width: 100%; margin-top: 16px; padding: 8px 8px 8px 16px; border-radius: 14px; background: var(--subtle); }
+:root #pad .charge form { max-width: none; }
+:root #pad .charge .charge-box { margin-top: 10px; padding: 12px 10px 8px 16px; border: 1px solid transparent; border-radius: 16px; background: var(--surface); box-shadow: 0 2px 8px var(--shadow-sm); transition: box-shadow 140ms ease; }
+:root #pad .charge .charge-box:has(textarea:focus-visible) { outline: 2px solid transparent; box-shadow: 0 3px 12px var(--shadow-md), 0 0 0 2px var(--brand-ring); }
+:root #pad .charge .charge-box textarea { field-sizing: content; min-height: 44px; max-height: 40vh; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-size: 14.5px; line-height: 1.55; resize: none; }
+:root #pad .charge .charge-box textarea:focus-visible { outline: 0; box-shadow: none; }
+:root #pad .charge .charge-box .row { justify-content: flex-end; margin-top: 6px; }
+:root #pad .charge .charge-saved p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+:root #pad .charge .charge-acts { display: flex; flex: none; gap: 2px; }
+:root #pad .charge .charge-acts button { display: inline-grid; place-items: center; width: 30px; height: 30px; min-height: 30px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--soft); font-size: 0; }
+:root #pad .charge .charge-acts button::before { content: ''; width: 17px; height: 17px; background: currentColor; mask: var(--charge-icon) center / contain no-repeat; }
+:root #pad .charge .charge-acts .start { --charge-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'/%3E%3Cpath d='M14 6l4 4'/%3E%3C/svg%3E"); }
+:root #pad .charge .charge-acts .clear { --charge-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M8 12h8'/%3E%3C/svg%3E"); }
+:root #pad .charge .charge-acts .start:hover:enabled { background: var(--hover); color: var(--brand); }
+:root #pad .charge .charge-acts .clear:hover:enabled { background: var(--hover); color: var(--ink); }
+:root #pad .charge form .row button {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  font-size: 0;
+}
+:root #pad .charge form .row button::before {
+  content: '';
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  mask: var(--charge-btn) center / contain no-repeat;
+}
+:root #pad .charge form .row button:not([type]) {
+  background: var(--subtle);
+  color: var(--ink);
+  --charge-btn: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E");
+}
+:root #pad .charge form .row button:not([type]):hover:enabled {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+:root #pad .charge form .row .quiet {
+  background: transparent;
+  color: var(--soft);
+  --charge-btn: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E");
+}
+:root #pad .charge form .row .quiet:hover:enabled {
+  background: var(--hover);
+  color: var(--ink);
+}
+:root #pad .charge .table {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+:root #pad .memos .list {
+  margin: 16px -6px 0;
+  padding: 4px 6px 10px;
+  columns: 4 200px;
+  column-gap: 14px;
+}
+:root #pad .memos .list > :not(.memo) {
+  column-span: all;
+}
+:root #pad .memo {
+  display: flex;
+  flex-direction: column;
+  break-inside: avoid;
+  min-height: 164px;
+  margin-bottom: 14px;
+  padding: 16px 16px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--subtle);
+  box-shadow: 0 2px 8px var(--shadow-sm);
+  transition: background 120ms ease, box-shadow 120ms ease;
+}
+:root #pad .memo:hover {
+  background: var(--subtle);
+  box-shadow: 0 6px 16px var(--shadow-md);
+}
+:root #pad .memo:has([data-act="고정 풀기"]) {
+  background: var(--brand-soft);
+}
+:root #pad .memo:has(.edit) {
+  column-span: all;
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
+}
+:root #pad .memo > p {
+  margin-bottom: 10px;
+}
+:root #pad .memo > small {
+  flex-wrap: nowrap;
+  gap: 2px;
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 12px;
+}
+@media (max-width: 64rem) {
+  :root :is(.room[open]:has(> #padhead), #side:not([hidden]) ~ .room[open]:has(> #padhead)) {
+    grid-area: 2 / 1 / 3 / 3;
+    padding-inline: 16px;
+  }
+}

@@ -117,6 +117,7 @@ module.exports = Base =>
     // 메인 대화에서 한 번 말한 것. 지난번 뒤에 끝난 일의 결과도 함께 알린다.
     async _main(main, text) {
       await this.hermes.vet() // 에이전트의 글도 살핀 것만 보낸다
+      await this._ready(main) // 앞 대화를 잃어 새로 이으면(recap) 앞서 넣은 자료도 모두 알려야 해서 먼저 연다
       // 이번 말에 @로 고른 기본 담당은 고친 데가 없어도 함께 알린다
       const picked = main.messages.findLast(asked)?.called || []
       const team = this._team()
@@ -154,7 +155,7 @@ module.exports = Base =>
       )
       out.files.push(...(await this.school.place(main, this.desk(main), null, this._known(main))))
       await this.hermes.vet()
-      await this._ready(main)
+      await this._ready(main) // 준비하는 사이 끊겼으면 다시 연다
       const recap = main.recap && out.texts.past
       if (recap) {
         main.messages.findLast(m => m.who === 'teacher').recap = true
@@ -211,7 +212,7 @@ module.exports = Base =>
       return (
         (dropped ? VETTED : '') +
         (names.length
-          ? `\n\n이름이나 연락처로 보이는 말이 있어 꺼 둔 것이 있습니다: ${names.join(', ')}. "배운 것"에서 읽어 보고, 학생 정보가 아니면 켜서 쓰세요. 학생 명단에 있거나 가리기로 한 말이면 "고치기"로 빼야 다시 꺼지지 않습니다.`
+          ? `\n\n이름이나 연락처로 보이는 말이 있어 꺼 둔 것이 있습니다: ${names.join(', ')}. "기억한 것"에서 읽어 보고, 학생 정보가 아니면 켜서 쓰세요. 학생 명단에 있거나 가리기로 한 말이면 "고치기"로 빼야 다시 꺼지지 않습니다.`
           : '')
       )
     }
@@ -466,9 +467,11 @@ module.exports = Base =>
             '교사가 보호를 켠 대화에 넣은 자료라 보호를 끈 일에는 넘기지 않는다. 그 일을 열어 직접 넣어 달라고 알린다.'
           )
         const marks = [...new Set(text.match(placeholder) || [])]
-        const real = marks.length ? (await this._restoreTexts(main, {...marks})).texts : {}
+        // "[학생 2]"처럼 조금 다르게 쓴 표시도 실명으로 돌아간다. 바로 쓴 표시를 빼고도 바뀌는 글이면 그런 표시가 있다
+        const rest = text.replace(placeholder, '…')
+        const {rest: loose, ...real} = (await this._restoreTexts(main, {...marks, rest})).texts
         const said = work.messages.map(spoken).join('\n')
-        if (texts.text !== text && !(marks.length && marks.every((_, n) => said.includes(real[n]))))
+        if (texts.text !== text && !(loose === rest && marks.length && marks.every((_, n) => said.includes(real[n]))))
           throw new WorkError(
             '가린 이름이나 번호가 든 말이라 보호를 끈 일에는 넘기지 않는다. 이름 없이도 되는 말이면 빼고 다시 시키고, 아니면 그 일을 열어 직접 말해 달라고 알린다.'
           )

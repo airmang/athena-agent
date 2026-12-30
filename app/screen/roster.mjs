@@ -39,6 +39,7 @@ export async function showRoster(again) {
     const out = el('button', '빼기', {
       type: 'button',
       className: 'folder',
+      title: '빼기',
       ariaLabel: `${text} 빼기`,
       onclick: () => quiet(call('rosterWord', {word: text, on: false}).finally(() => showRoster(true)))
     })
@@ -48,7 +49,7 @@ export async function showRoster(again) {
   fill(
     box.querySelector('.list'),
     lists.length || words.length
-      ? [...lists.map(row), ...(words.length ? [el('h2', '직접 넣은 말'), ...words.map(word)] : [])]
+      ? [...lists.map(row), ...words.map(word)]
       : [
           el(
             'p',
@@ -105,7 +106,7 @@ function drawTimetable() {
     ? clock.error
     : !clock.found
       ? clock.picked
-        ? '고른 폴더에서 시간표를 찾지 못했습니다. 알리미를 설치한 폴더를 다시 골라 주세요.'
+        ? '시간표가 없습니다. 컴시간알리미 폴더를 다시 골라 주세요.'
         : '이 PC에서 컴시간알리미를 찾지 못했습니다. 설치하면 자동으로 연결되고 다른 곳에 설치했으면 폴더를 골라 주세요.'
       : !clock.teacher
         ? '이름을 고르면 시간표가 보이고 아테나도 선생님의 수업과 빈 시간을 알고 일합니다.'
@@ -236,7 +237,7 @@ export function start() {
       /* 알림은 이미 띄웠다. */
     }
     $('addroster').disabled = false
-    $('addroster').textContent = '명단 넣기'
+    $('addroster').textContent = '명단 올리기'
     quiet(showRoster(true))
   }
   $('roster').querySelector('form').onsubmit = event => {

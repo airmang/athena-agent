@@ -264,7 +264,7 @@ export const ruleBox = list =>
         onclick: () =>
           quiet(
             call('rule', {id, rule, no}).then(() => {
-              if (!no) notice('저장했습니다. 왼쪽 "업무"의 배운 것에서 확인하거나 지울 수 있습니다.', false)
+              if (!no) notice('저장했습니다. 왼쪽 "더 보기"의 기억한 것에서 확인하거나 지울 수 있습니다.', false)
             })
           )
       })

@@ -553,7 +553,7 @@ export function hint(event) {
               ? `${suggested()}  (Tab을 누르면 채웁니다)`
               : ui.current && ui.current !== MAIN
                 ? '이어서 할 말'
-                : '맡길 일을 말해 주세요. /로 스킬, @로 자료를 고를 수 있습니다.'
+                : '맡길 일을 적어 주세요'
 }
 // 코드 블록은 기안문처럼 다른 곳에 붙여 넣을 글이다.
 export const paste = text => {

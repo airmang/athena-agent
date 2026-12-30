@@ -113,6 +113,7 @@ class Guard:
         self.opened = set()
         self.drafts = {}
         self.books = {}
+        self.titles = {}  # 범위마다 다음 mask에서만 쓰는, 자료 이름에서 이름이 아니라고 한 말
 
     def accepts(self, path):
         return path.suffix.lower() in privacy.READABLE
@@ -399,6 +400,7 @@ class Guard:
                     roster=path,
                     marked=p.get("marked", False),
                     hints=p.get("hints"),
+                    titles=self.titles.pop(scope, []),
                 )
             self.masked(scope, out)
             checked = privacy.Book(book)

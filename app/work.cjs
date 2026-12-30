@@ -387,6 +387,9 @@ class Works extends PARTS.reduce((base, part) => part(base), EventEmitter) {
           Object.assign(work, {session: null, recap: true, past: [...(work.past || []), work.session]})
         work.link = 'acp'
         work.veiled = true
+        // 이름을 바꾸기 전에 띄워 둔 물음
+        for (const c of work.changes || [])
+          if (c.what === '배운 것') Object.assign(c, {what: '기억한 것', key: c.key?.replace('배운 것', '기억한 것')})
         if (work.permission === 'never') delete work.permission // 묻지 않기는 앱을 켜 둔 동안만 간다
         // 가명을 확정하기 전에 꺼졌다. 아직 대화에 적지 않은 말이라 받기 전으로 되돌린다. 쓴 글은 입력 칸에 남아 있다
         if (work.pendingReview) {

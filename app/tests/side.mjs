@@ -121,7 +121,7 @@ try {
     assert.ok(low.seen >= 5, `${low.seen}개`)
     assert.equal(low.foot, true)
   })
-  await check('학교 업무를 열고 Tab으로 가면 메뉴가 모두 가리지 않고 보인다', async () => {
+  await check('더 보기를 열고 Tab으로 가면 메뉴가 모두 가리지 않고 보인다', async () => {
     await page.click('#foldmenu')
     const count = await page.locator('#menu button').count()
     for (let n = 0; n < count; n++) {

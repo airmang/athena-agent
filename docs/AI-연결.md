@@ -12,6 +12,18 @@ AI마다 처음 연결할 때 한 번, 맡긴 내용이 그 AI로 간다는 안�
 
 Claude Code 연결을 끊으면("Claude Code에서 로그아웃") 이 PC에서 따로 쓰던 Claude Code도 로그아웃됩니다. "모두 지우기"를 해도 Claude Code 로그인은 남습니다.
 
+## 연결하기 전에 볼 것
+
+개인 계정을 연결할 때 한 번 확인해 주세요. 아테나는 이 설정을 보거나 바꾸지 못합니다.
+
+| 볼 것 | 확인하는 곳 |
+|---|---|
+| 학교나 교육청이 허용한 AI와 계정인지 | 소속 기관의 지침 |
+| 넣은 내용을 AI 학습에 쓰지 않게 했는지 | Claude는 [개인정보 설정](https://claude.ai/settings/data-privacy-controls)에서 끕니다. 켜져 있으면 아테나가 쓰는 Claude Code로 보낸 것도 학습에 쓰일 수 있습니다. ChatGPT는 설정의 데이터 제어(Data Controls)에서 "모두를 위한 모델 개선"을 끕니다. 이 설정이 아테나의 연결에도 적용되는지는 공식 글에서 확인하지 못했습니다 |
+| 기록이 얼마나 남는지, 지울 수 있는지 | 그 AI의 개인정보 처리방침. 아테나에서 일을 지워도 AI 회사에 남은 기록은 지워지지 않습니다 |
+
+자세히: [Claude Code의 데이터 사용](https://code.claude.com/docs/en/data-usage), [ChatGPT의 데이터 설정](https://help.openai.com/en/articles/7730893-data-controls-faq)
+
 ## 이 PC나 학교 서버의 AI
 
 LM Studio, Ollama, vLLM처럼 OpenAI와 같은 방식으로 답하는 AI에 연결합니다. 그 프로그램에서 모델을 불러오고 서버를 먼저 켜 두세요.

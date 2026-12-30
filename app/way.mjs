@@ -36,7 +36,9 @@ export function ways({plan, setPlan, setConfirm}) {
   function draw(next = confirm) {
     confirm = next === true
     const way = now()
-    button.textContent = WAYS.find(w => w[0] === way)[1]
+    const name = WAYS.find(w => w[0] === way)[1]
+    button.textContent = way === 'go' ? '진행 방식' : name // 처음 것이면 이름만으로는 무엇인지 알 수 없다
+    button.title = button.ariaLabel = `진행 방식: ${name}`
     button.classList.toggle('on', way !== 'go')
     button.setAttribute('aria-expanded', !menu.hidden)
     WAYS.forEach(([name], n) => rows[n].setAttribute('aria-checked', name === way))

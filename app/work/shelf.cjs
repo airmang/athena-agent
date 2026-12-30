@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const {claude} = require('../ais.cjs')
 const {WorkError, document} = require('../document.cjs')
+const {settled} = require('../drawn.cjs')
 const {TROD, SEEN, MAIN, GONE} = require('./common.cjs')
 const {cut} = require('./messages.cjs')
 
@@ -88,6 +89,7 @@ module.exports = Base =>
         await this.reaping.get(work.id)
         await this.seating.get(work.id)?.catch(() => {})
       }
+      await settled()
       if (
         this.closing ||
         list.some(
@@ -383,7 +385,7 @@ module.exports = Base =>
         )
       }
     }
-    // 앱이 이 PC에 둔 것을 모두 지운다: 맡긴 일, 배운 것, 학교 양식과 설정, 엔진의 대화와 로그인. 지우지 못한 자리를
+    // 앱이 이 PC에 둔 것을 모두 지운다: 맡긴 일, 기억한 것, 학교 양식과 설정, 엔진의 대화와 로그인. 지우지 못한 자리를
     // 돌려준다.
     // 개발할 때 따로 정한 엔진 자리(SCHOOL_ENGINE_HOME)는 앱의 것이 아니라서 건드리지 않는다.
     // 옮길 파일 만들기, 가져오기, 모두 지우기는 한 번에 하나만 한다. 하나가 끝나거나 그만둘 때까지 다른 것은 받지 않는다.

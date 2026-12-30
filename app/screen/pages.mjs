@@ -199,7 +199,7 @@ export function gotTools(list) {
   quiet(readGots())
   openPage(list.at(-1))
   $('toolwarn').textContent =
-    `받은 도구${list.length > 1 ? ` ${list.length}개` : ''}를 "업무"의 "내 도구"에 넣었습니다. 이 도구는 인터넷과 PC의 다른 파일에 닿지 못합니다.`
+    `받은 도구${list.length > 1 ? ` ${list.length}개` : ''}를 "더 보기"의 "내 도구"에 넣었습니다. 이 도구는 인터넷과 PC의 다른 파일에 닿지 못합니다.`
   $('toolwarn').hidden = false
 }
 // 페이지를 떼고 적어 둔 기록까지, 받은 도구면 도구까지 지운다. 닫고 마지막 것을 적은 뒤 지우는 것은 앱이 차례로 한다
@@ -384,7 +384,7 @@ export function drawPick() {
   const box = $('pagepick')
   const list = box.querySelector('.list')
   const row = pageRow
-  const bases = doors().map(b => row({kind: 'base', key: b.id, name: b.textContent}, b.title))
+  const bases = doors().map(b => row({kind: 'base', key: b.id, name: b.textContent}, b.title || b.dataset.about))
   const tools = ui.works
     .flatMap(w => w.documents.filter(d => isTool(d)).map(d => ({w, d})))
     .sort((a, b) => b.d.versions.at(-1).at.localeCompare(a.d.versions.at(-1).at))
@@ -424,7 +424,7 @@ export const setAside = form => {
 
 // 화면을 켤 때 한 번 부른다(screen.mjs)
 export function start() {
-  // 스킬과 배운 것 어디에서 넣어도, 넣은 스킬을 읽고 켤 수 있는 배운 것을 연다. 알림은 열린 화면에 붙으므로 연 다음에
+  // 스킬과 기억한 것 어디에서 넣어도, 넣은 스킬을 읽고 켤 수 있는 기억한 것을 연다. 알림은 열린 화면에 붙으므로 연 다음에
   // 띄운다
   for (const button of document.querySelectorAll('.take'))
     button.onclick = () =>

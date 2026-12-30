@@ -362,8 +362,11 @@ def _marked(image, seen: dict, masked: str, scale) -> None:
     _cover(image, spots, swaps, scale)
 
 
-def show(path: str, folder: str, seen: list[dict] | None = None, masked: list[str] | None = None) -> dict:
-    """AI가 눈으로 볼 그림을 folder에 만든다. seen(look)과 그 글을 가린 masked를 주면 가린 값을 그림에서도 표시로 바꾼다."""
+def show(
+    path: str, folder: str, seen: list[dict] | None = None, masked: list[str] | None = None, most: int = HEAVY
+) -> dict:
+    """AI가 눈으로 볼 그림을 folder에 만든다. seen(look)과 그 글을 가린 masked를 주면 가린 값을 그림에서도 표시로 바꾼다.
+    most는 한 장의 크기(바이트)."""
     out = []
     pages, total, sharp = _photo(path, FEW)  # sharp: 갈무리와 스캔은 글자가 번지지 않게 PNG로 둔다
     if seen is not None and not total == len(seen) == len(masked or []):
@@ -376,12 +379,15 @@ def show(path: str, folder: str, seen: list[dict] | None = None, masked: list[st
         file = Path(folder) / f"{number + 1}.png"
         if sharp:
             clean.save(file)
-        if not sharp or file.stat().st_size > HEAVY // 3:
+        if not sharp or file.stat().st_size > min(HEAVY // 3, most):
             file.unlink(missing_ok=True)
             file = file.with_suffix(".jpg")
             for quality in (90, 75, 50):
                 clean.save(file, quality=quality)
-                if file.stat().st_size <= HEAVY:
+                if file.stat().st_size <= most:
                     break
+            while file.stat().st_size > most and min(clean.size) > 1:  # 그래도 크면 줄인다
+                clean = clean.resize([max(round(n * 0.85), 1) for n in clean.size])
+                clean.save(file, quality=75)
         out.append(str(file))
     return {"files": out, "total": total}

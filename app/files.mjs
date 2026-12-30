@@ -2,6 +2,7 @@
 // 경로가 맞는지는 앱(files.cjs)이 부를 때마다 본다. 여기서는 그리기와 고르기만 한다.
 import {rich} from './rich.mjs'
 import {showPeek} from './peek.mjs'
+import {scale, step} from './fit.mjs'
 
 const collator = new Intl.Collator('ko', {numeric: true, sensitivity: 'base'})
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB']
@@ -97,8 +98,14 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
   const seen_ = () => (pane ? !pane.hidden : box.open)
   const section = el('section')
   const head = el('div', '', {className: 'head'})
+  const intro = pane ? null : el('div', '', {className: 'files-intro'})
+  intro?.append(
+    el('p', '자주 쓰는 폴더를 연결해 두면 아테나 안에서 파일을 바로 보고 대화에 넣을 수 있습니다.'),
+    el('small', '연결한 파일은 이 PC에서만 보이며, 직접 대화에 넣어 보내기 전에는 AI에 전달되지 않습니다.')
+  )
   const crumbs = el('nav', '', {ariaLabel: '지금 폴더'})
   const find = el('input', '', {type: 'search', className: 'find', ariaLabel: '파일 이름으로 찾기'})
+  const findRow = pane ? null : el('div', '', {className: 'find-row'})
   const tools = el('div', '', {className: 'tools'})
   const sorts = el('div', '', {className: 'sorts', role: 'group', ariaLabel: '차례'})
   const rows = el('div', '', {
@@ -115,12 +122,45 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
   const name = el('b')
   const about = el('small')
   const acts = el('div', '', {className: 'acts'})
+  const lookTools = pane ? null : el('div', '', {className: 'look-tools'})
+  const zoomBox = pane ? null : el('span', '', {className: 'look-zoom', hidden: true})
+  const zoomPct = pane ? null : button('100%', () => grow(0), {className: 'zoom-pct', title: '원래 크기'})
+  const wideBtn = pane
+    ? null
+    : button('크게 보기', () => setWide(!wide), {
+        className: 'look-wide',
+        title: '목록 접고 크게 보기',
+        ariaLabel: '목록 접고 크게 보기'
+      })
+  if (zoomBox) {
+    zoomBox.append(
+      button('−', () => grow(-1), {className: 'zoom-out', title: '축소', ariaLabel: '축소'}),
+      zoomPct,
+      button('+', () => grow(1), {className: 'zoom-in', title: '확대', ariaLabel: '확대'})
+    )
+    lookTools.append(zoomBox, wideBtn)
+  }
   const look = el('div', '', {className: 'look'})
   head.append(el('h1', '파일', {tabIndex: -1}), button('돌아가기', null, {className: 'back'}))
   rows.append(sheet)
-  top.append(name, about, acts)
-  section.append(head, crumbs, find, tools, sorts, rows, told, places)
-  box.append(section, top, look)
+  top.append(name, about, acts, ...(lookTools ? [lookTools] : []))
+  if (findRow) {
+    findRow.append(
+      find,
+      button('내 컴퓨터의 폴더 연결하기', () => more_({}), {
+        className: 'tool-add',
+        title: '내 컴퓨터의 폴더 연결하기',
+        ariaLabel: '내 컴퓨터의 폴더 연결하기'
+      }),
+      button('새로 고침', () => load(true), {
+        className: 'tool-refresh',
+        title: '새로 고침 (F5)',
+        ariaLabel: '새로 고침'
+      })
+    )
+    section.append(head, crumbs, findRow, places, tools, sorts, rows, told)
+  } else section.append(head, crumbs, find, tools, sorts, rows, told, places)
+  box.append(...(intro ? [intro] : []), section, top, look)
   if (pane) head.remove()
   else document.body.insertBefore(box, document.getElementById('notice'))
   // here_: 지금 폴더(null이면 고른 폴더들의 목록). all: 받은 목록, list: 보이는 차례. at: 화살표로 옮기는 자리, from:
@@ -138,15 +178,51 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
   let hidden = false
   let more = false
   let turn = 0
+  const expanded = new Set()
+  const branches = new Map()
   let peeking = 0
   let seen = ''
   let wait
   let typing
   let framed = ''
+  let grown = 1
+  let wide = false
+  let peeked = null
+  let htmlFrame = null
+  let zoomTarget = null
+  const applyZoom = () => {
+    if (zoomPct) zoomPct.textContent = `${Math.round(grown * 100)}%`
+    if (peeked) peeked.size(grown)
+    else if (htmlFrame?.contentDocument) {
+      if (!scale(htmlFrame.contentDocument, grown)) htmlFrame.contentDocument.body.style.zoom = grown
+    } else if (zoomTarget) zoomTarget.style.zoom = grown
+  }
+  const grow = way => {
+    grown = way ? step(grown, way) : 1
+    applyZoom()
+  }
+  const setWide = next => {
+    wide = next
+    box.classList.toggle('wide', wide)
+    if (wideBtn) {
+      wideBtn.classList.toggle('is-wide', wide)
+      wideBtn.title = wideBtn.ariaLabel = wide ? '목록 보이기' : '목록 접고 크게 보기'
+    }
+    if (htmlFrame?.contentDocument) requestAnimationFrame(() => applyZoom())
+  }
+  look.addEventListener(
+    'wheel',
+    e => {
+      if (!e.ctrlKey || (!zoomTarget && !htmlFrame)) return
+      e.preventDefault()
+      grow(e.deltaY < 0 ? 1 : -1)
+    },
+    {passive: false}
+  )
   let dragging = false
   let pressing = null // 줄을 누르고 있는 동안의 약속. 뗀 뒤에 풀린다
   let release = null
-  const chosen = () => list.filter(f => picked.has(f.path))
+  const chosen = () => list.filter(f => picked.has(f.path) && !f.empty)
   const sepOf = root => (root.includes('\\') ? '\\' : '/')
   // 지금 폴더까지의 자취. 고른 폴더에서 시작한다. 찾아서 바로 들어간 폴더도 같다.
   function trail() {
@@ -201,6 +277,19 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
         roots = now.roots
         usual = now.usual
         next = topRows()
+        if (!pane) {
+          const valid = new Set([...roots.map(r => r.path), MADE])
+          for (const p of [...expanded])
+            if (![...valid].some(r => p === r || p.startsWith(r.replace(/[\\/]$/, '') + sepOf(r)))) expanded.delete(p)
+          branches.clear()
+          await Promise.all(
+            [...expanded].map(p =>
+              call('fileList', {path: p, hidden})
+                .then(items => branches.set(p, items))
+                .catch(() => branches.set(p, []))
+            )
+          )
+        }
       }
     } catch {
       if (mine === turn) {
@@ -238,10 +327,52 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
         '훑어볼 폴더를 고르세요. 고른 폴더만 보이고, 일에 넣어 보내기 전에는 AI에 아무것도 가지 않습니다.'
     show()
   }
+  function flattenTree(items, depth = 0, out = []) {
+    for (const f of items) {
+      out.push({...f, depth})
+      if (f.dir && expanded.has(f.path)) {
+        const kids = branches.get(f.path)
+        if (!kids) out.push({name: '여는 중…', path: `${f.path}#loading`, empty: true, depth: depth + 1})
+        else if (!kids.length) out.push({name: '빈 폴더입니다', path: `${f.path}#empty`, empty: true, depth: depth + 1})
+        else flattenTree(order(kids, by, down), depth + 1, out)
+      }
+    }
+    return out
+  }
+  function toggleFolder(item) {
+    if (!item?.dir || item.gone) return
+    if (expanded.has(item.path)) {
+      expanded.delete(item.path)
+      sort()
+      return show()
+    }
+    expanded.add(item.path)
+    sort()
+    show()
+    if (!branches.has(item.path)) {
+      quiet(
+        call('fileList', {path: item.path, hidden})
+          .then(items => {
+            branches.set(item.path, items)
+            if (expanded.has(item.path)) {
+              sort()
+              show()
+            }
+          })
+          .catch(() => {
+            branches.set(item.path, [])
+            if (expanded.has(item.path)) {
+              sort()
+              show()
+            }
+          })
+      )
+    }
+  }
   function sort() {
     const held = list[at]?.path
     const start = list[from]?.path
-    list = !place && !find.value.trim() ? all : order(all, by, down)
+    list = !place && !find.value.trim() ? (!pane ? flattenTree(all) : all) : order(all, by, down)
     const there = new Set(list.map(f => f.path))
     picked = new Set([...picked].filter(p => there.has(p)))
     at = list.findIndex(f => f.path === held)
@@ -279,11 +410,12 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
         const row = el('div', '', {
           role: 'option',
           id: `${box.id}-${n}`,
-          className: `${f.dir ? 'dir' : ''}${n === at ? ' at' : ''}`,
-          draggable: !f.dir,
-          title: f.where ? `${f.name}\n${f.where}` : f.name
+          className: `${f.dir ? 'dir' : ''}${n === at ? ' at' : ''}${f.path === MADE ? ' is-made' : ''}${f.dir && expanded.has(f.path) ? ' is-open' : ''}${f.empty ? ' is-empty' : ''}${f.depth ? ' is-child' : ''}`,
+          draggable: !f.dir && !f.empty,
+          ...(f.dir || f.empty ? {} : {title: f.where ? `${f.name}\n${f.where}` : f.name})
         })
         row.style.top = `${n * ROW}px`
+        if (f.depth) row.style.setProperty('--depth', String(f.depth))
         row.dataset.n = n
         row.ariaSelected = String(picked.has(f.path))
         row.ariaSetSize = String(list.length)
@@ -292,9 +424,49 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
         if (f.where) label.append(el('small', f.where))
         row.append(
           label,
-          el('small', f.kind || '그 밖'),
-          ...(f.root ? [] : [el('small', words.date(f.at)), el('small', f.dir ? '' : words.size(f.size))])
+          ...(f.empty
+            ? []
+            : [
+                el('small', f.kind || '그 밖'),
+                ...(f.root || (!pane && !place && !find.value.trim())
+                  ? []
+                  : [el('small', words.date(f.at)), el('small', f.dir ? '' : words.size(f.size))])
+              ])
         )
+        if (!pane && f.dir) {
+          const rowActs = el('span', '', {className: 'row-acts'})
+          if (f.path !== MADE && !f.gone) {
+            rowActs.append(
+              button(
+                '탐색기에서 보기',
+                e => {
+                  e.stopPropagation()
+                  quiet(call('fileShow', {path: f.path}))
+                },
+                {className: 'act-show', title: '탐색기에서 보기', ariaLabel: `${f.name} 탐색기에서 보기`}
+              )
+            )
+          }
+          if (f.root && f.path !== MADE) {
+            rowActs.append(
+              button(
+                '이 목록에서 빼기',
+                e => {
+                  e.stopPropagation()
+                  quiet(
+                    call('fileDrop', {path: f.path}).then(() => {
+                      picked = new Set()
+                      rows.focus()
+                      return load(true)
+                    })
+                  )
+                },
+                {className: 'act-drop', title: '이 목록에서 빼기', ariaLabel: `${f.name} 이 목록에서 빼기`}
+              )
+            )
+          }
+          if (rowActs.children.length) row.append(rowActs)
+        }
         return row
       })
     )
@@ -304,7 +476,7 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
   function show() {
     const path = trail()
     const text = find.value.trim()
-    const key = JSON.stringify([path, text, by, down, usual])
+    const key = JSON.stringify([path, text, by, down, usual, roots.length])
     if (key === framed) {
       draw()
       return drawPicked()
@@ -332,12 +504,21 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
     })
     secret.append(check, ' 숨은 파일 보기')
     tools.replaceChildren(
-      above,
+      ...(pane ? [above] : []),
       ...(place && place !== MADE && !text ? [button('새 폴더', make)] : []),
-      button('새로 고침', () => load(true), {title: 'F5'}),
+      ...(pane
+        ? [
+            button('새로 고침', () => load(true), {
+              className: 'tool-refresh',
+              title: '새로 고침 (F5)',
+              ariaLabel: '새로 고침'
+            })
+          ]
+        : []),
       secret
     )
     secret.hidden = place === MADE || (!place && !text)
+    tools.hidden = !pane && !place && !text
     sorts.hidden = !place && !text
     section.classList.toggle('first', sorts.hidden)
     sorts.replaceChildren(
@@ -361,10 +542,10 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
         return b
       })
     )
-    places.hidden = Boolean(place || text)
+    places.hidden = Boolean(place || text) || (!pane && roots.length > 0)
     places.replaceChildren(
-      ...usual.map(u => button(`+ ${u.name}`, () => more_({key: u.key}))),
-      button('+ 다른 폴더 고르기', () => more_({}))
+      ...(pane ? usual.map(u => button(`+ ${u.name}`, () => more_({key: u.key}))) : []),
+      button(pane ? '+ 다른 폴더 고르기' : '+ 내 컴퓨터의 폴더 연결하기', () => more_({}))
     )
     if (held && !section.contains(document.activeElement)) rows.focus()
     draw()
@@ -464,7 +645,7 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
       call('fileUse', {paths: files.map(f => f.path)}).then(list => {
         if (put(list, to) && left)
           notice(
-            `파일 ${files.length}개만 넣었습니다. 폴더 ${left}개는 넣지 않았으니 입력칸의 "폴더 넣기"로 넣어 주세요.`,
+            `파일 ${files.length}개만 넣었습니다. 폴더 ${left}개는 넣지 않았으니 입력칸의 "자료 넣기"에서 "폴더"로 넣어 주세요.`,
             false
           )
       })
@@ -474,6 +655,7 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
   function drawPicked() {
     const list_ = chosen()
     const [f] = list_
+    if (!f && wide) setWide(false) // 목록을 다시 펴는 단추도 함께 사라진다
     const files = list_.filter(x => !x.dir)
     const now = here?.()
     const one = list_.length === 1
@@ -550,15 +732,19 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
     if (held) [...acts.children].find(b => b.textContent === held)?.focus()
     const key = one && !f.dir ? `${f.path}|${f.at}|${f.size}` : one ? f.path : list_.length ? `n${list_.length}` : ''
     if (key === seen && look.childNodes.length) return
+    if (zoomBox) zoomBox.hidden = true
     seen = key
+    peeked = htmlFrame = zoomTarget = null
+    grown = 1
+    if (zoomPct) zoomPct.textContent = '100%'
     const mine_ = ++peeking
     clearTimeout(wait)
     if (!f)
       return look.replaceChildren(
-        el('p', '파일을 고르면 여기에서 미리 봅니다. 고르기만 해서는 AI에 가지 않습니다.'),
+        el('p', '왼쪽에서 파일을 누르면 여기에 미리보기가 열립니다.'),
         el(
           'p',
-          `여러 개는 Ctrl이나 Shift를 누른 채 고릅니다. 고른 파일은 ${pane ? '입력칸으로' : '왼쪽 목록의 일로'} 끌어다 놓아도 됩니다.`
+          `Ctrl·Shift로 여러 파일을 한꺼번에 고르거나, ${pane ? '입력칸으로' : '왼쪽 대화 목록으로'} 끌어다 놓을 수 있습니다.`
         )
       )
     if (!one) {
@@ -594,6 +780,7 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
     if (mine !== peeking || !seen_()) return
     try {
       paint(f, out)
+      if (zoomBox) zoomBox.hidden = !(out.html || zoomTarget || (peeked && out.peek.kind !== 'none'))
     } catch (error) {
       console.error(error)
       look.replaceChildren(el('p', '미리보기를 그리지 못했습니다. "열기"로 확인해 주세요.'))
@@ -601,15 +788,26 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
   }
   // 앱이 준 것 하나를 그린다. 다른 미리보기로 바꾸면 여기와 files.cjs의 #draw만 고친다.
   function paint(f, out) {
+    peeked = htmlFrame = zoomTarget = null
     if (out.peek) {
       const seat = el('div', '', {className: 'seat'})
       look.replaceChildren(seat)
-      return void showPeek(seat, out.peek, {name: f.name})
+      peeked = showPeek(seat, out.peek, {
+        name: f.name,
+        more: ask => agent.do('peekMore', ask),
+        grown,
+        grow
+      })
+      return
     }
     if (out.html) {
       const page = el('iframe', '', {title: `${f.name} 미리보기`})
       page.setAttribute('sandbox', 'allow-same-origin')
-      page.onload = () => frame(page)
+      page.onload = () => {
+        frame(page)
+        htmlFrame = page
+        if (grown !== 1) applyZoom()
+      }
       page.srcdoc = out.html
       return look.replaceChildren(page)
     }
@@ -621,6 +819,7 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
         URL.revokeObjectURL(src)
         look.replaceChildren(el('p', '그림을 읽지 못했습니다. "열기"로 확인해 주세요.'))
       }
+      zoomTarget = img
       return look.replaceChildren(img)
     }
     if (out.text != null) {
@@ -628,9 +827,14 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
       if (out.as === 'md') {
         const page = el('div', '', {className: 'message'})
         page.append(...rich(out.text))
+        zoomTarget = page
         return look.replaceChildren(page, ...rest)
       }
-      if (out.as !== 'csv') return look.replaceChildren(el('pre', out.text || '(빈 파일)'), ...rest)
+      if (out.as !== 'csv') {
+        const pre = el('pre', out.text || '(빈 파일)')
+        zoomTarget = pre
+        return look.replaceChildren(pre, ...rest)
+      }
       const table = el('table')
       const grid = cells(out.text)
       table.append(
@@ -640,6 +844,7 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
           return tr
         })
       )
+      zoomTarget = table
       return look.replaceChildren(
         table,
         ...(out.cut || grid.length === 200 ? [el('p', '앞부분만 보입니다. 나머지는 열어서 보세요.')] : [])
@@ -677,19 +882,32 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
   }
   for (const name of ['pointerup', 'pointercancel']) addEventListener(name, () => release?.())
   rows.onclick = event => {
+    if (event.target.closest('.row-acts')) return
     const n = rowOf(event)
     if (n < 0) {
       picked = new Set()
       draw()
       return drawPicked()
     }
+    const item = list[n]
+    if (item?.empty) return
+    if (!pane && item?.dir && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+      if (event.detail > 1) return // 두 번 눌러도 펴진 채로 둔다
+      if (place || find.value.trim()) return enter(item)
+      select(n)
+      return toggleFolder(item)
+    }
     if (event.detail > 1 && !event.ctrlKey && !event.shiftKey) return
     select(n, event.shiftKey ? 'range' : event.ctrlKey || event.metaKey ? 'add' : '')
   }
   rows.ondblclick = event => {
-    if (!event.ctrlKey && !event.shiftKey) enter(list[rowOf(event)])
+    if (event.target.closest('.row-acts')) return
+    const item = list[rowOf(event)]
+    if (item?.empty) return
+    if (!event.ctrlKey && !event.shiftKey && !(!pane && item?.dir)) enter(item)
   }
   rows.onkeydown = event => {
+    if (event.target.closest('.row-acts')) return
     const page = Math.max(1, Math.floor(rows.clientHeight / ROW) - 1)
     const to = {
       ArrowDown: at + 1,
@@ -700,7 +918,10 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
       PageUp: at - page
     }[event.key]
     const ctrl = event.ctrlKey || event.metaKey
-    if (event.altKey ? event.key === 'ArrowUp' : event.key === 'Backspace') up()
+    const turn_ = {ArrowRight: true, ArrowLeft: false}[event.key]
+    if (turn_ != null && !pane && !place && !find.value.trim()) {
+      if (list[at]?.dir && expanded.has(list[at].path) !== turn_) toggleFolder(list[at])
+    } else if (event.altKey ? event.key === 'ArrowUp' : event.key === 'Backspace') up()
     else if (event.altKey) return
     else if (to != null)
       select(Math.max(0, Math.min(list.length - 1, to)), event.shiftKey ? 'range' : ctrl ? 'move' : '')

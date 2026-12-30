@@ -564,6 +564,12 @@ module.exports = function commandsOf({
         beta?.count(result === 'done' ? 'connect_ok' : 'connect_failed')
       return result
     },
+    // 처음 쓰는 교사가 한번 해 볼 지어낸 자료
+    practice: () => {
+      const file = path.join(__dirname, 'samples', '연습용 체험학습 희망 조사.xlsx')
+      picked.add(file)
+      return file
+    },
     open: async ({id, name}) => {
       const file = works.file(id, name)
       // AI가 만든 프로그램을 누르는 것만으로 돌리지 않는다
@@ -716,6 +722,7 @@ module.exports = function commandsOf({
       const now = desk.commands.setPrefs(next)
       if (now.share === false) beta?.stop()
       if (next.weblogin === false) await web.forget(false)
+      if (!now.kept) throw new Error('설정을 저장하지 못했습니다. 아테나를 다시 켜면 앞의 설정으로 돌아갑니다.')
       return now
     },
     trouble: () => ({
@@ -1149,7 +1156,7 @@ module.exports = function commandsOf({
     pairs: ({id}) => works.pairs(id),
     spread: ({id, name, text}) => works.spread(id, name, text),
     restore: ({id, name, version}) => works.restore(id, name, version),
-    undo: ({id, name, version, index}) => works.undo(id, name, version, index),
+    undo: ({id, name, version, index, spot}) => works.undo(id, name, version, index, spot),
     skipForms: ({id, skip}) => works.skipForms(id, skip),
     projects: () => works.projects(),
     addProject: ({name}) => works.addProject(name),
@@ -1319,7 +1326,7 @@ module.exports = function commandsOf({
         if (
           !sure(
             '아테나에 둔 것을 모두 지울까요?',
-            '맡긴 일과 문서, AI에 보낸 기록, 프로젝트 지침, 배운 것, 에이전트, 학교 양식, 학생 명단, 시간표와 학사일정, 교시 시각, 업무분장, 할 일과 마감, 메모, 수업 메모, 예약한 일, 내 페이지와 적은 기록, 캐릭터, 학교 AI 설정, AI 연결, 플러그인, 연결한 서비스와 그 키, 앱 안의 웹 로그인을 이 PC에서 지우고 앱을 처음 상태로 다시 켭니다. 다른 곳에 저장한 문서와 Claude Code의 로그인은 남습니다. 되돌릴 수 없습니다.',
+            '맡긴 일과 문서, AI에 보낸 기록, 프로젝트 지침, 기억한 것, 에이전트, 학교 양식, 학생 명단, 시간표와 학사일정, 교시 시각, 업무분장, 할 일과 마감, 메모, 수업 메모, 예약한 일, 내 페이지와 적은 기록, 캐릭터, 학교 AI 설정, AI 연결, 플러그인, 연결한 서비스와 그 키, 앱 안의 웹 로그인을 이 PC에서 지우고 앱을 처음 상태로 다시 켭니다. 다른 곳에 저장한 문서와 Claude Code의 로그인은 남습니다. 되돌릴 수 없습니다.',
             '모두 지우기'
           )
         )
@@ -1394,7 +1401,7 @@ module.exports = function commandsOf({
         if (
           !sure(
             '이 PC의 아테나를 가져온 것으로 바꿀까요?',
-            `선생님이 직접 내보낸 파일만 가져와 주세요. 남이 만든 파일은 AI에게 이 PC의 일을 시킬 수 있습니다.\n\n${new Date(got.at).toLocaleString('ko-KR')}에 만든 파일이고 일 ${got.works}개가 들어 있습니다.\n\n${mine ? `지금 이 PC에 있는 일 ${mine}개와 ` : '이 PC의 '}프로젝트 지침, 배운 것, 에이전트, 학교 양식, 학생 명단, 학사일정, 교시 시각, 업무분장, 할 일과 마감,${got.memos ? ' 메모,' : ''} 수업 메모, 예약한 일, 내 페이지와 페이지에 적은 기록${got.looks ? ', 말투와 태도, 캐릭터는' : '은'} 없어지고 가져온 것으로 바뀝니다. 합쳐지지 않고, 보내지 않고 쓰던 글도 없어집니다. AI 연결, 연결한 서비스, 플러그인, 학교 AI, 컴시간알리미 폴더, 함께 저장할 폴더, 파일 화면에서 고른 폴더와 화면 설정은 이 PC의 것을 그대로 둡니다. 가져온 일의 작업 폴더와 프로젝트의 폴더는 비어 있으니 다시 골라 주세요. 되돌릴 수 없습니다.${unread ? `\n\n읽지 못해 따로 둔 일 ${unread}개도 그 안의 자료와 문서까지 함께 지워집니다.` : ''}${got.looks ? '' : '\n\n옛 버전에서 만든 파일이라 말투와 태도, 캐릭터, 고정하거나 보관한 표시는 들어 있지 않습니다. 함께 옮기려면 옛 PC의 아테나를 새 버전으로 올린 뒤 파일을 다시 만들어 주세요.'}`,
+            `선생님이 직접 내보낸 파일만 가져와 주세요. 남이 만든 파일은 AI에게 이 PC의 일을 시킬 수 있습니다.\n\n${new Date(got.at).toLocaleString('ko-KR')}에 만든 파일이고 일 ${got.works}개가 들어 있습니다.\n\n${mine ? `지금 이 PC에 있는 일 ${mine}개와 ` : '이 PC의 '}프로젝트 지침, 기억한 것, 에이전트, 학교 양식, 학생 명단, 학사일정, 교시 시각, 업무분장, 할 일과 마감,${got.memos ? ' 메모,' : ''} 수업 메모, 예약한 일, 내 페이지와 페이지에 적은 기록${got.looks ? ', 말투와 태도, 캐릭터는' : '은'} 없어지고 가져온 것으로 바뀝니다. 합쳐지지 않고, 보내지 않고 쓰던 글도 없어집니다. AI 연결, 연결한 서비스, 플러그인, 학교 AI, 컴시간알리미 폴더, 함께 저장할 폴더, 파일 화면에서 고른 폴더와 화면 설정은 이 PC의 것을 그대로 둡니다. 가져온 일의 작업 폴더와 프로젝트의 폴더는 비어 있으니 다시 골라 주세요. 되돌릴 수 없습니다.${unread ? `\n\n읽지 못해 따로 둔 일 ${unread}개도 그 안의 자료와 문서까지 함께 지워집니다.` : ''}${got.looks ? '' : '\n\n옛 버전에서 만든 파일이라 말투와 태도, 캐릭터, 고정하거나 보관한 표시는 들어 있지 않습니다. 함께 옮기려면 옛 PC의 아테나를 새 버전으로 올린 뒤 파일을 다시 만들어 주세요.'}`,
             '바꾸기'
           )
         ) {

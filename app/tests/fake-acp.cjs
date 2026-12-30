@@ -123,11 +123,19 @@ process.stdin.setEncoding('utf8').on('data', async d => {
       const n = next()
       if (fs.existsSync(count + '.slow')) await new Promise(resolve => setTimeout(resolve, 1500))
       await serve(params.mcpServers, n)
+      if (['lost', 'locked'].includes(s)) {
+        const details = s === 'lost' ? 'not_found' : 'unknown_execution' // 잠긴 대화는 말이 끊긴 채 엔진이 꺼졌던 것
+        send({id, error: {code: -32603, message: 'Internal error', data: {details}}})
+        continue
+      }
       if (s !== 'gone') opened(s, n)
       send({
         id,
         result: s === 'gone' ? {} : {models: {currentModelId: 'openai-codex:gpt-6.2-sol', availableModels: offered()}}
       })
+    } else if (s === 'stuck' && ['session/set_model', 'session/prompt'].includes(method)) {
+      // 열리기는 하지만 그 뒤의 말을 모두 거절하는 잠긴 대화
+      send({id, error: {code: -32603, message: 'Internal error', data: {details: 'unknown_execution: do not resend'}}})
     } else if (method === 'session/set_model') {
       if (process.env.FAKE_COUNT) fs.appendFileSync(process.env.FAKE_COUNT + '.models', params.modelId + '\n')
       send({id, result: {}})

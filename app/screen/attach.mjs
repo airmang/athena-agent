@@ -286,7 +286,7 @@ export async function load(id, name, n) {
           onclick: () => {
             back.disabled = true
             quiet(
-              call('undo', {id, name, version: seen.version, index: k}).then(
+              call('undo', {id, name, version: seen.version, index: k, spot: c.spot}).then(
                 () => {
                   if (ui.current === id && ui.doc === name) {
                     ui.version = null
@@ -297,6 +297,7 @@ export async function load(id, name, n) {
                 error => {
                   back.disabled = false
                   notice(error.message, true)
+                  draw() // 날이 바뀌었으면 목록을 다시 받는다
                 }
               )
             )

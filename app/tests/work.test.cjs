@@ -682,6 +682,10 @@ test('파일이 열려 있어 넣지 못한 내용은 닫은 뒤 다음 말을 �
   works.answer = fix(spot)
   await works.say(work.id, '28명으로', spot)
   assert.equal(doc.pending.reason, 'locked')
+  // 대화에 남는 줄도 저절로 들어간다고 알린다
+  const told = work.messages.map(m => m.text).join('\n')
+  assert.match(told, /문서를 닫고.*저절로 들어갑니다/)
+  assert.doesNotMatch(told, /적용을 눌러/)
   works.answer = async () => '했습니다.'
   assert.throws(
     () => works.say(work.id, '이어서 해 줘'),
@@ -947,6 +951,26 @@ test('정한 점수는 답안이나 기준이 바뀌면 풀리고 AI의 제안�
   assert.throws(() => works.score({id, name, row: twin, score: 1}), /겹/)
   works.score({id, name, row: first, score: 3.5})
   assert.deepEqual([(await seen())[0].score, (await seen())[0].was], [3.5, undefined])
+  // 저장하지 못한 점수와 지우기는 다음 저장에 섞이지 않는다
+  const save = works.save
+  works.save = () => {
+    throw new Error('저장 공간이 없습니다')
+  }
+  assert.throws(() => works.score({id, name, row: first, score: 1}), /저장 공간/)
+  assert.throws(() => works.score({id, name, row: first, off: true}), /저장 공간/)
+  works.save = save
+  works.save(work)
+  assert.equal((await seen())[0].score, 3.5)
+  // 문서를 여는 사이에 정한 점수도 연 화면에 있다
+  const changes = works._changes
+  works._changes = async (...a) => {
+    const out = await changes.apply(works, a)
+    works.score({id, name, row: first, score: 2})
+    return out
+  }
+  assert.equal((await seen())[0].score, 2)
+  works._changes = changes
+  works.score({id, name, row: first, score: 3.5})
   await assert.rejects(works.copyable(id, name), /채점표/)
   await assert.rejects(works.saveSure({id, name, n: 1}, works.file(id, name)), /폴더/)
   works.inside = () => false
@@ -1191,6 +1215,8 @@ test('시트가 앞에 추가되어도 원래 시트에서 자료형까지 복�
   const formula = changes.findIndex(c => c.spot === '1!B1')
   assert.equal(changes[formula].revertable, false)
   await assert.rejects(works.undo(id, name, 2, formula), /따로 되돌릴/)
+  // 화면이 본 칸과 다르면 고치지 않는다. TODAY()가 든 칸은 날이 바뀌면 바뀐 곳에 끼어 차례를 민다
+  await assert.rejects(works.undo(id, name, 2, formula, '1!A1'), /다시 셈했습니다/)
   await works.undo(
     id,
     name,
@@ -1484,8 +1510,9 @@ test('프로젝트 관리: 첫 말부터 같은 프로젝트의 사본 폴더와
   assert.equal(a.work.project, '학년 행사')
   assert.match(sent.at(-1), /학년 행사 \| 직접 정한 제목/)
   works.answer = async () => '[분류] 다른 업무 | 행사 계획'
-  await works.say(a.work.id, '다른 업무로 옮겨 줘')
-  assert.deepEqual([a.work.project, a.work.title], ['다른 업무', '직접 정한 제목'])
+  await works.say(a.work.id, '보완해 줘')
+  // 옮기는 것은 교사가 하거나 app_change로 확인받는다. 답 끝의 한 줄로는 옮기지 않는다
+  assert.deepEqual([a.work.project, a.work.title], ['학년 행사', '직접 정한 제목'])
 })
 
 test('프로젝트 관리: 메인과 하는 일은 옮기지 않고 이동과 해제 뒤 시각과 소속을 유지한다', async t => {
@@ -1716,7 +1743,7 @@ test('프로젝트 보완: 첫 답의 분류 줄만으로 지정한 프로젝트
   assert.doesNotMatch(work.messages.at(-1).text, /분류를 바꿨/)
 })
 
-test('프로젝트 보완: 두 번째 답부터는 말의 어미와 관계없이 분류 줄을 반영한다', async t => {
+test('프로젝트 보완: 두 번째 답부터는 옮기라는 말이 있어도 분류 줄만으로 옮기지 않고 지금 프로젝트를 알린다', async t => {
   const works = setup(t)
   works.answer = async () => '확인했습니다.'
   const {work, done} = works.start('계획', [], {project: '행사'})
@@ -1728,9 +1755,27 @@ test('프로젝트 보완: 두 번째 답부터는 말의 어미와 관계없이
   ]) {
     works.answer = async () => `[분류] ${project} | 안내문`
     await works.say(work.id, text)
-    assert.equal(work.project, project)
-    assert.ok(work.messages.at(-1).text.includes(project))
+    assert.equal(work.project, '행사')
+    assert.match(work.messages.at(-1).text, /프로젝트는 "행사"/)
+    // 옮겼다고 말하면 아직 그대로라고 덧붙인다
+    works.answer = async () => `옮겼습니다.\n[분류] ${project} | 안내문`
+    await works.say(work.id, text)
+    assert.match(work.messages.at(-1).text, /^옮겼습니다\.\n\n\(이 일은 아직 "행사" 프로젝트에 있습니다/)
   }
+})
+
+test('프로젝트 보완: 첫 답에 분류 줄이 없었어도 다음 답의 표 같은 마지막 줄은 분류로 읽지 않는다', async t => {
+  const works = setup(t)
+  works.answer = async () => '확인했습니다.'
+  const {work, done} = works.start('시간표')
+  await done
+  works.answer = async () => '오늘 수업입니다.\n[1교시] 국어 | 3-2'
+  await works.say(work.id, '오늘 수업은?')
+  assert.match(work.messages.at(-1).text, /\[1교시\] 국어 \| 3-2/)
+  assert.ok(!work.project)
+  works.answer = async () => '네.\n[분류] 수업 | 시간표 보기'
+  await works.say(work.id, '고마워')
+  assert.deepEqual([work.project, work.title], ['수업', '시간표 보기'])
 })
 
 test('프로젝트 보완: 새 일의 첨부 확인과 밑줄은 같은 프로젝트의 이름표와 직접 가린 말을 쓴다', async t => {
@@ -1912,8 +1957,9 @@ test('프로젝트 관리: 문서 안의 이동과 프로젝트를 옮기라는 
   const {work, done} = works.start('수업 안내문에서 표를 뒤로 옮겨 줘', [], {project: '행사'})
   await done
   assert.equal(work.project, '행사')
+  // 답 끝의 분류 줄로는 옮기지 않는다. 옮기는 것은 app_change로 교사에게 묻는다
   await works.say(work.id, '수업으로 이동 부탁해')
-  assert.equal(work.project, '수업')
+  assert.equal(work.project, '행사')
 })
 
 test('프로젝트 관리: 이동 금지나 제목 변경은 프로젝트를 옮길 근거가 아니다', async t => {
@@ -1925,9 +1971,6 @@ test('프로젝트 관리: 이동 금지나 제목 변경은 프로젝트를 옮
   works.answer = async () => '[분류] 행사 | 수업'
   await works.say(work.id, '제목을 수업으로 바꿔 줘')
   assert.equal(work.project, '행사')
-  works.answer = async () => '[분류] 수업 | 수업'
-  await works.say(work.id, '프로젝트를 수업으로 바꿔 줘')
-  assert.equal(work.project, '수업')
 })
 
 test('프로젝트 관리: 예전 자동 분류에 공백이 여럿이어도 세션과 사본 폴더를 함께 바꾼다', async t => {
@@ -2074,6 +2117,26 @@ test('프로젝트 지침의 이름은 가려서 보내고, 선택한 곳을 고
   assert.doesNotMatch(sent.at(-1), /인솔자/)
   await works.say(timed.work.id, '이어서')
   assert.match(sent.at(-1), /인솔자/) // 교사가 이어 말하면 여느 일과 같다
+})
+test('적어 둔 글만 보내기로 한 예약은 교사가 앱에 적어 둔 것을 읽지 않고, 새로 적는 것과 쓰는 법 보기는 된다', async t => {
+  const works = setup(t)
+  const out = {}
+  works.school.keepCharge('방송 담당')
+  works.answer = async work => {
+    const app = (what, change) => works.hub.answer({do: 'app', what, change}, work.id).catch(e => e.message)
+    for (const what of ['업무분장', '메모', '수업 메모', '맡은 일', '기억한 것', '일']) out[what] = await app(what)
+    out.used = await app('사용법')
+    out.add = await app('맡은 일', {text: '안내장 보내기'})
+    return '적었습니다.'
+  }
+  const {work, done} = works.start('안내', [], {timed: 'x', bare: true})
+  await works.hub.open(works.desk(work, '앱.json'), work.id)
+  await done
+  for (const what of ['업무분장', '메모', '수업 메모', '맡은 일', '기억한 것', '일'])
+    assert.match(out[what], /적어 둔 것은 보지 않는다/, what)
+  assert.doesNotMatch(out.used + out.add, /보지 않는다/)
+  await works.say(work.id, '업무 보여 줘') // 교사가 이어 말하면 여느 일과 같다
+  assert.match(out.업무분장, /방송 담당/)
 })
 test('프로젝트 지침은 이름을 바꾸면 따라가고 없애면 사라지며, 다른 PC로 옮기고, 4000자를 넘으면 저장하지 않는다', async t => {
   const move = require('../move.cjs')
@@ -2270,7 +2333,7 @@ test('프로젝트 지침 파일을 읽지 못하면 지침이 없어졌다고 �
   assert.equal(broken.setDirection('축제', '짧게.'), '축제')
   assert.deepEqual({...broken.directions}, {체험학습: '표로 적는다.', 축제: '짧게.'})
 })
-test('메인 대화가 있는 프로젝트의 새 일로 시키면 첫 말부터 지침이 가고, 그 뒤에는 아테나가 나눈 일처럼 옮길 수 있다', async t => {
+test('메인 대화가 있는 프로젝트의 새 일로 시키면 첫 말부터 지침이 가고, 그 뒤에는 화면에서 옮길 수 있다', async t => {
   const works = setup(t)
   const main = works.get('main')
   const seen = []
@@ -2304,12 +2367,14 @@ test('메인 대화가 있는 프로젝트의 새 일로 시키면 첫 말부터
     [work.project, work.title, Boolean(work.projectChosen), work.shareable],
     ['체험학습', '버스 안내', false, false]
   )
-  await works.say(work.id, '축제로 옮겨 줘')
-  assert.equal(work.project, '축제')
+  await works.say(work.id, '표를 고쳐 줘')
+  assert.equal(work.project, '체험학습')
+  works.moveProject(work.id, '축제')
   // 없는 이름이면 지금처럼 아테나가 나눈다
   const other = await tell('없는 프로젝트')
   assert.equal(other.project, '축제')
-  assert.match(seen[2], /지금 있는 프로젝트: 축제/)
+  // 교사가 정한 이름은 다른 일에 보내지 않는다
+  assert.match(seen[2], /지금 있는 프로젝트: 없음/)
   assert.ok(!works.projects().includes('없는 프로젝트'))
   const named = await tell('[학생1] 상담')
   assert.equal(named.project, '김민준 상담')
@@ -2931,7 +2996,7 @@ test('보내기 전에 막히면 보낸 기록이 없고, 답을 못 받으면 �
   const {used} = works.sentItem(work.id, work.messages[2].sent[0])
   assert.deepEqual([used[0].label, used[0].args.query], ['웹에서 찾는 중', '경주 날씨'])
 })
-test('말로 시키면 프로젝트와 제목이 실제로 바뀐다', async t => {
+test('답 끝의 분류 줄은 떼어 내기만 하고, 교사가 확인하지 않은 프로젝트로 옮기지 않는다', async t => {
   const {works, work} = await begin(t)
   let asked
   works.answer = async (_, prompt) => {
@@ -2940,7 +3005,8 @@ test('말로 시키면 프로젝트와 제목이 실제로 바뀐다', async t =
   }
   await works.say(work.id, '학년 업무로 옮겨 줘')
   assert.match(asked, /이 일의 분류: 체험학습 \| 계획서/)
-  assert.deepEqual([work.project, work.messages.at(-1).text], ['학년 업무', '옮겼습니다.'])
+  assert.equal(work.project, '체험학습')
+  assert.match(work.messages.at(-1).text, /^옮겼습니다\.\n\n\(이 일은 아직 "체험학습"/)
 })
 test('이름을 줄일 때 전화번호, 긴 낱말, 가명 표시를 쪼개지 않는다', async t => {
   const works = setup(t)
@@ -4208,7 +4274,7 @@ test('지운 것을 비우면 남겨 둔 파일까지 없어지고 다른 것은
   assert.equal(fs.existsSync(kept), false)
   assert.ok(fs.existsSync(works.root))
 })
-test('모두 지우면 일과 배운 것, 설정, 엔진 자리가 없어진다', async t => {
+test('모두 지우면 일과 기억한 것, 설정, 엔진 자리가 없어진다', async t => {
   const {works, work} = await begin(t)
   const data = path.join(works.root, '..')
   works.hermes.stop = async () => {}
@@ -5367,7 +5433,7 @@ test('말투에 개인정보가 있으면 그대로 저장할 수 없고, 처음
   works.hermes.resetSoul()
   assert.deepEqual(works.hermes.soulText(), {text: ours, mine: false})
 })
-test('거르는 확장이 켜져 있을 때만 기억을 쓰고, 배운 것을 지울 수 있다', async t => {
+test('거르는 확장이 켜져 있을 때만 기억을 쓰고, 기억한 것을 지울 수 있다', async t => {
   const works = setup(t)
   const home = works.hermes.home()
   fs.mkdirSync(path.join(home, 'memories'), {recursive: true})
@@ -5764,7 +5830,7 @@ test('쓰던 스킬에 가릴 말이 있으면 지우지 않고 꺼 둔 채로 �
   assert.match(off().body, /Elara/)
   // 꺼 둔 스킬의 이름과 설명도 app_read로 AI에게 간다. 가릴 말이 있으면 주지 않는다
   const {ITEMS} = require('../change.cjs')
-  const read = async () => JSON.stringify(await ITEMS['배운 것'].read(works))
+  const read = async () => JSON.stringify(await ITEMS['기억한 것'].read(works))
   assert.match(await read(), /trip.*안내문/)
   works.turn({item: off(), on: true})
   fs.writeFileSync(file, text.replace('안내문', 'Elara 안내문'))
@@ -6024,6 +6090,44 @@ test('켜 둔 연결을 다시 쓰고, 확장이 안 켜지면 다시 켜고, �
   work.session = 'gone'
   await works.say(work.id, '이어서')
   assert.match(work.messages.at(-1).text, /^new5/)
+  // 엔진의 기록에서 사라진 대화도 같다. 한 번 만에 새로 열고 연결을 버리지 않는다
+  await works.closeLines()
+  await set('0')
+  work.session = 'lost'
+  await works.say(work.id, '이어서')
+  assert.match(work.messages.at(-1).text, /^new2/)
+  // 정전처럼 엔진까지 함께 끊겨 엔진이 잠가 둔 대화도 같다
+  for (const session of ['locked', 'stuck']) {
+    await works.closeLines()
+    await set('0')
+    work.session = session
+    await works.say(work.id, '이어서 해 줘.')
+    assert.match(work.messages.at(-1).text, /^new2/)
+    assert.ok(work.past.includes(session))
+  }
+  // 메인 대화도 같다. 앞서 넣은 자료를 모두 다시 알리고, 끊긴 대화에서 웹을 읽은 것을 잊지 않는다
+  await set('0')
+  const main = works.get('main')
+  const give = async (text, ...names) => {
+    const files = names.map(name => path.join(works.root, '..', name))
+    for (const file of files) fs.writeFileSync(file, '내용')
+    const given = {id: 'main', text, files}
+    const seen = files.length ? await works.check(given) : null
+    await works.say('main', text, null, files, seen ? works.approve({...given, seal: seen.seal}) : undefined)
+    assert.equal(main.state, 'done', main.messages.at(-1).text)
+  }
+  await give('첫째', '가.txt', '나.txt')
+  await give('둘째', '다.txt')
+  const sent = main.sent
+  await works.closeLines()
+  main.session = 'locked'
+  const notes = works._line(main).notes
+  fs.writeFileSync(path.join(notes, 'locked.used'), JSON.stringify({name: 'web_search', args: {query: '날씨'}}) + '\n')
+  await give('이어서 해 줘.')
+  const record = n => JSON.parse(fs.readFileSync(works.folder(main, '보낸 것', `${n}.json`), 'utf8'))
+  assert.match(record(main.sent).text, /앞서 넣은 자료: f1 가\.txt, f2 나\.txt, f3 다\.txt/)
+  assert.ok(record(sent).used.some(u => u.name === 'web_search'))
+  assert.ok(works._webby(main))
   // 시작하지 못한 말은 조용히 다시 한다
   await set('0')
   const slow = works.start('거절 2')
@@ -7054,7 +7158,7 @@ test('담당은 대화로 더하고 바꾼다: 담당 스킬(role-)이 담당 �
       ['stats', '통계', '설문 결과를 집계해 표로 정리한다', 'role-stats']
     ]
   )
-  assert.ok(works.hermes.learned().skills.some(s => s.text === 'role-stats')) // 배운 것에 보여 읽고 끄고 내보낸다
+  assert.ok(works.hermes.learned().skills.some(s => s.text === 'role-stats')) // 기억한 것에 보여 읽고 끄고 내보낸다
   const seats = Object.fromEntries(roles.map(r => [r.label, r.seat]))
   assert.deepEqual(
     [
@@ -7567,6 +7671,49 @@ test('가린 표시가 든 이름으로는 양식을 넣지 않고, 표시 없�
     works.school.kits(true).map(k => k.kit),
     ['가온고-지필평가']
   )
+})
+test('이름에 가려지는 말이 든 양식도 AI가 본 그대로 부르면 앱이 놓인 양식의 이름을 찾아 준다', async t => {
+  const works = setup(t)
+  for (const name of ['김민준-원안지', '가온고-지필평가']) {
+    const folder = path.join(works.school.data, '학교 양식/킷', name)
+    fs.mkdirSync(folder, {recursive: true})
+    make(path.join(folder, '시험지 양식.hwpx'), '지필평가')
+    const kit = {kit: name, form: {basename: '시험지 양식.hwpx', sha256: ''}}
+    fs.writeFileSync(path.join(folder, 'kit.json'), JSON.stringify(kit))
+    fs.writeFileSync(path.join(folder, '찾은 말.json'), '[]')
+  }
+  let got
+  works.answer = async work => {
+    got = {}
+    await works.hub.open(works.desk(work, '앱.json'), work.id)
+    const {port, key} = JSON.parse(fs.readFileSync(works.desk(work, '앱.json'), 'utf8'))
+    const ask = async (what, more) => {
+      const body = JSON.stringify({key, do: what, ...more})
+      return (await (await fetch(`http://127.0.0.1:${port}/`, {method: 'POST', body})).json()).ok
+    }
+    // 도구가 준 양식 목록에서 AI가 보는 이름
+    const [form] = await ask('mask', {texts: ['김민준-원안지'], marked: true, seen: true})
+    const [fake] = form.split('-')
+    fs.mkdirSync(works.desk(work, '학교양식', '김민준-상장'), {recursive: true}) // AI가 이 일에서 등록한 것
+    fs.writeFileSync(works.desk(work, '학교양식', '김민준-상장', 'kit.json'), '{}')
+    fs.writeFileSync(works.desk(work, '학교양식', '김민준-상장', '.놓음'), '')
+    const given = fake.replace(/(\d+\])$/, '이름$1')
+    const names = {form, person: fake, none: '[학생99]-원안지', guess: `${fake}-상장`, part: `김${given}-원안지`}
+    for (const [at, name] of Object.entries(names)) got[at] = await ask('kit_name', {path: name})
+    got.seen = form
+    return '만들었습니다.'
+  }
+  const {work, done} = works.start('시험지 만들어 줘. 출제는 김민준 선생님이야.')
+  await done
+  assert.doesNotMatch(works.sentItem(work.id, 1).text, /김민준/)
+  assert.match(got.seen, /^\[(학생|교사)\d+\]-원안지$/)
+  assert.equal(got.form, '김민준-원안지')
+  // 본 이름과 똑같지 않거나 교사가 넣은 양식이 아니면 그 표시가 누구인지 알려 주지 않는다
+  assert.deepEqual([got.person, got.none, got.guess, got.part], ['', '', '', ''])
+  // 학교 양식을 놓지 않은 일에는 등록된 양식이 있는지도 알려 주지 않는다
+  await works.start('시험지 만들어 줘. 출제는 김민준 선생님이야.', [], {timed: 'x', bare: true}).done
+  assert.match(got.seen, /-원안지$/)
+  assert.ok(!got.form, JSON.stringify(got))
 })
 test('등록한 서식 설정도 학교 양식에 들어가 다음 일에 그 일의 가명으로 놓이고, 같은 이름은 덮지 않는다', async t => {
   const works = setup(t)
@@ -8161,7 +8308,7 @@ test('최초 검사 도중 사본을 쓴 직후 같은 길이로 바뀐 기본 �
   assert.equal(fs.readFileSync(file, 'utf8'), 'clean')
 })
 
-test('에이전트가 고친 기본 스킬은 배운 것에 나오고 처음으로 되돌린다', async t => {
+test('에이전트가 고친 기본 스킬은 기억한 것에 나오고 처음으로 되돌린다', async t => {
   const works = setup(t)
   const skill = works.hermes.home('skills/school/trip/SKILL.md')
   fs.mkdirSync(path.dirname(skill), {recursive: true})
@@ -8252,7 +8399,7 @@ test('학교 스킬은 앱이 넣고, 새 판은 파일마다 넣으며 고쳐 �
     ['조를 먼저 나눈다', '준비물 둘', '새 판에 생긴 파일', '따로 넣은 파일']
   )
   assert.ok(!fs.existsSync(works.hermes.home('skills/school/trip/옛것.md')))
-  // 고친 것을 배운 것에서 지우면 새 판이 된다
+  // 고친 것을 기억한 것에서 지우면 새 판이 된다
   const changed = works.hermes.learned().changed.find(c => c.id === 'trip')
   works.hermes.forget(changed, () => {})
   assert.equal(read('trip'), '세 번째 판')
@@ -8282,13 +8429,26 @@ test('학교 스킬은 앱이 넣고, 새 판은 파일마다 넣으며 고쳐 �
   await works.hermes.vet()
   assert.equal(read('plan'), '내가 만든 계획 스킬')
   assert.ok(works.hermes.learned().changed.some(c => c.id === 'plan'))
-  // 기재요령(setuk)은 해마다 앱의 것으로 바뀌고, 교사가 고친 세특 패턴(setuk-style)은 남는다
-  for (const name of ['setuk', 'setuk-style'])
+  // 기재요령(setuk)과 교육부 가이드(ai-guide)는 늘 앱의 것으로 바뀌고, 교사가 고친 세특 패턴(setuk-style)은 남는다
+  for (const name of ['setuk', 'ai-guide', 'setuk-style'])
     fs.writeFileSync(works.hermes.home('skills/school', name, 'SKILL.md'), '내 패턴')
   works.hermes.vetted = null
   await works.hermes.vet()
   assert.match(read('setuk'), /2026학년도 기재요령/)
+  assert.match(read('ai-guide'), /안전한 생성형 AI 활용 가이드/)
   assert.equal(read('setuk-style'), '내 패턴')
+  // 앱이 넣기 전부터 교사가 쓰던 같은 이름의 스킬은 지우지 않고 "지운 것"에 옮긴다
+  const record = works.hermes.home('school-agent', '학교 스킬.json')
+  const {'ai-guide': _, ...older} = JSON.parse(fs.readFileSync(record, 'utf8'))
+  fs.writeFileSync(record, JSON.stringify(older))
+  fs.writeFileSync(works.hermes.home('skills/school/ai-guide/SKILL.md'), '내가 만든 가이드')
+  fs.rmSync(path.join(works.hermes.data, '확인한 것/처음 모양/school/ai-guide'), {recursive: true})
+  works.hermes.vetted = null
+  await works.hermes.vet()
+  assert.match(read('ai-guide'), /안전한 생성형 AI 활용 가이드/)
+  const gone = path.join(works.hermes.data, '지운 것')
+  const moved = fs.readdirSync(gone).find(name => name.startsWith('ai-guide-'))
+  assert.equal(fs.readFileSync(path.join(gone, moved, 'SKILL.md'), 'utf8'), '내가 만든 가이드')
   // 엔진 폴더에만 있는 문법 문서를 스킬 폴더에 함께 넣고, 그 때문에 교사가 고친 것으로 보지 않으며, 문법이 바뀌면 새로
   // 넣는다
   const grammar = path.join(school, 'trip2', 'references', '문법.md')
@@ -8658,6 +8818,41 @@ test('지난 일에 적힌 "[별지1]"은 그대로 보이고 사람의 표시�
   await works.start('새 일').done
   assert.match(out, /\[별지1\].*\[별지2\]/)
   assert.doesNotMatch(out, /\[학생|김민준/)
+})
+test('지난 일의 제목만 보았을 때는 민감하다고 알리지 않고, 나눈 말이 함께 나가면 알린다', async t => {
+  const works = setup(t)
+  let seen
+  const done = async (text, reply, ask) => {
+    works.answer = async work => {
+      if (ask) seen = await works.hub.answer({do: 'past', ...ask}, work.id)
+      return reply
+    }
+    const {work, done} = works.start(text)
+    await done
+    assert.equal(work.state, 'done', work.messages.at(-1).text)
+    return work
+  }
+  const old = await done('3학년 김민준 학생 상담한 내용을 정리해 줘', '정리했습니다.\n[분류] 학급 | 김민준 학생 상담')
+  const told = async ask => {
+    seen = ''
+    const work = await done('독서 안내문 써 줘', '네.\n[분류] 안내 | 안내문', ask)
+    assert.match(seen, /학급 \| \(학생\) 학생 상담/)
+    return Boolean(work.messages[0].sensitive)
+  }
+  assert.equal(await told({}), false) // 목록
+  assert.equal(await told({find: '학급'}), false) // 제목에만 있는 낱말
+  assert.doesNotMatch(seen, /자리 1/)
+  assert.equal(await told({find: '내용'}), true)
+  assert.match(seen, /자리 1/)
+  assert.equal(await told({work: old.id}), true)
+  // 함께 가리면 제목의 "학번"으로 말 속의 번호까지 가려져, 찾기가 그 말을 빼고 다시 골라 제목만 준다
+  works.answer = async () => '정리했습니다.\n[분류] 학급 | 학번 2315 상담'
+  const bare = works.start('2315 자료 정리해 줘', [], {protect: false})
+  await bare.done
+  const work = await done('독서 안내문 써 줘', '네.\n[분류] 안내 | 안내문', {work: bare.work.id, find: '상담 2315'})
+  assert.match(seen, /\(학번\) 상담/)
+  assert.doesNotMatch(seen, /자리 1/)
+  assert.ok(!work.messages[0].sensitive)
 })
 test('바로 연 새 일도 지난 일을 살핀다: 지난 일의 사람은 누구인지 지워 주고, 보호를 끈 일에는 보호를 켠 지난 일을 주지 않는다', async t => {
   const works = setup(t)
@@ -10633,6 +10828,45 @@ mixed.save(sys.argv[5].replace('글', '섞임'))`,
   assert.ok(
     checked.list.some(item => item.source?.name === '섞임.pdf' && item.source.ocr && /87명/.test(item.source.text))
   )
+})
+test('자료를 확인하고 보내는 동안 같은 PDF는 한 번만 읽고, 내용이 바뀌면 다시 읽는다', async t => {
+  const works = setup(t)
+  const pdfs = require('../pdf/read.cjs')
+  const real = pdfs.read
+  let times = 0
+  pdfs.read = (...args) => (times++, real(...args))
+  t.after(() => {
+    pdfs.read = real
+  })
+  const file = path.join(works.root, '안내.pdf')
+  fs.writeFileSync(file, pdf(['3학년 2반 담임 김민준', '참가 인원 87명']))
+  const read = async room => fs.readFileSync(await works._plain(file, path.join(works.root, room)), 'utf8')
+  const first = await read('하나')
+  assert.match(first, /김민준[^]*87명/)
+  assert.equal(await read('둘'), first)
+  assert.equal(times, 1)
+  fs.writeFileSync(file, pdf(['3학년 2반 담임 이서연', '참가 인원 91명']))
+  assert.match(await read('셋'), /이서연[^]*91명/)
+  assert.equal(times, 2)
+  // 읽지 못한 것은 기억하지 않는다
+  fs.writeFileSync(file, 'PDF가 아니다')
+  for (const room of ['넷', '다섯']) await assert.rejects(read(room), /PDF가 아닌 파일입니다/)
+  assert.equal(times, 4)
+  // 확인 창이 겹치면 하나만 읽고 나머지는 기다린다. 읽지 못했으면 다음 창 하나가 다시 읽는다
+  let fail = 1
+  times = 0
+  pdfs.read = async (...args) => {
+    times++
+    if (fail-- > 0) throw new Error('메모리 부족')
+    return real(...args)
+  }
+  fs.writeFileSync(file, pdf(['참가 인원 95명']))
+  const all = await Promise.allSettled(['여섯', '일곱', '여덟'].map(read))
+  assert.deepEqual(
+    all.map(one => one.status),
+    ['rejected', 'fulfilled', 'fulfilled']
+  )
+  assert.equal(times, 2)
 })
 test('kordoc은 PDF 읽기에만 쓴다. 한글 문서는 넘기지 못하고, 다른 파일과 AI 도구에서는 부르지 못한다', async t => {
   const {read, isPdf} = require('../pdf/read.cjs')
@@ -13123,7 +13357,7 @@ test('수업 메모를 대화로 읽고 적는다: 시간표에서 수업을 찾
   await works.change({id: 'main', ask: drop.id})
   assert.deepEqual(kept(), [['3-2', today, 1, '4쪽까지']])
 })
-test('다른 PC로 옮기기: 암호로 잠근 파일 하나로 일, 배운 것, 설정이 가고 AI 로그인은 가지 않는다', async t => {
+test('다른 PC로 옮기기: 암호로 잠근 파일 하나로 일, 기억한 것, 설정이 가고 AI 로그인은 가지 않는다', async t => {
   const move = require('../move.cjs')
   const {works: old, work, spot} = await begin(t)
   const fresh = setup(t)
@@ -13161,6 +13395,9 @@ test('다른 PC로 옮기기: 암호로 잠근 파일 하나로 일, 배운 것,
   old.hermes.stop = async () => {}
   work.permission = 'never'
   old.save(work)
+  // 교사의 자료는 이름이 앱의 자리와 같아도 옮긴다
+  fs.mkdirSync(path.join(old.root, work.id, '자료'), {recursive: true})
+  fs.writeFileSync(path.join(old.root, work.id, '자료', '그린 것'), '교사의 자료')
   const packing = old.alone(() => move.pack(old, file, '올해도 무사히 1학기', '0.1.0'))
   await assert.rejects(
     old.alone(() => old.wipe()),
@@ -13187,7 +13424,11 @@ test('다른 PC로 옮기기: 암호로 잠근 파일 하나로 일, 배운 것,
   assert.ok(fresh.works.has(before.work.id)) // 여기까지는 이 PC의 것이 그대로다
   const got = await move.unpack(fresh, file, '올해도 무사히 1학기', '0.1.0')
   assert.equal(got.works, 1)
+  // 그려 둔 문서는 새 PC에서 다시 그리면 된다
+  assert.ok(fs.existsSync(path.join(old.root, work.id, '그린 것')))
   assert.deepEqual(await move.apply(fresh, got), [])
+  assert.ok(!fs.existsSync(path.join(fresh.root, work.id, '그린 것')))
+  assert.equal(fs.readFileSync(path.join(fresh.root, work.id, '자료', '그린 것'), 'utf8'), '교사의 자료')
   await fresh.closeLines()
   const data = path.join(fresh.root, '..')
   const next = new Works(fresh.root, {desk: fresh.deskRoot, command: NO_HERMES})
@@ -19047,7 +19288,7 @@ test('확인 창에서 본 것은 본 그대로일 때만 보낸다', async t =>
   for (const name of ['review', 'review_freed', 'names_found', 'names_unsure', 'unsure_freed'])
     assert.ok(counted.includes(name), name)
   assert.throws(() => works.approve({...ask, seal: freed.seal}), /다시 확인/)
-  const sick = await works.check({text: '상담 기록을 정리해 줘'})
+  const sick = await works.check({text: '김민준 학생 상담 기록을 정리해 줘'})
   assert.ok(sick.sensitive)
   works.uncheck()
 })
@@ -22524,10 +22765,10 @@ test('대화로 이름을 바꾸거나 지워도 에이전트의 이름은 하�
     [agent.title, agent.does, agent.tone, agent.ai, names[seat], names.data],
     ['수리', '설문을 집계한다', '결론부터', 'claude', '', '돌이']
   )
-  // 배운 것에서 지워도 에이전트 화면에서 지운 것과 같다
+  // 기억한 것에서 지워도 에이전트 화면에서 지운 것과 같다
   await say(async () => {
-    const id = (await see('배운 것')).match(/^([0-9a-f]{8}) \| 에이전트/m)[1]
-    await set('배운 것', {id, delete: true})
+    const id = (await see('기억한 것')).match(/^([0-9a-f]{8}) \| 에이전트/m)[1]
+    await set('기억한 것', {id, delete: true})
   })
   assert.match(main.changes[0].title, /에이전트를 지울까요/)
   await press()
@@ -22630,7 +22871,7 @@ test('살피는 사이 AI가 에이전트의 글에 적은 학생 정보는 저�
   assert.match(off.body, /코드숲/)
   assert.doesNotMatch(off.body, /010-1234/)
 })
-test('배운 것에서 방금 고친 스킬도 가릴 말이 늘어 꺼질 때 고친 글이 남는다', async t => {
+test('기억한 것에서 방금 고친 스킬도 가릴 말이 늘어 꺼질 때 고친 글이 남는다', async t => {
   const works = setup(t)
   const h = works.hermes
   const dir = h.home('skills', 'letter')
@@ -24783,4 +25024,12 @@ test('일을 지우면 그 대화의 표시와 도구 기록을 모두 지우고
       .sort(),
     ['s10.used', 's2.used']
   )
+})
+test('메뉴 이름을 바꾸기 전에 띄운 물음도 다시 켠 뒤 누를 수 있다', t => {
+  const works = setup(t)
+  const work = works.get('main')
+  work.changes = [{id: 'a1', what: '배운 것', key: '배운 것,m1,on', args: {id: 'm1', on: false}, title: '끌까요?'}]
+  works.save(work)
+  const [kept] = reopenProjects(works).get('main').changes
+  assert.deepEqual([kept.what, kept.key], ['기억한 것', '기억한 것,m1,on'])
 })

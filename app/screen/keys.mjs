@@ -6,6 +6,7 @@ import {MAIN, panels, work, hush, notice, call, quiet} from './base.mjs'
 import {undone, setSpot, hint} from './draft.mjs'
 import {draw} from './draw.mjs'
 import {foldModel} from './model.mjs'
+import {drawSide} from './waits.mjs'
 import {seekBar} from './seek.mjs'
 import {naming, drawWorks} from './works.mjs'
 import {drawShelf, folders, way, puts, permits} from './compare.mjs'
@@ -21,7 +22,7 @@ export function escape(event) {
     event.key !== 'Escape' ||
     event.isComposing ||
     ui.joining ||
-    document.querySelector('dialog:modal, :is(#menu, #airbrains, #versionlist):popover-open')
+    document.querySelector('dialog:modal, [popover=""]:popover-open')
   )
     return
   if (
@@ -89,17 +90,97 @@ function halt() {
   calm()
   $(far ? 'airstop' : 'stop').click()
 }
+let findroom = null
+let findInput = null
+
+function closeFindbox(clear = true) {
+  if (!findroom?.open) return
+  findroom.close()
+  $('seekall').setAttribute('aria-current', 'false')
+  if (clear) {
+    $('find').value = ''
+    drawWorks()
+  }
+}
+
+// 찾은 것은 화살표로 오가고 Enter로 맨 위의 것을 연다. Esc는 닫기 전에 찾는 말부터 지운다.
+function pick(event) {
+  if (event.isComposing || !$('find').value.trim()) return
+  const box = findroom?.open ? findInput : $('find')
+  const rows = [box, ...$('works').querySelectorAll(':scope > button:not(.dots, .rest, [hidden])')]
+  const at = rows.indexOf(event.target)
+  const step = {ArrowDown: 1, ArrowUp: -1}[event.key]
+  if (at < 0) return
+  if (event.key === 'Escape') {
+    box.value = $('find').value = ''
+    drawWorks()
+    box.focus()
+  } else if (event.key === 'Enter' && !at) {
+    if (rows[1]) closeFindbox(false)
+    rows[1]?.focus()
+    rows[1]?.click()
+  } else if (step) rows[at + step]?.focus()
+  else return
+  event.preventDefault()
+  event.stopPropagation()
+}
+function openFindbox() {
+  if (!findroom) {
+    findroom = el('dialog', '', {id: 'findroom', className: 'room', ariaLabel: '찾기'})
+    const wrap = el('div', '', {className: 'findroom-wrap'})
+    const bar = el('div', '', {className: 'findbox-bar'})
+    findInput = el('input', '', {
+      type: 'search',
+      id: 'findbox-input',
+      placeholder: '일, 문서, 메모, 메뉴 찾기',
+      ariaLabel: '일, 문서, 메모, 메뉴 찾기'
+    })
+    bar.append(findInput)
+    wrap.append(bar, el('p', '찾은 것은 왼쪽 목록에 나옵니다.', {className: 'findbox-hint', id: 'findbox-hint'}))
+    findInput.setAttribute('aria-describedby', 'findbox-hint')
+    findroom.append(wrap)
+    document.body.append(findroom)
+    findInput.oninput = () => {
+      $('find').value = findInput.value
+      drawWorks()
+    }
+    findroom.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || findInput.value) return pick(event)
+      event.preventDefault()
+      event.stopPropagation()
+      closeFindbox(true)
+      $('seekall').focus()
+    })
+    findroom.addEventListener('close', () => {
+      $('seekall').setAttribute('aria-current', 'false')
+      if ($('find').value) {
+        $('find').value = ''
+        drawWorks()
+      }
+    })
+  }
+  if (findroom.open) {
+    findInput.focus()
+    findInput.select()
+    return
+  }
+  leave()
+  ui.side = 'history'
+  findInput.value = $('find').value
+  quiet(pad.load().then(() => findroom.open && drawWorks()))
+  findroom.show()
+  drawSide(work())
+  drawWorks()
+  for (const b of document.querySelectorAll('#rail > [aria-current=true]')) b.setAttribute('aria-current', 'false')
+  $('seekall').setAttribute('aria-current', 'true')
+  findInput.focus()
+  findInput.select()
+}
+
 // 아테나 안에서 쓰는 단축키. 목록은 설정의 단축키에 있다.
 function seekAll() {
   if (ui.board === 'remote' && !document.querySelector('.room[open]')) return findTalk()
-  if (!$('find').checkVisibility({visibilityProperty: true})) {
-    if (document.querySelector('.room[open]')) return
-    leave()
-    ui.side = 'history'
-    draw()
-  }
-  $('find').focus()
-  $('find').select()
+  openFindbox()
 }
 export const keys = {
   KeyF: () => seekBar(true),
@@ -206,31 +287,10 @@ export const panes = {
 export function start() {
   document.addEventListener('keydown', escape)
   document.addEventListener('keydown', hotkey)
-  $('seekall').onclick = () => {
-    leave()
-    seekAll()
-  }
+  $('seekall').onclick = seekAll
   $('find').oninput = drawWorks
   $('find').addEventListener('focus', () => quiet(pad.load())) // 할 일과 메모도 찾는다
-  // 찾은 것은 화살표로 오가고 Enter로 맨 위의 것을 연다. Esc는 목록을 닫기 전에 찾는 말부터 지운다.
-  $('find').onkeydown = $('works').onkeydown = event => {
-    if (event.isComposing || !$('find').value.trim()) return
-    const rows = [$('find'), ...$('works').querySelectorAll(':scope > button:not(.dots, .rest, [hidden])')]
-    const at = rows.indexOf(event.target)
-    const step = {ArrowDown: 1, ArrowUp: -1}[event.key]
-    if (at < 0) return
-    if (event.key === 'Escape') {
-      $('find').value = ''
-      drawWorks()
-      $('find').focus()
-    } else if (event.key === 'Enter' && !at) {
-      rows[1]?.focus()
-      rows[1]?.click()
-    } else if (step) rows[at + step]?.focus()
-    else return
-    event.preventDefault()
-    event.stopPropagation()
-  }
+  $('find').onkeydown = $('works').onkeydown = pick
   window.addEventListener('offline', () => {
     notice(OFF, true)
     draw()

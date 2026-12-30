@@ -2,7 +2,7 @@
 import {ui} from './screen/state.mjs'
 import {prefs} from './prefs.mjs'
 import {$, el} from './screen/dom.mjs'
-import {drafts, on, MAIN, notice, call, quiet, reload} from './screen/base.mjs'
+import {drafts, newcomer, on, MAIN, notice, call, quiet, reload} from './screen/base.mjs'
 import {saidNow, LOST, sayLost, take, choose, rewording} from './screen/draft.mjs'
 import {draw} from './screen/draw.mjs'
 import {sureBusy} from './screen/grades.mjs'
@@ -42,6 +42,8 @@ import {start as startPlugins} from './screen/plugins.mjs'
 import {start as startSettings} from './screen/settings.mjs'
 import {start as startArrive} from './screen/arrive.mjs'
 import {start as startRemote} from './screen/remote.mjs'
+import {start as startTooltip} from './screen/tooltip.mjs'
+import {start as startDatepicker} from './screen/datepicker.mjs'
 
 // 아직 보이지 않는 화면이 글쇠를 받으면, 되살린 글이 보지도 못한 채 Enter로 보내질 수 있다
 addEventListener(
@@ -80,7 +82,9 @@ for (const start of [
   startPlugins,
   startSettings,
   startArrive,
-  startRemote
+  startRemote,
+  startTooltip,
+  startDatepicker
 ])
   start()
 
@@ -138,7 +142,11 @@ let boarded = null
 if (ui.works.some(w => w.id === ui.noted)) {
   choose(ui.noted)
   ui.noted = null
-} else if (!ui.moved) boarded = showBoard(false)
+} else if (!ui.moved) {
+  // 아직 아무 일도 맡기지 않았으면 거의 빈 오늘 화면 대신 맡기는 법이 적힌 대화를 연다
+  if (newcomer()) choose(MAIN)
+  else boarded = showBoard(false)
+}
 if (ui.moved) sayLost() // 켜는 사이 이미 이 자리를 골라 두었다
 // 색과 글씨체, 캐릭터, 오늘 화면을 모두 갖춘 뒤에 한 번에 보인다. 하나씩 보이면 옛 모습이 비쳤다 사라진다.
 // 오늘 화면의 시간표는 읽는 데 오래 걸릴 수 있어 0.7초까지만 기다리고, 늦으면 나중에 채운다
@@ -148,7 +156,7 @@ const reveal = async () => {
   delete document.documentElement.dataset.wait
 }
 // 처음 쓰는 PC에서는 AI를 연결하는 화면이 먼저라 AI 상태까지 본다
-const used = ui.works.some(w => w.messages.length)
+const used = !newcomer()
 if (used) reveal()
 // 켤 때 알릴 말. 알림은 한 자리라 따로 띄우면 뒤의 것(새 버전, 베타)이 깨진 파일 이야기를 가린다
 const opening = []
@@ -183,9 +191,10 @@ quiet(
 )
 // 멈춘 일을 이을 다른 AI가 있는지 본다
 ui.ais = await call('ais', {all: ui.works.some(w => w.state === 'failed' && w.fail?.kind === 'usage')})
-ui.agreed = (await call('prefs')).agreed || []
+const chosen = await call('prefs')
+ui.agreed = chosen.agreed || []
 if (!on()) {
-  ui.joining = 'pick'
+  ui.joining = chosen.theme ? 'pick' : 'look' // 처음 켰으면 화면 색부터 고른다
   if (ui.board) choose(MAIN)
 } // 처음 AI를 연결할 때는 연결한 뒤 메인 대화로 간다
 draw()

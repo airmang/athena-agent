@@ -80,7 +80,7 @@ if (import.meta.filename === path.resolve(process.argv[1] || '')) {
   const {version} = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8'))
   const git = (...args) => execFileSync('git', args, {cwd: repo, encoding: 'utf8'}).trim()
   const repoCommit = git('rev-parse', 'HEAD')
-  if (git('status', '--porcelain', '--', 'app', 'package.json', 'package-lock.json', 'LICENSE.txt')) {
+  if (git('status', '--porcelain', '--', 'app', 'docs', 'package.json', 'package-lock.json', 'LICENSE.txt')) {
     throw Error('설치에 쓰는 파일에 커밋되지 않은 변경이 있습니다. 커밋 후 묶음을 다시 만드세요.')
   }
   verifyBundle(path.join(repo, 'dist/engine/pack'), {version, repoCommit, beta: process.argv.includes('--beta')})

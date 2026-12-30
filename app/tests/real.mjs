@@ -133,9 +133,7 @@ assert.ok(
   '숫자의 근거가 없음'
 )
 assert.ok(!/```정리|"정할 것"/.test(work.messages.map(m => m.text).join()), '정리 블록이 답에 남음')
-if (!(await page.isVisible('[data-side=privacy]'))) await page.click('[data-side=history]')
-// 개인정보 보호는 왼쪽 목록 아래에 있다. 보고 나면 목록을 다시 접는다
-await page.click('[data-side=privacy]')
+await page.click('#shield')
 await page.waitForSelector('#pairs td')
 await shot('4-이름 짝')
 await page.click('#close')

@@ -77,7 +77,7 @@ try {
     '"지금 하는 일"을 펼친 자리'
   )
   await page.click('#foldmenu')
-  assert.deepEqual(await blocked(), [], '"업무" 메뉴를 연 화면')
+  assert.deepEqual(await blocked(), [], '"더 보기" 메뉴를 연 화면')
   await page.click('#menu #later')
   await page.waitForSelector('#timed[open]')
   assert.deepEqual(await blocked(), [], '"예약한 일" 화면')

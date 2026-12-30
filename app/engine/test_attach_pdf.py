@@ -1,5 +1,6 @@
 """PDF를 글로 옮겨 가린다. PDF는 여기서 만든 것만 쓴다."""
 
+import ast
 from pathlib import Path
 import sys
 
@@ -205,3 +206,16 @@ def test_guard_tells_where_a_name_was_cut(tmp_path):
     assert "박도윤 학생이 한 말이고 이 학생의 학번은 20405. 오늘" in real and "참가\n김민준\n이서연" in real
     assert "1. 학번 20307\n2. 상담일시 3월\n학생 최가을\n서명" in real
     assert not [w for w in ("203", "204", "하늘", "윤<", "솔", "슬", "박도", "민준", "서연") if w in text]
+
+
+def test_엔진에_더한_것은_공개_가리개에도_담을지_정한다():
+    """가리는 일은 아테나와 공개 가리개가 함께 쓴다. 한쪽에만 들어간 채 새 판이 나가지 않게 한다."""
+    engine = Path(__file__).parent
+    source = (engine.parents[1] / "aegis/package/make.py").read_text(encoding="utf-8")
+    told = {
+        node.targets[0].id: ast.literal_eval(node.value)
+        for node in ast.parse(source).body
+        if isinstance(node, ast.Assign) and node.targets[0].id in ("ENGINE", "ATHENA")
+    }
+    listed = [*told["ENGINE"].split(), *(name for names in told["ATHENA"].values() for name in names.split())]
+    assert sorted(listed) == sorted(p.stem for p in engine.glob("*.py") if not p.stem.startswith(("test_", "conftest")))

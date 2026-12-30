@@ -35,16 +35,19 @@ put('home/works/00000001/work.json', {
   updated: at,
   title: '첫째 일'
 })
-const app = await electron.launch({
-  args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), 'app/main.cjs'],
-  env: {
-    ...process.env,
-    SCHOOL_AGENT_HOME: path.join(home, 'home'),
-    SCHOOL_ENGINE_HOME: path.join(home, 'engine'),
-    FAKE_COUNT: path.join(home, 'count'),
-    SCHOOL_AGENT_HERMES: JSON.stringify([process.execPath, fake])
-  }
-})
+const start = (home, engine) =>
+  electron.launch({
+    args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), 'app/main.cjs'],
+    env: {
+      ...process.env,
+      SCHOOL_AGENT_HOME: home,
+      SCHOOL_ENGINE_HOME: engine,
+      FAKE_COUNT: `${home}-count`,
+      SCHOOL_AGENT_HERMES: JSON.stringify([process.execPath, fake])
+    }
+  })
+const app = await start(path.join(home, 'home'), path.join(home, 'engine'))
+let fresh
 // 그림이 바뀔 때마다 보고, 화면이 처음 보인 때의 모습을 남긴다
 const watch = () => {
   if (window !== top) return
@@ -87,7 +90,24 @@ try {
   await page.keyboard.type('abc')
   assert.equal(await page.inputValue('#input'), 'abc')
   console.log('화면 코드가 멎어도 창이 비지 않고, 보이기 전에 누른 것은 받지 않는다')
-} finally {
   await app.close()
+  // 처음 켰으면 AI를 연결하기 전에 먹과 금, 청색 가운데 고르고, 다시 켜도 묻지 않는다
+  put('새 엔진/config.yaml', 'plugins:\n  enabled: [school-guard]\nmodel: {}\n')
+  fresh = await start(path.join(home, '새 집'), path.join(home, '새 엔진'))
+  const first = await fresh.firstWindow()
+  first.setDefaultTimeout(15_000)
+  const asks = said => first.waitForFunction(s => document.querySelector('#connect h1')?.textContent.includes(s), said)
+  await asks('화면 색')
+  assert.deepEqual(await first.locator('#connect .looks button').allTextContents(), ['먹과 금', '청색'])
+  await first.click('#connect .looks button:has-text("청색")')
+  await asks('어느 AI')
+  assert.equal(await first.evaluate(() => document.documentElement.dataset.theme), 'blue')
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, '새 집/설정.json'), 'utf8')).theme, 'blue')
+  await first.reload()
+  await asks('어느 AI')
+  console.log('처음 켤 때 화면 색을 한 번 고른다')
+} finally {
+  await app.close().catch(() => {})
+  await fresh?.close()
   fs.rmSync(home, {recursive: true, force: true, maxRetries: 5, retryDelay: 300})
 }

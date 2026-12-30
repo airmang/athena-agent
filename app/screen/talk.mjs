@@ -178,7 +178,8 @@ export const saying = new Map() // 일마다 AI가 지금 쓰고 있는 답. 다
 const live = now => {
   const who = now.id === MAIN ? null : faceOf(now.agent)
   const box = el('div', '', {className: 'message agent live'})
-  box.append(el('span', who?.name || '아테나', {className: 'by'}))
+  const name = who?.name || '아테나'
+  box.append(el('span', name, {className: `by${name === '아테나' ? ' standard-speaker' : ''}`}))
   box.setAttribute('aria-live', 'off')
   return box
 }
@@ -451,10 +452,12 @@ export function drawMessages(now) {
             : now.id === MAIN
               ? null
               : faceOf(now.agent)
-        if ((m.who !== 'app' || m.fail) && m.who !== 'told' && !m.passed && !m.auto)
+        if ((m.who !== 'app' || m.fail) && m.who !== 'told' && !m.passed && !m.auto) {
+          const name = m.who === 'teacher' ? (m.via ? '아테나' : '선생님') : who?.name || '아테나'
           item.append(
-            el('span', m.who === 'teacher' ? (m.via ? '아테나' : '선생님') : who?.name || '아테나', {className: 'by'})
+            el('span', name, {className: `by${['아테나', '선생님'].includes(name) ? ' standard-speaker' : ''}`})
           )
+        }
         if (m.via && !m.passed) item.append(el('span', m.auto || '아테나가 맡긴 말', {className: 'quote'}))
         const gist = m.who === 'work' && gistOf(m)
         if (m.work) item.append(errandRow(m, gist))
@@ -483,12 +486,16 @@ export function drawMessages(now) {
           const to = joined(now, n).length ? -1 : now.messages.findIndex(o => answers(o, m))
           if (to < 0) item.append(...orderBox(m))
           else Object.assign(item, {hidden: true}).dataset.to = to
-        } else if (text.trim())
-          item.append(
-            ...(said
-              ? rich(text.trim(), paste, pictures(m.work ? ui.works.find(w => w.id === m.work) : now, m.documents))
-              : [el('div', text.trim())])
-          )
+        } else if (text.trim()) {
+          const content = said
+            ? rich(text.trim(), paste, pictures(m.work ? ui.works.find(w => w.id === m.work) : now, m.documents))
+            : [el('div', text.trim())]
+          if (m.who === 'agent') {
+            const body = el('div', '', {className: 'reply-body'})
+            body.append(...content)
+            item.append(body)
+          } else item.append(...content)
+        }
         if (m.who === 'work')
           for (const told of now.messages.filter((o, k) => o.who === 'told' && answers(m, o) && !joined(now, k).length))
             item.append(...orderBox(told))
@@ -538,7 +545,8 @@ export function drawMessages(now) {
           item.append(
             el('button', count ? `보낸 내용 보기 (가려 보냄 ${count})` : '보낸 내용 보기', {
               type: 'button',
-              className: 'link',
+              className: 'link message-action action-sent',
+              title: count ? `보낸 내용 보기 (가려 보냄 ${count})` : '보낸 내용 보기',
               onclick: () => quiet(showSent(ui.current, [].concat(m.sent)))
             })
           )
@@ -631,12 +639,20 @@ export function drawMessages(now) {
         if (said && m.text.trim()) {
           const button = el('button', '답 복사', {
             type: 'button',
-            className: 'link',
+            className: 'link message-action action-copy',
+            title: '답 복사',
+            ariaLive: 'polite',
             onclick: () =>
               quiet(
                 call('copy', {text: plain(gist || text.trim())}).then(() => {
                   button.textContent = '복사했습니다'
-                  setTimeout(() => (button.textContent = '답 복사'), 2000)
+                  button.title = '복사했습니다'
+                  button.classList.add('copied')
+                  setTimeout(() => {
+                    button.textContent = '답 복사'
+                    button.title = '답 복사'
+                    button.classList.remove('copied')
+                  }, 2000)
                 })
               )
           })
@@ -646,8 +662,8 @@ export function drawMessages(now) {
           item.append(
             el('button', '여기까지 복사해 새 일 열기', {
               type: 'button',
-              className: 'link',
-              title: '이 답까지 나눈 대화와 문서로 새 일을 하나 더 엽니다. 이 일은 그대로 있습니다',
+              className: 'link message-action action-fork',
+              title: '여기까지 복사해 새 일 열기',
               onclick: event => {
                 const button = event.currentTarget
                 button.disabled = true
@@ -672,8 +688,8 @@ export function drawMessages(now) {
           item.append(
             el('button', '고쳐서 다시 보내기', {
               type: 'button',
-              className: 'link',
-              title: '아래 칸에 다시 적습니다. 고쳐서 보내면 이 말부터 다시 합니다',
+              className: 'link message-action action-edit',
+              title: '수정 후 다시 보내기',
               onclick: () => {
                 if (ui.redo === m.at) return $('input').focus()
                 if (ui.redo) undone()

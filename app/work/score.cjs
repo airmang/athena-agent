@@ -33,6 +33,7 @@ module.exports = Base =>
       if (no) throw new WorkError(no)
       const work = this.get(id)
       const key = scoreKey(row)
+      const before = {grades: work.grades, asked: work.asked}
       const {[key]: had, ...rest} = work.grades?.[name] || {}
       this._doc(work, name)
       work.grades = {
@@ -41,7 +42,12 @@ module.exports = Base =>
       }
       // 말로 올려 둔 점수보다 직접 정한 것이 먼저다
       if (work.asked?.[name]) work.asked = {...work.asked, [name]: work.asked[name].filter(a => scoreKey(a) !== key)}
-      this.save(work)
+      try {
+        this.save(work)
+      } catch (error) {
+        Object.assign(work, before) // 저장하지 못했다고 알린 점수가 다음 저장에 섞이지 않게 한다
+        throw error
+      }
     }
     // 줄마다 정한 점수(score)를 잇는다. 정한 뒤에 답안이나 기준이 바뀌었으면 지난 점수(was)로만 보인다.
     _scored(work, name, rows) {

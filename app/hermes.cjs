@@ -222,7 +222,7 @@ const aboutOf = text =>
 const WAKE =
   'import os, hermes_bootstrap\nfrom hermes_cli.gateway_runtime import ensure_gateway_runtime\nfrom hermes_cli.gateway_runtime_attach import scrub_client_launch_env\nscrub_client_launch_env()\nensure_gateway_runtime(os.environ["HERMES_HOME"], timeout=120, idle_exit=True)'
 class Hermes {
-  // data: 앱의 자료 폴더. deskRoot: AI가 쓰는 폴더. undone: 검사에서 걸려 배운 것을 되돌렸을 때 부른다. held: 교사가
+  // data: 앱의 자료 폴더. deskRoot: AI가 쓰는 폴더. undone: 검사에서 걸려 기억한 것을 되돌렸을 때 부른다. held: 교사가
   // 누르지 않았는데 적혀 있어 뺀 학교 규칙을 넘긴다. off: 가릴 말이 있어 끈 스킬의 이름을 넘긴다.
   constructor({data, deskRoot, guard, undone, held = () => {}, off = () => {}, hidden = () => [], lost = []}) {
     Object.assign(this, {
@@ -1270,7 +1270,7 @@ class Hermes {
   }
   // 담당, 곧 에이전트. 기본 셋에 교사가 화면이나 대화로 더한 것을 붙인다. 담당이 일하는 방법은 이름이 role-로 시작하는
   // 스킬에 담는다(역할별 전문성은 스킬에, 기준.md).
-  // 스킬이라서 배운 것에서 읽고 끄고 지우며, 다른 교사와 파일로 주고받는다. 기본 담당도 role-data, role-docs,
+  // 스킬이라서 기억한 것에서 읽고 끄고 지우며, 다른 교사와 파일로 주고받는다. 기본 담당도 role-data, role-docs,
   // role-review 스킬을 만들면 그것을 따른다.
   // 설명의 앞말이 담당 이름이다. 자리(seat)는 모습과 이름을 두는 열쇠다(face.cjs).
   roles() {
@@ -1298,7 +1298,7 @@ class Hermes {
     }
     return list
   }
-  // 에이전트마다 정한 것. item은 배운 것의 스킬 하나다(고치거나 지울 때 쓴다). 기본 셋은 고치기 전에는 item이 없다.
+  // 에이전트마다 정한 것. item은 기억한 것의 스킬 하나다(고치거나 지울 때 쓴다). 기본 셋은 고치기 전에는 item이 없다.
   agents() {
     const {skills} = this.learned()
     return this.roles().map(role => {
@@ -1500,7 +1500,7 @@ class Hermes {
     return list
   }
   // 기억이 바뀐 내역. 지난번에 본 기억과 견줘 더해지거나 빠진 글을 누가 했는지와 함께 적는다(최근 HISTORY건).
-  // by: AI(헤르메스가 일하며 바꾼 것), 교사(배운 것 화면이나 저장 물음), 검사(학생 정보나 누르지 않은 학교 규칙이라
+  // by: AI(헤르메스가 일하며 바꾼 것), 교사(기억한 것 화면이나 저장 물음), 검사(학생 정보나 누르지 않은 학교 규칙이라
   // 앱이 뺀 것).
   // 처음 부를 때는 그때의 기억을 기준으로만 삼는다. 교사가 하는 일 앞뒤와 AI를 부르기 앞뒤(vet)에 부른다.
   // hide: 검사가 뺀 글. 학생 정보일 수 있어 내역에 글을 남기지 않고 뺐다는 것만 적으며, 전에 적힌 같은 글도 지운다.
@@ -1642,7 +1642,7 @@ class Hermes {
     const said = await this.#ask(command, args, {script: SEEK, home: path.join(this.data, SOUGHT), timeout: 180000})
     if (!said)
       throw new WorkError(
-        '스킬 찾는 곳에 이어지지 않았다. 인터넷이 막혔거나 찾는 곳이 답하지 않는다. 잠시 뒤에 다시 하거나, 받아 둔 스킬 파일은 배운 것 화면의 "받은 스킬 넣기"로 넣는다.'
+        '스킬 찾는 곳에 이어지지 않았다. 인터넷이 막혔거나 찾는 곳이 답하지 않는다. 잠시 뒤에 다시 하거나, 받아 둔 스킬 파일은 기억한 것 화면의 "받은 스킬 넣기"로 넣는다.'
       )
     return JSON.parse(said)
   }
@@ -1972,7 +1972,9 @@ class Hermes {
   }
   // 학교 업무 스킬을 앱이 엔진에 넣는다. 새 판이 오면 파일마다 바꾸되, 교사나 에이전트가 고친 파일은 둔다.
   #schoolSkills(written) {
-    // hwpx-school의 스킬과 앱이 직접 가진 스킬. setuk은 해마다 바뀌는 기재요령이라 고쳐져 있어도 앱의 것으로 되돌린다.
+    // hwpx-school의 스킬과 앱이 직접 가진 스킬. 기재요령과 교육부 가이드의 원문이 든 것은 고쳐져 있어도 앱의 것으로
+    // 되돌린다.
+    const official = name => ['setuk', 'ai-guide'].includes(name)
     const list = this.#checked('처음 스킬.json')
     const record = this.home('school-agent', '학교 스킬.json')
     const names = new Set(this.#firstSkills(written))
@@ -2015,15 +2017,20 @@ class Hermes {
         placed[name] === fresh &&
         fs.existsSync(now) &&
         fs.existsSync(base) &&
-        (name !== 'setuk' || mark(parts(now)) === fresh)
+        (!official(name) || mark(parts(now)) === fresh)
       )
         continue
       // 새 판은 파일마다 넣는다. 앱이 넣은 모양 그대로인 파일은 새 판으로 바꾸고 새로 생긴 파일은 더하며, 교사나
       // 에이전트가 고친 파일과 따로 넣은 파일은 둔다.
       // 폴더째 견주면 한 줄만 고쳐도 새 판의 파일(문법 문서 등)이 영영 들어오지 못한다. 앱이 넣은 모양을 모르는
       // 파일(기록 없이 있던 것)은 고친 것으로 본다.
-      // 기재요령은 옛 파일이 섞이지 않게 통째로 앱의 것이다
-      if (name === 'setuk')
+      // 앱이 처음 넣는 이름을 교사가 이미 쓰고 있었으면 지우지 않고 "지운 것"으로 옮긴다
+      if (name === 'ai-guide' && !placed[name] && !fs.existsSync(base) && fs.existsSync(now)) {
+        fs.mkdirSync(path.join(this.data, '지운 것'), {recursive: true})
+        fs.renameSync(now, path.join(this.data, '지운 것', `${name}-${Date.now()}`))
+      }
+      // 원문이 든 것은 옛 파일이 섞이지 않게 통째로 앱의 것이다
+      if (official(name))
         for (const dir of [now, this.#checked('스킬', at)]) fs.rmSync(dir, {recursive: true, force: true})
       // 새 판에서 빠진 파일
       for (const f of files(now))
@@ -2031,7 +2038,7 @@ class Hermes {
           for (const old of [path.join(now, f), this.#checked('스킬', at, f)]) fs.rmSync(old, {force: true})
       for (const [f, from] of Object.entries(set)) {
         const here = path.join(now, f)
-        if (fs.existsSync(here) && !same(here, path.join(base, f)) && name !== 'setuk') continue
+        if (fs.existsSync(here) && !same(here, path.join(base, f)) && !official(name)) continue
         this.#writeSkill(here, data(from))
         this.#writeSkill(this.#checked('스킬', at, f), data(from), written)
       }

@@ -54,6 +54,11 @@ export const lookIn = name => {
 }
 
 export const work = () => ui.works.find(w => w.id === ui.current)
+// 아직 아무 말도 나누지 않은 교사. 한 번 나눴으면 일을 모두 지워도 처음으로 돌아가지 않는다
+export const newcomer = () => {
+  if (ui.works.some(w => w.messages.length)) localStorage.setItem('begun', '1')
+  return !localStorage.getItem('begun')
+}
 // 지금 연결한 원격 에이전트와 하는 일(개발자 모드). 원격 대화 옆에서만 보인다
 // 지금 말을 적는 칸
 export const sayBox = () => $(ui.board === 'remote' ? 'airsay' : 'input')

@@ -2,6 +2,11 @@
 import {chromium} from 'playwright'
 import assert from 'node:assert/strict'
 
+// 자료 고르기는 입력칸의 + 안에 있다
+const attach = async (page, seat = '#attach') => {
+  if ((await page.getAttribute('#put', 'aria-expanded')) !== 'true') await page.click('#put')
+  await page.click(seat)
+}
 // 점 하나짜리 그림
 const DOT = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
 const browser = await chromium.launch({
@@ -113,7 +118,7 @@ try {
           {
             list: works,
             ais: [{id: 'chatgpt', name: '합성', state: 'on', now: true}],
-            prefs: {zooms: [], paper: 'plain'},
+            prefs: {zooms: [], theme: 'inkgold', paper: 'plain'},
             papers: {now: 'plain', list: [{id: 'plain', name: '다듬은 양식', about: ''}]},
             news: {list: []},
             pad: {duties: [], memos: [], charge: '', year: null, names: []},
@@ -245,7 +250,7 @@ try {
   await page.evaluate(() => document.getElementById('names').click())
   await page.fill('#roster form input', '합성')
   await click('#roster form button')
-  await click('#roster .back')
+  await page.keyboard.press('Escape')
   await answer([[0, 2, '구름']])
   assert.equal(await marks.count(), 0)
   await page.waitForFunction(() => lines.length === 1)
@@ -257,15 +262,15 @@ try {
   assert.deepEqual(errors, [])
   await page.evaluate(() => sessionStorage.removeItem('drafts'))
   await page.reload()
-  await click('#attach')
+  await attach(page)
   assert.deepEqual(errors, [])
   assert.deepEqual(await ask(), ['main'])
   assert.match(await page.textContent('#files'), /학생 명단을 넣어 두면 덜 놓칩니다/)
   await click('#files button:text-is("닫기")')
   await open('첫째')
-  await click('#attach')
+  await attach(page)
   await open('둘째')
-  await click('#attach')
+  await attach(page)
   assert.deepEqual(await ask(), ['main'])
   await send('세 번째 말')
   assert.equal(await text(), '')
@@ -282,7 +287,7 @@ try {
   await run()
   assert.equal(await page.textContent('#files'), '')
   await click('#main')
-  await click('#files button:has-text("확인할 말 1개")')
+  await click('#files .mask-review:has-text("확인할 말 1개")')
   await click('.check.own button:text-is("이름 아님")')
   assert.deepEqual(await page.evaluate(() => drafts.find(([s]) => s === 'main')[1].ignored), ['하늘'])
   await page.evaluate(() => {
@@ -291,7 +296,7 @@ try {
     pre.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}))
   })
   await click('.check.own button:text-is("이 말 가리기")')
-  await click('.check.own button:text-is("닫기")')
+  await click('.check.own .back-to-input')
   await send('보낼 말')
   await open('둘째')
   await run()
@@ -300,7 +305,7 @@ try {
   assert.deepEqual(await calls(), all)
   assert.deepEqual([sent.at(-1).hide, sent.at(-1).free, sent.at(-1).ignored], [['구름'], [], ['하늘']])
   await open('첫째')
-  await click('#attach')
+  await attach(page)
   await send('돌아올 말')
   await run('살피기 실패')
   assert.equal(await text(), '돌아올 말')
@@ -320,19 +325,19 @@ try {
   assert.match(await page.textContent('#notice'), /바뀌/)
   await run()
   assert.deepEqual(await calls(), all)
-  await click('#files button:has-text("확인할 말")')
+  await click('#files .mask-review:has-text("확인할 말")')
   await click('.check.own .questions button:text-is("가리기")')
   assert.deepEqual(await page.evaluate(() => ask.at(-1).hide), ['하늘'])
   await run()
   const remained = await page.textContent('.check.own')
-  await click('.check.own button:text-is("닫기")')
-  await click('#files button[aria-label]')
-  await click('#attach')
+  await click('.check.own .back-to-input')
+  await click('#files button[title$="빼기"]')
+  await attach(page)
   await click('#send')
   await page.evaluate(() => document.getElementById('names').click())
   await page.fill('#roster form input', '봄빛')
   await click('#roster form button')
-  await click('#roster .back')
+  await page.keyboard.press('Escape')
   await run()
   assert.equal(await text(), '돌아올 말')
   assert.deepEqual(await page.evaluate(() => drafts.find(([seat]) => seat === '첫째')[1].free), ['나무'])
@@ -347,14 +352,14 @@ try {
   assert.equal(await text(), '돌아올 말')
   await run()
   await click('#new')
-  await click('#attach')
+  await attach(page)
   for (let n = 0; n < 2; n++) await page.evaluate(() => document.getElementById('protect').click())
   await run()
   await run()
   assert.doesNotMatch(await page.textContent('#files'), /학생 명단/)
   await open('둘째')
   await click('#files button[title$="빼기"]')
-  await click('#attach')
+  await attach(page)
   await click('#send')
   await page.reload()
   await open('둘째')
@@ -368,9 +373,9 @@ try {
   }
   // 자료 확인에서 "더 가릴 말"에 적기만 하고 닫기를 누르면 버리지 않고 먼저 가린다
   const typed = page.locator('.check.own form input')
-  const shut = () => click('.check.own button:text-is("닫기")')
+  const shut = () => click('.check.own .back-to-input')
   const checks = await page.evaluate(() => ask.length)
-  await click('#files button:has-text("확인할 말")')
+  await click('#files .mask-review:has-text("확인할 말")')
   await typed.fill('별')
   await shut()
   assert.equal(await page.isVisible('.check.own'), true)
@@ -391,11 +396,11 @@ try {
   await shut()
   assert.equal(await page.locator('.check.own').count(), 0)
   // 빈칸만 있거나 Esc를 누르면 바로 닫힌다
-  await click('#files button:has-text("확인할 말")')
+  await click('#files .mask-review:has-text("확인할 말")')
   await typed.fill('  ')
   await shut()
   assert.equal(await page.locator('.check.own').count(), 0)
-  await click('#files button:has-text("확인할 말")')
+  await click('#files .mask-review:has-text("확인할 말")')
   await typed.fill('별')
   await page.keyboard.press('Escape')
   assert.equal(await page.locator('.check.own').count(), 0)
@@ -408,11 +413,10 @@ try {
   await page.evaluate(() => {
     window.split = true
   })
-  await click('#put')
-  await click('#attach') // 문서를 열어 좁으니 "넣기" 안에 있다
+  await attach(page)
   await page.waitForFunction(() => gates.length)
   await run()
-  await click('#files button:has-text("확인할 말 3개")')
+  await click('#files .mask-review:has-text("확인할 말 3개")')
   const split = page.locator('.check.own .questions > div', {hasText: '담당 강솔빛'})
   assert.match(await page.textContent('.check.own .questions'), /줄이 갈려 가리지 못했습니다.*한 줄로 이어/)
   assert.deepEqual(await split.locator('button').allTextContents(), ['괜찮음'])
@@ -420,7 +424,7 @@ try {
   await split.locator('button').click()
   assert.equal(await split.count(), 0)
   assert.match(await page.textContent('.check.own .questions'), /명단\.xlsx/) // 같은 말이라도 다른 자료의 것은 남는다
-  await click('.check.own button:text-is("닫기")')
+  await click('.check.own .back-to-input')
   await send('그대로 보내기')
   all.push(['say', '셋째', '그대로 보내기'])
   assert.deepEqual(await calls(), all)
@@ -600,6 +604,7 @@ try {
               refused: [],
               pairs: [],
               marks: rig.marks,
+              sensitive: rig.sensitive,
               remaining: rig.stuck.filter(word => hide.includes(word)),
               raw: (rig.late || []).filter(f => a.files.includes(f)).map(file => ({file, what: '형식'})),
               files: a.files.map(name => ({
@@ -623,7 +628,7 @@ try {
             {
               list: rig.works,
               ais: [{id: 'chatgpt', name: '합성', state: 'on', now: true}],
-              prefs: {zooms: [], paper: 'plain'},
+              prefs: {zooms: [], theme: 'inkgold', paper: 'plain'},
               papers: {now: 'plain', list: [{id: 'plain', name: '다듬은 양식', about: ''}]},
               news: {list: []},
               pad: {duties: [], memos: [], charge: '', year: null, names: []},
@@ -705,7 +710,9 @@ try {
               : was(name, a)
       })
       await page.click('#browse')
-      await page.dblclick('#filesroom [role=option]:has-text("내려받기")')
+      await page.focus('#filesroom [role=listbox]')
+      await page.keyboard.press('ArrowDown')
+      await page.keyboard.press('Enter')
       await wait(50)
       const top = () =>
         rig(() => {
@@ -738,7 +745,7 @@ try {
     {works: works(), picks: ['가.txt'], slow: true, bridge: true},
     async ({page, open, rig, wait, send}) => {
       await open('첫째')
-      await page.click('#attach')
+      await attach(page)
       await send('맡길 말')
       assert.equal(await rig(() => rig.counts.at(-1)), 1)
       await page.click('button:has-text("거두기")')
@@ -757,9 +764,9 @@ try {
     {works: works(), picks: ['가.txt', '나.zip', '다.pdf'], broken: ['다.pdf']},
     async ({page, open, wait, text}) => {
       await open('첫째')
-      await page.click('#attach')
+      await attach(page)
       await wait(100)
-      assert.deepEqual(await page.locator('#files > span > .name + button').allTextContents(), ['가린 것 없음 · 확인'])
+      assert.deepEqual(await page.locator('#files > span > .mask-status').allTextContents(), ['가린 것 없음'])
       assert.match(await text('#files'), /가\.txt/)
       assert.doesNotMatch(await text('#files'), /zip|pdf|살피지 못함/)
       assert.match(await text('#notice'), /압축 파일은.*\n다\.pdf: 암호가 걸린/)
@@ -780,7 +787,7 @@ try {
     {works: works(), picks: ['가.txt', '다.pdf'], broken: ['다.pdf'], waits: {check: []}},
     async ({page, open, rig, wait, text, send}) => {
       await open('첫째')
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
       await send('맡길 말')
       await rig(() => {
@@ -810,21 +817,23 @@ try {
     },
     async ({page, open, rig, wait, text, send}) => {
       await open('첫째')
-      await page.click('#attachfolder')
+      await attach(page, '#attachfolder')
       await wait(100)
-      await page.click('#attach')
+      await attach(page)
       await wait(100)
       assert.equal(await page.locator('#files > span').count(), 2)
-      assert.match(await text('#files'), /^상담 기록 폴더 · 3개이름 3개 가림 · 확인가리지 못함 1개×라\.txt/)
+      // 넣자마자 말을 적을 수 있다
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'input')
+      assert.match(await text('#files'), /^상담 기록 폴더 · 3개이름 3개 가림보낼 글 확인가리지 못함 1개×라\.txt/)
       await page.click('#files .name')
-      assert.equal(await page.locator('#files .folder > span').count(), 3)
+      assert.equal(await page.locator('#files .folder > span:not(.mask-status)').count(), 3)
       await page.click('#files button[title="나.txt 빼기"]')
       await wait(100)
       assert.match(await text('#files .name'), /폴더 · 2개/)
       await send('맡길 말')
       await wait(100)
       assert.deepEqual(await rig(() => rig.said[0].files), ['상담 기록/가.txt', '상담 기록/다.doc', '라.txt'])
-      await page.click('#attachfolder')
+      await attach(page, '#attachfolder')
       await wait(100)
       await page.click('#files button[title="상담 기록 폴더 빼기"]')
       assert.equal((await text('#files')).trim(), '')
@@ -836,19 +845,19 @@ try {
     async ({page, open, rig, wait, text, send}) => {
       const cautions = () => rig(() => rig.calls.filter(name => name === 'caution').length)
       await open('첫째')
-      await page.click('#attach')
+      await attach(page)
       await wait(100)
       assert.match(await text('#files'), /다\.pdf가리지 못함/)
       assert.equal(await cautions(), 1)
       // 그대로 다시 넣으면 다시 살펴 같은 결과를 보인다
-      await page.click('#attach')
+      await attach(page)
       await wait(100)
       assert.match(await text('#files'), /다\.pdf가리지 못함/)
       assert.equal(await cautions(), 1)
       await rig(() => {
         rig.late = []
       })
-      await page.click('#attach')
+      await attach(page)
       await wait(100)
       assert.doesNotMatch(await text('#files'), /가리지 못함/)
       assert.match(await text('#files'), /다\.pdf가린 것 없음/)
@@ -857,18 +866,18 @@ try {
         rig.late = ['다.pdf']
       })
       await page.click('#files button[title="다.pdf 빼기"]')
-      await page.click('#attach')
+      await attach(page)
       await wait(100)
       assert.equal(await cautions(), 1)
       await page.click('#files button[title="다.pdf 빼기"]')
       await page.click('#files button[title="가.txt 빼기"]')
-      await page.click('#attach')
+      await attach(page)
       await wait(100)
       assert.equal(await cautions(), 2)
       await send('맡길 말')
       await wait(100)
       assert.equal(await rig(() => rig.said.length), 1)
-      await page.click('#attach')
+      await attach(page)
       await wait(100)
       assert.equal(await cautions(), 3)
     }
@@ -888,7 +897,7 @@ try {
           return go(name, a)
         }
       })
-      await page.click('#attach')
+      await attach(page)
       await send('맡길 말')
       await rig(() => rig.arrive())
       await wait(150)
@@ -904,7 +913,7 @@ try {
       assert.deepEqual(await rig(() => rig.said.map(a => a.files)), [['가.png']])
       // 다른 일에서 넣었던 사진도 이 말에서는 처음이다
       await open('둘째')
-      await page.click('#attach')
+      await attach(page)
       await send('다른 일')
       await rig(() => rig.arrive())
       await wait(150)
@@ -916,7 +925,7 @@ try {
     {works: works(), picks: ['가.txt', '다.pdf'], late: ['다.pdf'], slow: true},
     async ({page, open, rig, wait, text, send}) => {
       await open('첫째')
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
       await send('맡길 말')
       await rig(() => rig.gates.shift()())
@@ -936,7 +945,7 @@ try {
     {works: works(), picks: ['가.txt', '나.zip']},
     async ({page, rig, wait, text}) => {
       await rig(() => document.getElementById('bare').click())
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
       await page.fill('#input', '쓰던 글')
       await rig(() => document.getElementById('protect').click())
@@ -991,7 +1000,7 @@ try {
       }
       await open('첫째')
       assert.match(await text('.queued'), /명찰\.jpg \(글자만\)/)
-      await page.click('#attach')
+      await attach(page)
       await wait(100)
       assert.deepEqual(await how(), ['그림째 보냄', '그림째 보냄']) // 한글 문서에는 없다
       await page.click('#files .how >> nth=0')
@@ -1023,7 +1032,7 @@ try {
       await page.keyboard.press('Escape')
       // 보호를 끈 일은 고를 것이 없다
       await open('셋째')
-      await page.click('#attach')
+      await attach(page)
       await wait(100)
       assert.deepEqual(await how(), [])
     }
@@ -1161,13 +1170,13 @@ try {
     async ({page, rig, wait}) => {
       const warned = () => rig(() => rig.calls.filter(c => c === 'caution').length)
       await page.click('#new')
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
       assert.equal(await warned(), 1)
       await page.click('#files button[aria-label="명찰.jpg 빼기"]')
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
       assert.equal(await warned(), 2)
     }
@@ -1181,7 +1190,7 @@ try {
     },
     async ({page, open, rig, wait}) => {
       await open('첫째')
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
       assert.equal(await rig(() => rig.sifts[0].protect), true)
       assert.equal(await rig(() => rig.calls.filter(c => c === 'caution').length), 1)
@@ -1192,7 +1201,7 @@ try {
     {works: [...works(), work('셋째', {protect: false})], picks: ['가.txt', '나.zip']},
     async ({page, open, rig, wait, send}) => {
       await open('셋째')
-      await page.click('#attach')
+      await attach(page)
       await send('맡길 말')
       await wait(50)
       assert.deepEqual(await rig(() => [rig.sifts[0].protect, rig.asks.length, rig.said[0].files]), [
@@ -1207,14 +1216,14 @@ try {
     {works: works(), picks: ['가.txt', '나.zip']},
     async ({page, rig, wait, text}) => {
       await page.click('#new')
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
       assert.equal((await text('#notice')).match(/압축 파일은/g).length, 1)
       // 보호를 끄고 다시 넣으면 모두 들어가므로 넣지 않았다는 알림이 남아 있으면 안 된다.
       await rig(() => document.getElementById('protect').click())
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
       assert.match(await text('#files'), /나\.zip/)
       assert.equal(await page.locator('#notice').isVisible(), false)
@@ -1472,7 +1481,7 @@ try {
   )
 
   await scene(
-    '왼쪽 찾기는 메뉴 화면에서도 열리고, 화살표와 Enter로 고르고, Esc는 찾는 말부터 지운다',
+    '찾기는 메뉴 화면에서도 열리고, 화살표와 Enter로 고르고, Esc는 찾는 말부터 지운다',
     {works: [work('main'), work('첫째'), work('둘째', {project: '학급'})]},
     async ({page, rig}) => {
       const on = () =>
@@ -1480,24 +1489,25 @@ try {
           const a = document.activeElement
           return a.id || a.dataset.id || a.textContent
         })
-      const find = () => page.inputValue('#find')
+      const find = () => page.inputValue('#findbox-input')
       const row = id => page.locator(`#works [data-id="${id}"]`)
       await rig(() => document.getElementById('later').click())
       await page.focus('#ttime')
       await page.keyboard.press('Control+k')
-      assert.equal(await on(), 'find')
+      assert.equal(await on(), 'findbox-input')
       await page.keyboard.type('둘째')
       await page.keyboard.press('ArrowDown')
       assert.equal(await on(), '둘째')
       await page.keyboard.press('ArrowUp')
-      assert.equal(await on(), 'find')
+      assert.equal(await on(), 'findbox-input')
       await page.keyboard.press('Enter')
       assert.equal(await row('둘째').getAttribute('aria-current'), 'true')
-      await page.focus('#find')
+      await page.keyboard.press('Control+k')
+      await page.keyboard.type('둘째')
       await page.keyboard.press('Escape')
       assert.equal(await find(), '')
       assert.equal(await row('첫째').isVisible(), true)
-      assert.equal(await on(), 'find')
+      assert.equal(await on(), 'findbox-input')
     }
   )
 
@@ -1508,12 +1518,12 @@ try {
       const click = id => rig(id => document.getElementById(id).click(), id)
       // 보호를 끈 새 일에 쓰다 만 글
       await click('bare')
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
       assert.match(await text('#files'), /나\.zip/)
       await open('첫째')
       await page.click('#new')
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
       assert.match(await text('#notice'), /압축 파일은/)
       assert.doesNotMatch(await text('#files'), /나\.zip/)
@@ -1645,7 +1655,7 @@ try {
       assert.equal(await shown(), 2)
       await rig(() => rig.push('첫째', {status: '찾는 중'}))
       assert.equal(await shown(), 2)
-      await page.click('#attach')
+      await attach(page)
       assert.equal(await shown(), 0)
       await page.click('#files button[title$="빼기"]')
       assert.equal(await shown(), 2)
@@ -1706,9 +1716,9 @@ try {
     {works: works(), picks: ['나.zip']},
     async ({page, open, wait, text}) => {
       await open('첫째')
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
       assert.equal((await text('#notice')).match(/압축 파일은/g).length, 1)
     }
@@ -1719,7 +1729,7 @@ try {
     async ({page, open, rig, wait, send}) => {
       const count = () => rig(() => rig.counts.at(-1))
       await open('첫째')
-      await page.click('#attach')
+      await attach(page)
       await send('맡길 말')
       assert.equal(await count(), 1)
       await rig(() => rig.gates.shift()())
@@ -1728,7 +1738,7 @@ try {
       assert.deepEqual([await rig(() => rig.said.length), await rig(() => rig.held.length), await count()], [1, 1, 0])
       // 넘긴 말은 함께 세지 않는다
       await open('둘째')
-      await page.click('#attach')
+      await attach(page)
       await send('다음 말')
       assert.equal(await count(), 1)
       await rig(() => rig.held.shift()())
@@ -1753,10 +1763,10 @@ try {
       const said = () => rig(() => rig.said.map(a => a.text))
       const panel = page.locator('.check.own')
       await open('첫째')
-      await page.click('#attach')
-      await page.click('#files button:has-text("확인할 말")')
+      await attach(page)
+      await page.click('#files .mask-review:has-text("확인할 말")')
       await panel.locator('.questions > div', {hasText: '하늘'}).locator('button:text-is("가리기")').first().click()
-      await panel.locator('.go').click()
+      await panel.locator('.back-to-input').click()
       await send('보낼 말')
       await wait(80)
       assert.deepEqual(await said(), [])
@@ -1767,12 +1777,12 @@ try {
       assert.equal(await panel.isVisible(), true)
       assert.match(await panel.locator('.count').textContent(), /가\.txt.*푸른하늘반/)
       // 다시 눌러도 나가지 않는다. 다른 일을 보는 사이면 그 화면을 바꾸지 않고, 열기를 누르면 남은 곳을 보인다
-      await panel.locator('.go').click()
+      await panel.locator('.back-to-input').click()
       await page.click('#files button[title$="빼기"]')
       await rig(() => {
         rig.slow = true
       })
-      await page.click('#attach')
+      await attach(page)
       await page.click('#send')
       await open('둘째')
       await rig(() => rig.gates.shift()())
@@ -1785,18 +1795,15 @@ try {
       assert.equal(await text('#title'), '첫째')
       assert.equal(await panel.isVisible(), true)
       // 답하지 않은 물음(별빛)만 있으면 막지 않는다
-      await panel.locator('.go').click()
+      await panel.locator('.back-to-input').click()
       await rig(() => {
         rig.slow = false
         rig.stuck = []
       })
       await page.click('#files button[title$="빼기"]')
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
-      assert.equal(
-        await page.locator('#files button:has-text("확인할 말")').textContent(),
-        '가린 것 없음 · 확인할 말 1개'
-      )
+      assert.equal(await page.locator('#files .mask-review').textContent(), '확인할 말 1개 보기')
       await page.click('#send')
       await wait(50)
       assert.deepEqual(await said(), ['보낼 말'])
@@ -1812,7 +1819,7 @@ try {
       {works: works(), picks: ['가.txt'], slow: true},
       async ({page, rig, wait, text, send}) => {
         await page.click('#main')
-        await page.click('#attach')
+        await attach(page)
         await send('돌아올 말')
         await away(page)
         await rig(() => rig.gates.shift()('살피기 실패'))
@@ -2181,8 +2188,14 @@ try {
       ]
     },
     async ({page, open, wait, text}) => {
+      const offered = async () => {
+        await page.click('#put')
+        const is = await page.isVisible('#folderpick')
+        await page.keyboard.press('Escape')
+        return is
+      }
       await open('첫째')
-      assert.equal(await page.isVisible('#folderpick'), false)
+      assert.equal(await offered(), false)
       // 이름으로 찾으면 켜고 끄는 곳으로 데려간다
       await page.fill('#find', '작업 폴더')
       await wait(50)
@@ -2192,15 +2205,15 @@ try {
       await page.fill('#find', '')
       await open('둘째')
       await wait(50)
-      assert.equal(await page.isVisible('#folderpick'), true)
+      assert.equal(await offered(), true)
       assert.match(await text('.ask small'), /작업 폴더 안의 파일은 사본이 있어 되돌릴 수 있습니다/)
       await open('셋째')
       await wait(50)
       assert.doesNotMatch(await text('.ask small'), /작업 폴더/)
       await page.click('#new')
-      assert.equal(await page.isVisible('#folderpick'), false)
+      assert.equal(await offered(), false)
       await page.evaluate(() => document.getElementById('protect').click())
-      assert.equal(await page.isVisible('#folderpick'), true)
+      assert.equal(await offered(), true)
     }
   )
 
@@ -2223,6 +2236,7 @@ try {
       })
       if (await page.isHidden('#works')) await page.click('#top [data-side=history]')
       await page.click('#works [data-project="예산"]')
+      await page.click('#project-toggle')
       await page.click('#project button:has-text("폴더 정하기")')
       await wait(80)
       assert.match(await text('#project'), /폴더: 예산 자료/)
@@ -2238,7 +2252,7 @@ try {
       await page.fill('#input', '쓰던 말')
       await page.evaluate(() => document.getElementById('protect').click())
       assert.equal(await text('#folderpick'), '폴더: 예산 자료')
-      await page.click('#folderpick')
+      await attach(page, '#folderpick')
       await page.click('#foldermenu .place button')
       await wait(50)
       assert.equal(await text('#folderpick'), '작업 폴더')
@@ -2254,7 +2268,7 @@ try {
       // 글을 쓰기 전에 빼도 같다
       await page.click('#works [data-project="예산"]')
       await flip()
-      await page.click('#folderpick')
+      await attach(page, '#folderpick')
       await page.click('#foldermenu .place button')
       await wait(50)
       await page.keyboard.press('Escape')
@@ -2302,7 +2316,7 @@ try {
     async ({page, open, rig, wait, text, send}) => {
       await open('첫째')
       assert.equal(await page.isVisible('#asking'), false)
-      await page.click('#attach')
+      await attach(page)
       await page.waitForSelector('#asking:visible')
       assert.equal(await text('#asking'), '확인할 이름 2개 · 보기')
       const near = await rig(() => {
@@ -2316,7 +2330,7 @@ try {
       await page.click('#asking')
       assert.equal(await page.isVisible('.check.own .questions'), true)
       await page.click('.check.own button:text-is("이름 아님")')
-      await page.click('.check.own .go')
+      await page.click('.check.own .back-to-input')
       assert.equal(await text('#asking'), '확인할 이름 1개 · 보기')
       await send('그냥 보내기')
       await wait(50)
@@ -2325,8 +2339,25 @@ try {
       assert.equal(await page.locator('dialog[open]').count(), 0)
     }
   )
+  await scene(
+    '민감한 자료는 보내기 전에 파일 위에서 알리고 보내기는 막지 않는다',
+    {works: works(), ...two, sensitive: true},
+    async ({page, open, rig, wait, send}) => {
+      await open('첫째')
+      assert.equal(await page.isVisible('#delicate'), false)
+      await attach(page)
+      await page.waitForSelector('#delicate:visible')
+      await open('둘째')
+      assert.equal(await page.isVisible('#delicate'), false)
+      await open('첫째')
+      await send('그대로 보내기')
+      await wait(50)
+      assert.deepEqual(await rig(() => rig.said.map(a => a.text)), ['그대로 보내기'])
+      assert.equal(await page.isVisible('#delicate'), false)
+    }
+  )
   await scene('오늘 화면에서 눌러도 자료 확인이 열린다', {works: works(), ...two}, async ({page, wait}) => {
-    await page.click('#attach')
+    await attach(page)
     await wait(50)
     await page.click('#asking')
     assert.equal(await page.isVisible('.check.own .questions'), true)
@@ -2336,12 +2367,17 @@ try {
     {works: works(), ...two},
     async ({page, open, wait}) => {
       await open('첫째')
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
-      assert.deepEqual(await page.locator('#files > span > .name + button').allTextContents(), [
-        '이름 2 · 연락처 1 가림 · 확인할 말 1개',
-        '연락처 1개 가림 · 확인할 말 1개',
-        '가린 것 없음 · 확인'
+      assert.deepEqual(await page.locator('#files > span > .mask-status').allTextContents(), [
+        '이름 2 · 연락처 1 가림',
+        '연락처 1개 가림',
+        '가린 것 없음'
+      ])
+      assert.deepEqual(await page.locator('#files .mask-review').allTextContents(), [
+        '확인할 말 1개 보기',
+        '확인할 말 1개 보기',
+        '보낼 글 확인'
       ])
     }
   )
@@ -2351,17 +2387,17 @@ try {
     {works: works(), ...two, texts: {'가.txt': '하늘 별빛', '나.txt': '아무 말', '다.txt': '아무 말'}},
     async ({page, open, rig, wait, text}) => {
       await open('첫째')
-      await page.click('#attach')
+      await attach(page)
       await wait(50)
       assert.equal(await page.isVisible('#asking'), false)
-      await page.click('#files button:has-text("확인할 말 2개")')
+      await page.click('#files .mask-review:has-text("확인할 말 2개")')
       assert.equal(await page.locator('.check.own .questions > div').count(), 2)
-      await page.click('.check.own .go')
+      await page.click('.check.own .back-to-input')
       await rig(() => {
         rig.words = [...rig.words, '구름']
       })
       await page.click('#files button[title$="빼기"]')
-      await page.click('#attach')
+      await attach(page)
       await page.waitForSelector('#asking:visible')
       assert.equal(await text('#asking'), '확인할 이름 3개 · 보기')
       await page.click('#asking')
@@ -2373,7 +2409,7 @@ try {
     {works: works(), picks: ['가.txt'], slow: true},
     async ({page, open, rig, wait, text, send}) => {
       await open('첫째')
-      await page.click('#attach')
+      await attach(page)
       await send('돌아올 말')
       await open('둘째')
       await rig(() => rig.gates.shift()('살피기 실패'))
@@ -2391,7 +2427,7 @@ try {
       await wait(50)
       assert.equal(await text('#notice span'), '살피기 실패')
       await page.click('#new')
-      await page.click('#attach')
+      await attach(page)
       await send('새 일의 말')
       await open('첫째')
       await rig(() => {
@@ -2416,8 +2452,8 @@ try {
     },
     async ({page, open, rig, wait, send}) => {
       await open('첫째')
-      await page.click('#attach')
-      await page.click('#files button:has-text("확인할 말")')
+      await attach(page)
+      await page.click('#files .mask-review:has-text("확인할 말")')
       const row = word => page.locator('.check.own .questions > div', {hasText: word})
       const hides = () => rig(() => rig.asks.map(a => a.hide))
       const n = (await hides()).length
@@ -2433,7 +2469,7 @@ try {
       assert.deepEqual((await hides()).slice(n), [['하늘', '별빛']])
       // 다시 살피는 동안에도 이어서 답할 수 있고, 닫으면 미룬 것을 바로 살핀다
       await row('구름').locator('button:text-is("가리기")').click()
-      await page.click('.check.own .go')
+      await page.click('.check.own .back-to-input')
       assert.equal(await page.locator('.check.own').count(), 0)
       await rig(() => rig.gates.shift()())
       await wait(30)
@@ -2461,7 +2497,7 @@ try {
     },
     async ({page, open, rig, wait, text, send}) => {
       await open('첫째')
-      await page.click('#attach')
+      await attach(page)
       await page.click('#asking')
       const last = key => rig(key => rig.asks.at(-1)[key], key)
       const bulk = label => page.click(`.check.own .questions .all button:has-text("${label}")`)
@@ -2495,15 +2531,20 @@ try {
       await wait(400)
       assert.deepEqual(await last('hide'), ['별빛'])
       assert.match(await text('.check.own .questions'), /구름/)
-      await page.click('.check.own .go')
+      await page.click('.check.own .back-to-input')
       await send('보낼 말')
       await wait(50)
       assert.deepEqual(await rig(() => rig.said.map(a => [a.hide, a.free, a.ignored])), [[['별빛'], [], ['하늘']]])
     }
   )
   await scene(
-    '한꺼번에 이름 아님으로 답해도 이미 가린 말은 풀지 않는다',
-    {works: works(), picks: ['가.xlsx'], words: ['하늘', '별빛'], texts: {'가.xlsx': '[학생1] 하늘색 별빛'}},
+    '이름 아님으로 하나씩 답하거나 한꺼번에 답해도 이미 가린 말은 풀지 않는다',
+    {
+      works: works(),
+      picks: ['가.xlsx'],
+      words: ['하늘', '별빛', '구름'],
+      texts: {'가.xlsx': '[학생1] 하늘색 별빛 구름'}
+    },
     async ({page, open, rig, wait}) => {
       await rig(() => {
         const go = agent.do
@@ -2513,12 +2554,64 @@ try {
         }
       })
       await open('첫째')
-      await page.click('#attach')
-      await page.click('#files button:has-text("확인할 말")')
+      await attach(page)
+      await page.click('#files .mask-review:has-text("확인할 말")')
+      await page
+        .locator('.check.own .questions > div', {hasText: '하늘'})
+        .first()
+        .locator('button:text-is("이름 아님")')
+        .click()
+      await wait(400)
+      assert.deepEqual(await rig(() => rig.drafts.find(([seat]) => seat === '첫째')[1].free), [])
+      assert.match(await page.textContent('.check.own ul.unsure'), /하늘/)
       await page.click('.check.own .questions .all button:has-text("모두 이름 아님")')
       await wait(400)
       assert.deepEqual(await rig(() => rig.drafts.find(([seat]) => seat === '첫째')[1].free), [])
       assert.match(await page.textContent('.check.own ul.unsure'), /하늘/)
+    }
+  )
+  await scene(
+    '자료 확인은 할 일과 닫기를 먼저 보이고, 가리지 않은 말과 이미 가린 말을 나눠 묻는다',
+    {
+      works: works(),
+      picks: ['가.txt'],
+      words: ['구름'],
+      marks: ['[학생1]', '[학생2]'],
+      texts: {'가.txt': '[학생2]는 늘 [학생1]을 갖고 참여함. 구름'}
+    },
+    async ({page, open, rig, wait, text}) => {
+      await rig(() => {
+        const go = agent.do
+        agent.do = async (name, a) => {
+          const out = await go(name, a)
+          const pairs = [
+            {real: '성실함', fake: '[학생1]', unsure: true},
+            {real: '윤가온', fake: '[학생2]'}
+          ]
+          return name === 'check' ? {...out, pairs: pairs.filter(p => !a.free.includes(p.real))} : out
+        }
+      })
+      await open('첫째')
+      await attach(page)
+      await page.click('#files .mask-review')
+      const at = async s => (await page.locator('.check.own ' + s).boundingBox()).y
+      const shut = page.locator('.check.own .back-to-input')
+      assert.equal(await shut.textContent(), '닫기')
+      assert.ok((await shut.boundingBox()).height >= 44)
+      assert.match(await text('.check.own .to'), /합성에 보낼 글입니다/)
+      // 할 일, 물음, 더 가릴 말 칸, 글의 차례로 보인다
+      const order = [await at('.miss'), await at('.questions'), await at('.doubt'), await at('form'), await at('.seen')]
+      assert.deepEqual(
+        order,
+        [...order].sort((a, b) => a - b)
+      )
+      assert.match(await text('.check.own .questions'), /아직 가리지 않은 말 1개.*구름/)
+      assert.match(await text('.check.own .doubt'), /이미 가린 말 1개.*성실함.*는 늘 성실함을 갖고 참여함/)
+      assert.equal(await page.isVisible('.check.own footer .how'), true)
+      await page.click('.check.own .doubt button:text-is("가리지 않기")')
+      await wait(50)
+      assert.deepEqual(await rig(() => rig.asks.at(-1).free), ['성실함'])
+      assert.equal(await page.isVisible('.check.own .doubt'), false)
     }
   )
   await scene(
@@ -2543,8 +2636,8 @@ try {
         }
       })
       await open('첫째')
-      await page.click('#attach')
-      await page.click('#files button:has-text("확인")')
+      await attach(page)
+      await page.click('#files .mask-review')
       const free = () => rig(() => rig.asks.at(-1).free)
       const group = page.locator('.check.own .historic')
       const go = group.locator('button', {hasText: '가리지 않기'})
@@ -2587,7 +2680,7 @@ try {
       await group.locator('label', {hasText: '서재필'}).click()
       await go.click()
       await wait(400)
-      await page.click('.check.own .go')
+      await page.click('.check.own .back-to-input')
       await send('보낼 말')
       await wait(50)
       assert.deepEqual(await rig(() => rig.said.map(a => a.free)), [['김옥균', '홍영식']])
@@ -2606,9 +2699,9 @@ try {
     },
     async ({page, open, wait}) => {
       await open('첫째')
-      await page.click('#attach')
+      await attach(page)
       await wait(100)
-      await page.click('#files button:has-text("확인할 말")')
+      await page.click('#files .mask-review:has-text("확인할 말")')
       const folds = page.locator('.check.own .seen > details')
       assert.match(await folds.nth(1).locator('summary').textContent(), /이름 1개 가림/)
       assert.deepEqual(await folds.evaluateAll(list => list.map(d => d.open)), [false, true])
@@ -2625,8 +2718,8 @@ try {
     },
     async ({page, open, wait}) => {
       await open('첫째')
-      await page.click('#attach')
-      await page.click('#files button:has-text("이름 1개 가림")')
+      await attach(page)
+      await page.click('#files .mask-status:has-text("이름 1개 가림") + .mask-review')
       const folds = page.locator('.check.own .seen > details')
       const opened = () => folds.evaluateAll(list => list.map(d => d.open))
       assert.deepEqual(await opened(), [false, true, false])
@@ -2904,7 +2997,7 @@ try {
       assert.deepEqual(await page.locator('#board .aside > div > div > .kind').allInnerTexts(), [
         '마감 1일 지남',
         '오늘 마감',
-        '마감 내일',
+        '내일 마감',
         '예약한 일',
         '이어서 하기'
       ])
@@ -2979,8 +3072,20 @@ try {
           return {left, top, bottom}
         })
       )
-      for (let n = 1; n < boxes.length; n++)
-        assert.ok(boxes[n].left === boxes[0].left && boxes[n].top >= boxes[n - 1].bottom, JSON.stringify(boxes))
+      for (const [n, a] of boxes.entries())
+        for (const b of boxes.slice(n + 1))
+          assert.ok(a.left !== b.left || b.top >= a.bottom || a.top >= b.bottom, JSON.stringify(boxes))
+      const size = page.viewportSize()
+      await page.setViewportSize({width: 900, height: size.height})
+      assert.deepEqual(
+        await rig(() =>
+          [...document.querySelectorAll('#board > :is(#inbox, .aside, .week, .wrapup)')]
+            .map(e => [e.id || e.className, e.checkVisibility(), e.getBoundingClientRect().top])
+            .map(([name, shown, top], n, all) => [name, shown, !n || top > all[n - 1][2]])
+        ),
+        ['aside', 'inbox', 'week', 'wrapup'].map(name => [name, true, true]) // 좁은 창에서도 챙길 것부터, 보이는 차례와 Tab 차례가 같다
+      )
+      await page.setViewportSize(size)
       await page.click('.acts button:has-text("내일로")')
       await wait(50)
       assert.deepEqual(
@@ -3312,9 +3417,9 @@ try {
           return go(name, a)
         }
       })
-      await page.click('#attach')
+      await attach(page)
       await wait(300)
-      await page.locator('#files button', {hasText: '확인'}).first().click()
+      await page.locator('#files .mask-review').first().click()
       await wait(100)
       const button = page.locator('.check.own footer .hide')
       const press = fake => page.click(`.check.own .seen mark:text-is("${fake}")`)
@@ -3412,10 +3517,10 @@ try {
       await page.dblclick('#filesroom [role=option]:has-text("아테나가 만든 문서")')
       await wait(50)
       const rows = page.locator('#filesroom [role=option]')
-      await rows.nth(0).click()
+      await rows.nth(1).click()
       await page.click(`#filesroom ${button}`)
       assert.equal((await asked()).length, 2)
-      await rows.nth(1).click()
+      await rows.nth(2).click()
       assert.equal(await page.locator(`#filesroom ${button}`).count(), 0)
     }
   )
@@ -3703,7 +3808,7 @@ try {
     }
   )
   await scene(
-    '문서를 열어 입력칸이 좁으면 넣는 단추들을 "넣기" 하나로 묶어 두 줄 안에 두고, 키보드로 고른다',
+    '문서를 열어 입력칸이 좁으면 넣는 단추들을 "자료 넣기" 하나로 묶어 두 줄 안에 두고, 키보드로 고른다',
     {
       works: [
         work('main'),
@@ -3734,7 +3839,7 @@ try {
         await wait(150)
         assert.equal(await seen('put'), true)
         assert.equal(await seen('attach'), false)
-        assert.ok((await rows()) < 82, `${id} ${await rows()}`)
+        assert.ok((await rows()) < 90, `${id} ${await rows()}`)
       }
       assert.match(await text('#put'), /폴더 1개/)
       assert.match(await page.getAttribute('#permission', 'aria-label'), /묻지 않기/)
@@ -3760,20 +3865,19 @@ try {
       await page.keyboard.press('Escape')
       assert.equal(await seen('attach'), false)
       assert.equal(await at(), 'put')
-      await page.click('#put')
-      await page.click('#attach')
+      await attach(page)
       await wait(80)
       assert.match(await text('#files'), /가\.txt/)
       assert.equal(await seen('attach'), false)
-      assert.equal(await at(), 'put')
+      assert.equal(await at(), 'input') // 넣자마자 말을 적을 수 있다
       await page.click('#put')
       await page.click('#bar', {position: {x: 5, y: 5}})
       assert.equal(await seen('attach'), false)
-      // 넓으면 바로 보인다
+      // 넓어도 한곳에 묶어 둔다
       await open('셋째')
       await wait(100)
-      assert.equal(await seen('attach'), true)
-      assert.equal(await seen('put'), false)
+      assert.equal(await seen('attach'), false)
+      assert.equal(await seen('put'), true)
     }
   )
   await scene(
@@ -4774,7 +4878,7 @@ try {
     }
   )
   await scene(
-    '에이전트는 스킬 목록에 내부 이름으로 섞이지 않고, 배운 것에는 에이전트라고 적힌다',
+    '에이전트는 스킬 목록에 내부 이름으로 섞이지 않고, 기억한 것에는 에이전트라고 적힌다',
     {
       works: works(),
       replies: {
@@ -4844,7 +4948,7 @@ try {
     }
   )
   await scene(
-    '배운 것을 고쳐 쓰다 다른 줄을 보거나 닫아도 쓰던 글이 남는다',
+    '기억한 것을 고쳐 쓰다 다른 줄을 보거나 닫아도 쓰던 글이 남는다',
     {
       works: works(),
       replies: {
@@ -5203,6 +5307,52 @@ try {
       }
     )
 
+  const lists = ['봉사', '봉사 확인표', '동아리', '동아리 확인표', '방과후', '방과후 확인표'].map(
+    n => `2026학년도 2학기 ${n} 명단.xlsx`
+  )
+  await scene(
+    '문서가 많으면 탭에서 똑같은 앞부분을 빼고, 목록에서 온전한 이름으로 고른다',
+    {works: job(lists.map((name, i) => ({...file(name), ...(i === 5 && {pending: {n: 2, at}})}))), view: plan},
+    async ({page, open, rig, wait}) => {
+      await page.setViewportSize({width: 1366, height: 768})
+      await open('첫째')
+      await wait(150)
+      const tabs = await page.$$eval('#tabs button', bs => bs.map(b => [b.textContent, b.ariaLabel]))
+      assert.ok(
+        tabs.every(([text]) => !text.includes('2026학년도')),
+        JSON.stringify(tabs)
+      )
+      assert.equal(tabs[0][1], lists[0]) // 읽어 주는 이름은 줄이지 않는다
+      assert.equal(await page.textContent('#alldocs'), '문서 6개 · 적용 전 1')
+      await page.click('#alldocs')
+      assert.deepEqual(await page.$$eval('#doclist span', ss => ss.map(s => s.textContent)), lists)
+      await page.focus('#doclist button:nth-child(5)')
+      // 펼친 동안 문서가 늘면 목록도 따라가고 고르던 줄은 그대로다
+      await rig(() => rig.push('첫째', {documents: rig.works[1].documents.map(({pending, ...d}) => d)}))
+      await rig(name => {
+        const [first, ...rest] = rig.works[1].documents
+        rig.push('첫째', {documents: [first, ...rest, {...first, name}]})
+      }, '2026학년도 2학기 새 명단.xlsx')
+      await wait(150)
+      assert.equal(await page.locator('#doclist button').count(), 7)
+      assert.equal(await page.locator('#doclist small').count(), 0)
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.name), lists[4])
+      await page.keyboard.press('Enter')
+      await wait(150)
+      assert.equal(await page.isVisible('#doclist'), false)
+      const seen = await page.evaluate(() => {
+        const [tab, box] = [document.querySelector('#tabs [aria-selected=true]'), document.getElementById('tabs')]
+        const [t, b] = [tab.getBoundingClientRect(), box.getBoundingClientRect()]
+        return [tab.ariaLabel, t.left >= b.left - 1 && t.right <= b.right + 1]
+      })
+      assert.deepEqual(seen, [lists[4], true])
+      await page.click('#alldocs')
+      await page.keyboard.press('Escape')
+      assert.equal(await page.isVisible('#doclist'), false)
+      assert.ok(await page.isVisible('#tabs')) // Esc는 목록만 닫는다
+    }
+  )
+
   const wrong = {
     kind: '같은 줄',
     name: '안내.hwpx',
@@ -5434,7 +5584,7 @@ try {
     '제안 점수': '2',
     근거: '까닭을 씀',
     '검토할 점': '',
-    배점: item === '1번' ? 3 : 12.5,
+    배점: item.startsWith('1번') ? 3 : 12.5,
     '채점 기준': '기준',
     issues: [],
     blocked: '',
@@ -5568,29 +5718,81 @@ try {
     }
   )
   await scene(
-    '끝말이 같은 문서가 여럿이면 이름표에서 서로 다른 곳이 보인다',
-    {
-      works: job(
-        ['가람솔', '나루별', '다온결', '라온샘', '마루한', '바다온', '사랑별', '아라찬'].map((who, k) =>
-          file(`2학년 3반 2030${k + 1} ${who} 학부모 상담주간 안내문(담임 확인용).hwpx`)
-        )
-      ),
-      view: plan
-    },
+    '똑같은 앞부분을 빼도 서로 다른 문서의 탭 이름이 같아지지 않는다',
+    {works: job(['수학_평가', '수학_수학_평가', '수학_문항', '수학_정답'].map(n => file(n + '.xlsx'))), view: plan},
     async ({page, open, wait}) => {
       await open('첫째')
       await wait(150)
-      const tabs = await page.evaluate(() =>
-        [...document.querySelectorAll('#tabs button')].map(b => {
-          const same = b.querySelector('.same')
-          const part = same?.nextSibling
-          return [b.title === b.textContent && b.title === b.ariaLabel, same?.textContent, part?.clientWidth >= 100]
-        })
-      )
-      assert.ok(
-        tabs.every(([whole, same, seen]) => whole && same === '2학년 3반 ' && seen),
-        JSON.stringify(tabs)
-      )
+      const names = await page.$$eval('#tabs button', bs => bs.map(b => b.textContent))
+      assert.deepEqual(names, ['평가.xlsx', '수학_평가.xlsx', '문항.xlsx', '정답.xlsx'])
+    }
+  )
+  // 셋까지는 똑같은 앞부분을 먼저 줄이고, 넷부터는 아예 뺀다
+  for (const [count, head] of [
+    [3, '2학년 3반 '],
+    [8, '']
+  ])
+    await scene(
+      `끝말이 같은 문서가 여럿이면 이름표에서 서로 다른 곳이 보인다: ${count}개`,
+      {
+        works: job(
+          ['가람솔', '나루별', '다온결', '라온샘', '마루한', '바다온', '사랑별', '아라찬']
+            .slice(0, count)
+            .map((who, k) => file(`2학년 3반 2030${k + 1} ${who} 학부모 상담주간 안내문(담임 확인용).hwpx`))
+        ),
+        view: plan
+      },
+      async ({page, open, wait}) => {
+        await open('첫째')
+        await wait(150)
+        const tabs = await page.evaluate(() =>
+          [...document.querySelectorAll('#tabs button')].map(b => {
+            const same = b.querySelector('.same')
+            const part = same ? same.nextSibling : b.querySelector('span')
+            return [b.title === b.ariaLabel, b.title, b.textContent, same?.textContent || '', part.clientWidth >= 100]
+          })
+        )
+        assert.equal(tabs.length, count)
+        assert.ok(
+          tabs.every(
+            ([told, name, text, same, seen]) =>
+              told && same === head && text === (head ? name : name.replace('2학년 3반 ', '')) && seen
+          ),
+          JSON.stringify(tabs)
+        )
+      }
+    )
+  await scene(
+    '문서 목록을 고르는 동안 누른 숫자는 채점이 되지 않는다',
+    {
+      works: job([...sheets, ...['가', '나', '다', '라'].map(n => file(n + '.hwpx'))]),
+      view: {...page2, changes: [], grade: graded()}
+    },
+    async ({page, open, rig, wait}) => {
+      await open('첫째')
+      await wait(150)
+      if (!(await page.isVisible('.grade-card'))) {
+        await page.click('#tabs button')
+        await wait(150)
+      }
+      await page.click('button:text-is("점수 매기기")')
+      await page.click('#alldocs')
+      await page.keyboard.press('3') // 막 펴서 초점이 아직 단추에 있을 때
+      await page.focus('#doclist button')
+      await page.keyboard.press('3')
+      await wait(80)
+      assert.deepEqual(await passed(rig), [])
+      await page.keyboard.press('Escape')
+      // 풍선 도움말이 떠 있는 것은 막지 않는다
+      await page.evaluate(() => {
+        const tip = document.body.appendChild(document.createElement('div'))
+        tip.popover = 'manual'
+        tip.showPopover()
+      })
+      await page.focus('.grade-card button')
+      await page.keyboard.press('3')
+      await wait(80)
+      assert.equal((await passed(rig)).length, 1)
     }
   )
   await scene(
@@ -5607,9 +5809,10 @@ try {
       assert.deepEqual(await put(), [])
       await page.click('button:text-is("점수 매기기")')
       await page.keyboard.press('9')
+      assert.match(await text('#notice'), /학생1 1번의 점수는 0점에서 3점까지/)
       await page.keyboard.press('3')
       await wait(80)
-      // 배점을 넘는 숫자는 듣지 않는다
+      // 배점을 넘는 숫자는 듣지 않고 알린다
       assert.deepEqual([await put(), await who()], [[['학생1', '1번', 3, false]], '10102 학생2'])
       await page.click('.setuk-nav .hide')
       assert.doesNotMatch(await text('.grade-card'), /까닭을 씀/)
@@ -5630,6 +5833,156 @@ try {
       await page.keyboard.press('Enter')
       await wait(80)
       assert.deepEqual((await put()).at(-1), ['학생1', '2번', 7.5, false])
+    }
+  )
+  // 점수를 저장하는 동안의 화면. rows: [학생, 항목]. answer(error)는 가장 오래 기다린 저장에 답한다.
+  const slowly = (name, rows, run) =>
+    scene(
+      name,
+      {works: job(sheets), view: {...page2, changes: [], grade: {...graded(), rows: rows.map(a => wrote(...a))}}},
+      async rigs => {
+        const {page, open, rig, wait} = rigs
+        await open('첫째')
+        await wait(150)
+        await rig(() => (rig.waits = {score: []}))
+        await page.click('button:text-is("점수 매기기")')
+        const answer = async error => {
+          await rig(error => {
+            rig.replies = {...rig.replies, score: error ? {error} : true}
+            rig.waits.score.shift()()
+          }, error)
+          await wait(60)
+        }
+        const type = async (...keys) => {
+          for (const key of keys) await page.keyboard.press(key)
+        }
+        const put = async () => (await passed(rig)).map(([, a]) => [a.row.이름, a.off ? '지움' : a.score])
+        const items = async () => (await passed(rig)).map(([, a]) => `${a.row.이름} ${a.row.항목} ${a.score}`)
+        // 새 버전이 온다. scores: 앱에 저장된 점수
+        const renew = async rows => {
+          await rig(rows => {
+            const w = rig.works.find(w => w.id === '첫째')
+            const [d] = w.documents
+            rig.view.grade.rows = rows
+            const versions = [...d.versions, {...d.versions.at(-1), n: d.versions.at(-1).n + 1}]
+            rig.push('첫째', {documents: [{...d, versions}, ...w.documents.slice(1)]})
+          }, rows)
+          await wait(200)
+        }
+        await run({...rigs, answer, type, put, items, renew})
+      }
+    )
+  // 저장하는 동안 누른 것은 넣지 않고 알린다. 손이 멈추기 전에 이어 친 나머지도 넣지 않는다. 뒤가 한 명씩 밀리지 않게 한다
+  for (const [what, act] of Object.entries({
+    숫자: page => page.keyboard.press('2'),
+    화살표: page => page.keyboard.press('ArrowRight'),
+    '적고 고치기': async page => {
+      for (const key of ['1', 'ArrowLeft', 'Delete', '1', 'Control+a']) await page.keyboard.press(key)
+    },
+    '그 밖의 점수 칸': page => page.click('.grade-score input'),
+    '점수 단추': page => page.click('.grade-score button:text-is("1")'),
+    '꺼져 있던 이전': page => page.click('.setuk-nav .prev'),
+    '보기 방식': page => page.click('.setuk-nav .turn'),
+    '답안 목록': page => page.click('.students li:last-child button'),
+    '항목 고르기': page => page.click('.ask select')
+  }))
+    await slowly(
+      `저장하는 동안 누른 것은 점수로 넣지 않고 알린다: ${what}`,
+      [1, 2, 3].flatMap(who => [
+        [who, '1번'],
+        [who, '1번 둘째']
+      ]),
+      async ({page, answer, type, items, text, wait}) => {
+        await type('3')
+        await act(page)
+        await type('2', '.')
+        await answer()
+        await type('5', '1', 'Enter')
+        assert.deepEqual(await items(), ['학생1 1번 3'])
+        assert.match(await text('#notice'), /이어 누른 것은 넣지 않았습니다. 지금 보이는 10102 학생2 1번부터/)
+        assert.match(await text('.grade-card h3'), /학생2/)
+        await wait(800)
+        await type('2')
+        assert.deepEqual(await items(), ['학생1 1번 3', '학생2 1번 2'])
+        await answer()
+        // 저장이 끝난 뒤에 마우스로 누른 것은 바로 듣는다
+        await page.click('.grade-score input')
+        await type('2', '.', '5', 'Enter')
+        assert.equal((await items()).at(-1), '학생3 1번 2.5')
+      }
+    )
+  await slowly(
+    '저장하지 못해도 뒤가 밀리지 않고 누구의 점수인지 모두 알린다',
+    [
+      [1, '1번'],
+      [2, '1번'],
+      [3, '1번'],
+      [4, '2번']
+    ],
+    async ({page, answer, type, put, text}) => {
+      await type('1')
+      await answer('저장 공간이 없습니다.')
+      await type('9')
+      assert.match(await text('#notice'), /10101 학생1 1번\. 10102 학생2 1번의 점수는 0점에서 3점까지/)
+      await type('2')
+      await answer('저장 공간이 없습니다.')
+      await type('3')
+      await answer()
+      assert.deepEqual((await put()).slice(0, 3), [
+        ['학생1', 1],
+        ['학생2', 2],
+        ['학생3', 3]
+      ])
+      assert.match(await text('#notice'), /저장하지 못한 점수가 있습니다: 10101 학생1 1번, 10102 학생2 1번\. 저장 공간/)
+      await type('1', '0', 'Enter')
+      await answer()
+      assert.deepEqual((await put()).at(-1), ['학생4', 10])
+      assert.match(await text('#summary'), /2개 정함/)
+      assert.match(await text('#notice'), /저장하지 못한 점수/)
+      // 못 넣은 것을 다시 정하면 알림에서 빠진다
+      assert.match(await text('.grade-card h3'), /학생1/)
+      await type('1')
+      await answer()
+      assert.match(await text('#notice'), /있습니다: 10102 학생2 1번\./)
+      await type('2')
+      await answer()
+      assert.doesNotMatch(await text('#notice'), /저장하지 못한/)
+      assert.match(await text('#summary'), /4개 정함/)
+      assert.equal(await page.locator('.grade-card').count(), 1)
+    }
+  )
+  await slowly(
+    '저장이 끝나기 전에 새 버전이 열리면 저장하던 점수는 제 학생에게 남고, 이어 누른 것은 넣지 않고 알린다',
+    [
+      [1, '1번'],
+      [2, '1번'],
+      [3, '1번']
+    ],
+    async ({page, answer, type, put, renew, text, wait}) => {
+      // 다음 학생의 줄이 빠지거나 차례가 바뀐 새 버전이면, 이어 누른 것을 짐작해 넣지 않고 알린다
+      await type('1', '2')
+      await renew([wrote(1, '1번'), wrote(3, '1번')])
+      await type('3')
+      await answer()
+      assert.deepEqual(await put(), [['학생1', 1]])
+      assert.match(await text('#notice'), /이어 누른 것은 넣지 않았습니다/)
+      assert.match(await text('#summary'), /1개 정함/)
+      assert.match(await text('.grade-card h3'), /학생3/)
+      await wait(800)
+      await type('2')
+      await answer()
+      assert.deepEqual((await put())[1], ['학생3', 2])
+      // 가리고 매기다 새 버전이 오고, 그 답안의 점수를 이어서 고쳐 적는다
+      await renew([wrote(1, '2번'), wrote(2, '2번')])
+      await page.click('button:text-is("점수 매기기")')
+      await page.click('.setuk-nav .hide')
+      await type('7', 'Enter')
+      await renew([wrote(1, '2번'), wrote(2, '2번')])
+      await type('1', '0', 'Enter')
+      await answer()
+      assert.match(await text('.grade-card h3'), /학생1/)
+      assert.match(await text('#notice'), /이어 누른 것은 넣지 않았습니다/)
+      assert.match(await text('#summary'), /1개 정함/)
     }
   )
   await scene(
@@ -6139,7 +6492,7 @@ try {
     }
   )
   const row = (id, name, more) => ({id, name, state: 'login', now: false, ...more})
-  const prefs = agreed => ({zooms: [], agreed})
+  const prefs = agreed => ({zooms: [], theme: 'inkgold', agreed})
   const count = (rig, name) => rig(name => rig.calls.filter(c => c === name).length, name)
   const agree = page => page.click('#connect button:has-text("동의하고 연결")')
   await scene(
@@ -6417,7 +6770,7 @@ try {
     at: new Date(Date.parse(at) + text.length).toISOString(),
     ...more
   })
-  const mode = page => page.textContent('#ask')
+  const mode = async page => (await page.getAttribute('#ask', 'aria-label')).replace('진행 방식: ', '')
   const pickWay = async (page, name) => {
     await page.click('#ask')
     await page.click(`#ways button:has-text("${name}")`)
@@ -6494,7 +6847,7 @@ try {
     },
     async ({page, rig, wait, text}) => {
       await page.click('#main')
-      assert.equal(await text('[data-side=waits]'), '기다림 1')
+      assert.equal(await text('[data-side=waits]'), '확인 1')
       assert.ok(
         (await page.locator('#main').boundingBox()).y < (await page.locator('[data-side=waits]').boundingBox()).y
       ) /* 생기고 없어져도 위의 메뉴가 밀리지 않는다 */
@@ -6608,7 +6961,7 @@ try {
     },
     async ({page, rig, wait}) => {
       await page.keyboard.press('Control+k')
-      await page.fill('#find', '한빛관광')
+      await page.fill('#findbox-input', '한빛관광')
       await wait(80)
       await page.click('#works [data-id="main"]')
       await wait(80)
@@ -6861,7 +7214,7 @@ try {
       await rig(() => {
         rig.picks = ['표.xlsx']
       })
-      await page.click('#attach')
+      await attach(page)
       await wait(80)
       assert.equal(await shown(), false)
       await page.fill('#input', '이 표로')
@@ -7133,23 +7486,81 @@ try {
           const node = document.querySelector(s)
           return Math.round(node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft))
         }, s)
-      const said = await left('#messages > .agent')
+      const said = await left('#messages > .agent .reply-body')
       assert.equal(await left('.queued'), said)
       assert.equal(await left('#messages .full'), said)
     }
   )
-  await scene('AI 상태를 읽는 동안 쓴 글이 남는다', {works: works(), waits: {ais: []}}, async ({page, rig, wait}) => {
-    assert.equal(await page.isVisible('#board'), true)
-    await page.fill('#input', '계획서 만들어 줘')
-    await rig(() => {
-      for (const go of rig.waits.ais.splice(0)) go()
-      delete rig.waits.ais
-    })
-    await wait(150)
-    assert.equal(await page.inputValue('#input'), '계획서 만들어 줘')
-    assert.equal(await page.isVisible('#board'), true)
-    assert.equal(await page.isVisible('#connect'), false)
-  })
+  await scene(
+    '첫 일을 맡기기 전에는 오늘 대신 맡기는 법이 적힌 대화를 열고, 연습을 누르면 보내지 않고 채운다',
+    {works: [work('main')], replies: {practice: '연습용 체험학습 희망 조사.xlsx'}},
+    async ({page, rig, wait, text}) => {
+      assert.equal(await page.isVisible('#board'), false)
+      assert.equal(await page.isVisible('#kits'), false)
+      assert.match(await text('#first'), /할 일을 말씀하시면/)
+      assert.equal(await page.isVisible('#hints'), false)
+      await page.click('#examples')
+      assert.equal(await page.isVisible('#hints'), true)
+      assert.equal(await page.isVisible('#examples'), false)
+      await page.click('#practice')
+      await wait(150)
+      assert.match(await text('#files'), /연습용 체험학습 희망 조사/)
+      // 새 일에 쓰던 것이 있으면 섞지 않는다
+      await page.fill('#input', '진짜 일')
+      await page.click('#main')
+      await page.click('#practice')
+      await wait(150)
+      assert.equal(await page.inputValue('#input'), '진짜 일')
+      assert.match(await text('#notice'), /그대로 두었습니다/)
+      await page.fill('#input', '이 자료로 가정통신문')
+      assert.match(await page.inputValue('#input'), /가정통신문/)
+      assert.deepEqual(await rig(() => rig.said), [])
+    }
+  )
+  await scene(
+    '일을 맡긴 뒤에는 연습을 거두고, 사용법을 누르면 아테나에게 물을 말만 놓는다',
+    {works: [work('main'), work('첫째', {messages: talk(2)})]},
+    async ({page, rig}) => {
+      assert.equal(await page.isVisible('#board'), true)
+      await page.click('#howto')
+      assert.match(await page.inputValue('#input'), /아테나 사용법/)
+      await page.fill('#input', '쓰던 말')
+      await page.click('#howto')
+      assert.equal(await page.inputValue('#input'), '쓰던 말')
+      assert.equal(await page.isVisible('#practice'), false)
+      assert.equal(await page.isVisible('#hints'), true)
+      assert.deepEqual(await rig(() => rig.said), [])
+    }
+  )
+  await scene(
+    '처음 만든 문서 위에 고치는 법을 한 번만 알린다',
+    {works: [work('main'), work('첫째', {messages: talk(2), documents: [file('안내.hwpx')]})]},
+    async ({page, open}) => {
+      await open('첫째')
+      assert.equal(await page.isVisible('#edithint'), true)
+      await page.click('#edithint button')
+      assert.equal(await page.isVisible('#edithint'), false)
+      await open('main')
+      await open('첫째')
+      assert.equal(await page.isVisible('#edithint'), false)
+    }
+  )
+  await scene(
+    'AI 상태를 읽는 동안 쓴 글이 남는다',
+    {works: [work('main'), work('첫째', {messages: talk(2)})], waits: {ais: []}},
+    async ({page, rig, wait}) => {
+      assert.equal(await page.isVisible('#board'), true)
+      await page.fill('#input', '계획서 만들어 줘')
+      await rig(() => {
+        for (const go of rig.waits.ais.splice(0)) go()
+        delete rig.waits.ais
+      })
+      await wait(150)
+      assert.equal(await page.inputValue('#input'), '계획서 만들어 줘')
+      assert.equal(await page.isVisible('#board'), true)
+      assert.equal(await page.isVisible('#connect'), false)
+    }
+  )
   const own = {id: 'custom:athena', name: '직접 넣는 주소', kind: 'address', model: '', address: '', ask: 'need'}
   await scene(
     '연결하지 못한 까닭은 알림 없이 그 자리에 쉬운 말로 보이고, 받은 글은 접어 둔다',
@@ -7855,9 +8266,9 @@ try {
     },
     async ({page, wait}) => {
       await page.click('#new')
-      await page.click('#attach')
+      await attach(page)
       await wait(400)
-      await page.locator('#files button:has-text("확인")').nth(2).click()
+      await page.locator('#files .mask-review').nth(2).click()
       assert.ok(
         await page.locator('dialog.check[open] h3:has-text("다.txt")').evaluate(node => {
           const box = node.closest('.body').getBoundingClientRect()
@@ -7892,7 +8303,7 @@ try {
       const [notice, bells] = await page.evaluate(() =>
         ['#notice', '#bells'].map(s => document.querySelector(s).getBoundingClientRect())
       )
-      assert.ok(notice.height && notice.bottom <= bells.bottom, `${notice.bottom}, ${bells.bottom}`)
+      assert.ok(notice.height && notice.bottom <= bells.bottom + 1, `${notice.bottom}, ${bells.bottom}`)
       await page.keyboard.press('Escape')
       await rig(() => document.getElementById('later').click())
       await wait(80)
@@ -8235,14 +8646,14 @@ try {
       // 마우스로 열면 초점을 옮기지 않는다
       await page.click('#new')
       await page.fill('#input', '맡길 말')
-      await page.click('#shelfpick')
+      await attach(page, '#shelfpick')
       await wait(50)
-      assert.equal(await rig(() => document.activeElement.id), 'shelfpick')
-      await page.click('#shelfpick')
+      assert.equal(await rig(() => document.activeElement.id), 'put')
+      await page.keyboard.press('Escape')
       assert.equal(await page.isVisible('#shelfmenu'), false)
       const at = () => rig(() => [...document.querySelectorAll('#shelfmenu input')].indexOf(document.activeElement))
-      await page.focus('#shelfpick')
-      await page.keyboard.press('Enter')
+      await page.focus('#put')
+      for (const key of ['Enter', 'ArrowUp', 'Enter']) await page.keyboard.press(key)
       await wait(50)
       assert.equal(await at(), 0)
       await page.keyboard.press('Space')
@@ -8357,7 +8768,7 @@ try {
   )
   await scene(
     '두 번 누르면 첫 단추만 눌리고, 같은 단추를 이어 누르는 것은 모두 받는다',
-    {works: [work('main'), work('첫째', {documents: [file('안내.hwpx')]})]},
+    {works: [work('main'), work('첫째', {messages: talk(2), documents: [file('안내.hwpx')]})]},
     async ({page, open, rig, wait}) => {
       const press = async (selector, n) => {
         const b = await page.locator(selector).boundingBox()
@@ -8368,13 +8779,14 @@ try {
           await wait(60)
         }
       }
-      const pressed = () => page.locator('#kits [aria-pressed=true]').allInnerTexts()
+      const pressed = () => page.locator('#kits [aria-pressed=true]').allTextContents()
       await open('첫째')
       for (const [kit, name] of [
         ['__mine__', '브라우저'],
         ['__files__', '파일'],
         ['__term__', '터미널']
       ]) {
+        await page.click('#kitopen')
         await press(`[data-kit=${kit}]`, 2)
         assert.deepEqual(await pressed(), [name])
         await press('#kits .shut', 2)

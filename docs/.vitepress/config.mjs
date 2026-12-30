@@ -52,7 +52,7 @@ export default defineConfig({
           {text: '오늘과 학교 일정', link: '/오늘과-학교-일정'},
           {text: '예약한 일', link: '/예약한-일'},
           {text: '내 도구', link: '/내-도구'},
-          {text: '배운 것과 에이전트', link: '/배운-것'}
+          {text: '기억한 것과 에이전트', link: '/배운-것'}
         ]
       },
       {

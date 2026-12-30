@@ -562,8 +562,14 @@ export function start() {
       hint()
     }
   }
-  $('attach').onclick = () => add(call('pick'))
-  $('attachfolder').onclick = () => add(call('pickFolder'))
+  // 넣은 뒤 바로 말을 적을 수 있게 입력칸으로 간다. 그사이 다른 곳을 눌렀으면 그대로 둔다
+  const bring = async what => {
+    const from = document.activeElement
+    const got = await add(call(what))
+    if (got?.length && [from, $('put'), document.body].includes(document.activeElement)) $('input').focus()
+  }
+  $('attach').onclick = () => bring('pick')
+  $('attachfolder').onclick = () => bring('pickFolder')
   picks = picker({
     input: $('input'),
     box: $('picks'),
@@ -602,7 +608,7 @@ export function start() {
               folderRow(),
               ...($('ask').hidden
                 ? []
-                : [{name: '진행 방식 고르기', about: $('ask').textContent, run: () => $('ask').click()}])
+                : [{name: '진행 방식 고르기', about: $('ask').title, run: () => $('ask').click()}])
             ]
           },
           ...taught.map(([title, list]) => ({

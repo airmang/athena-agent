@@ -325,6 +325,14 @@ test('켠 메인은 끈 일에 이름을 넘기지 않고, 그 결과는 가려�
     out.old = await works
       .asks('main', {do: 'tell', work: work.id, text: `${of('박서윤')} 학생 이야기를 넣어 줘`})
       .catch(e => e.message)
+    // 이미 오간 이름 옆에 다른 이름의 표시를 띄어 적어도 실명으로 바뀌어 넘어가지 않는다
+    out.loose = await works
+      .asks('main', {
+        do: 'tell',
+        work: work.id,
+        text: `${of('박서윤')} 학생과 ${of('김민준').replace(/\d/, ' $&')} 이야기`
+      })
+      .catch(e => e.message)
     out.table = await works.asks('main', {do: 'past'}).catch(e => e.message) // 켠 메인에는 일의 도구가 없다
     return '시켰습니다.'
   }
@@ -333,6 +341,7 @@ test('켠 메인은 끈 일에 이름을 넘기지 않고, 그 결과는 가려�
   assert.match(out.new, /넘기지 않는다/)
   assert.match(out.file, /넘기지 않는다/)
   assert.match(out.old, /시켰다/)
+  assert.match(out.loose, /넘기지 않는다/)
   assert.match(out.table, /할 수 없는 요청/)
   assert.ok(!works.told[work.id].some(p => /김민준|최가을/.test(p)))
   works.answer = async () => {

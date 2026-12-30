@@ -489,7 +489,7 @@ def _decide(tool_name="", args=None, session_id="", conversation_id="", **more):
         if not free and any(o.get("action") == "remove" and _ruled(str(o.get("old_text") or "")) for o in steps):
             return {
                 "action": "block",
-                "message": "빼지 않았다. 교사가 저장한 학교 규칙이다. app_read로 배운 것의 번호를 보고 app_change로 지우면 앱이 교사에게 묻는다.",
+                "message": "빼지 않았다. 교사가 저장한 학교 규칙이다. app_read로 기억한 것의 번호를 보고 app_change로 지우면 앱이 교사에게 묻는다.",
             }
         # 배우는 동안 헤르메스는 빼는 것이 섞이면 모두 승인 대기에 넣는데, 앱에는 그것을 승인할 곳이 없어 함께 보낸 새
         # 기억까지 사라진다.
@@ -553,7 +553,7 @@ def _decide(tool_name="", args=None, session_id="", conversation_id="", **more):
     ):
         return {
             "action": "block",
-            "message": "지우지 않았다. 스킬을 지우는 것은 app_read로 배운 것의 번호를 보고 app_change로 하면 앱이 교사에게 묻는다.",
+            "message": "지우지 않았다. 스킬을 지우는 것은 app_read로 기억한 것의 번호를 보고 app_change로 하면 앱이 교사에게 묻는다.",
         }
     elif TAGGED.search("".join(_texts(args))):
         return {

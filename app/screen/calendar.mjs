@@ -35,6 +35,11 @@ let monthsAway = 0
 let received = 0
 let searched = 0
 export const gradesOf = event => `${event.grades.join(', ')}학년`
+const shortWhen = at => {
+  const d = new Date(at)
+  const p = n => String(n).padStart(2, '0')
+  return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
 export function drawCalendar() {
   const box = $('calendar')
   const [form, trouble, list, change] = ['form', '.trouble', '.list', '.folder'].map(s => box.querySelector(s))
@@ -49,7 +54,7 @@ export function drawCalendar() {
     : shown && !year.events.length
       ? `나이스에 올라온 ${year.school.name}의 일정이 아직 없습니다. ${when(year.at)}에 확인했습니다.`
       : shown
-        ? `나이스에서 ${when(year.at)}에 받은 ${year.school.name}의 일정입니다. 아테나도 이 일정을 보고, 정한 날짜가 겹치면 알려 드립니다.`
+        ? `${year.school.name} 일정\n(${shortWhen(year.at)} 기준)`
         : '나이스에 올라온 우리 학교 일정을 받아 옵니다. 아테나도 이 일정을 보고 일합니다.'
   form.hidden = !asking
   $('neis').required = !year?.key || year.kind === 'key'
@@ -71,6 +76,10 @@ export function drawCalendar() {
   }
   change.hidden = !year?.school
   change.textContent = asking ? '바꾸지 않기' : '학교 바꾸기'
+  change.title = change.textContent
+  change.ariaLabel = change.textContent
+  change.classList.toggle('icon-school', !asking)
+  change.classList.toggle('icon-close', asking)
   box.querySelector('header').hidden = !shown && !(asking && schools)
   for (const button of months) button.hidden = !shown
   table.hidden = !shown

@@ -32,8 +32,14 @@ def work(tmp_path):
 
     class App(BaseHTTPRequestHandler):
         def do_POST(self):
-            asked.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-            body = json.dumps({"ok": "학교 양식에도 넣었다."}).encode()
+            ask = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if ask["do"] == "kit":
+                asked.append(ask)
+            answers = {
+                "kit": "학교 양식에도 넣었다.",
+                "kit_name": "가온고-출장" if ask["path"] == "[학생1]-출장" else "",
+            }
+            body = json.dumps({"ok": answers[ask["do"]]}).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -79,6 +85,7 @@ def form(path: Path, title: str = "출장 신청서") -> None:
 def test_등록한_서식은_칸이_다_맞으면_학교_양식에_넣고_시험지_양식과_이름을_나눠_쓴다(work):
     folder, call, asked = work
     form(folder / "자료" / "출장 신청서.hwpx")
+    (folder / "작업" / "원고.md").write_text("1. 물음\n", encoding="utf-8")
     form(folder / "양식" / "가정통신문.hwpx")
     kit = {
         "이름": "가온고-출장",
@@ -91,6 +98,15 @@ def test_등록한_서식은_칸이_다_맞으면_학교_양식에_넣고_시험
         ["exam_kit_write", {"name": "가온고-출장", "file": "kit.json", "content": '{"boxes": {}, "form": {}}'}],
         ["exam_kit_write", {"name": "가온고-출장", "file": "habits.json", "content": "{}"}],
         ["exam_kit_write", {"name": "가온고-출장", "file": "kit.json", "content": json.dumps(kit, ensure_ascii=False)}],
+        ["exam_build", {"manuscript": "작업/원고.md", "kit": "[학생1]-출장"}],  # 양식 이름의 말이 가려진 채로 불렀다
+        ["exam_build", {"manuscript": "작업/원고.md", "kit": "[학생2]-출장"}],
+        [
+            "exam_kit_write",
+            {"name": "[학생1]-출장", "file": "kit.json", "content": json.dumps(kit, ensure_ascii=False)},
+        ],
+        ["exam_kit_draft", {"form_file": "자료/출장 신청서.hwpx", "name": "[학생1]-출장"}],
+        ["form_register", {"form_file": "자료/출장 신청서.hwpx", "kit": "[학생1]-출장"}],
+        ["form_check_mapping", {"kit": "[학생1]-출장"}],
     )
     assert (
         out[0]["상태"] == "완성"
@@ -99,6 +115,13 @@ def test_등록한_서식은_칸이_다_맞으면_학교_양식에_넣고_시험
         and "오류" in out[3]
         and "오류" in out[4]
         and "오류" not in out[5]
+        and "[학생1]" not in json.dumps(out[6], ensure_ascii=False)
+        and "[학생2]-출장" in out[7]["안내"]
+        # 새로 짓는 이름, 설정을 쓰는 이름, 작업 폴더에 남는 이름은 되돌리지 않는다
+        and "오류" in out[8]
+        and all("가린 표시" in o["안내"] for o in out[9:11])
+        and out[11].get("상태") != "완성"
+        and "가온고-출장" not in json.dumps(out[8:], ensure_ascii=False)
     )
     assert not asked  # 덜 맞춘 서식은 학교 양식에 넣어 달라고 하지 않는다
     out = call(

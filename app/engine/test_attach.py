@@ -4,6 +4,7 @@ import base64
 from datetime import date
 import json
 from pathlib import Path, PureWindowsPath
+import re
 import shutil
 import sys
 import tomllib
@@ -927,3 +928,313 @@ def test_hancell_and_old_excel_are_masked_as_xlsx(tmp_path):
         assert {p.name: p.read_bytes() for p in folder.iterdir() if p.is_file()} == before
     finally:
         room.guard.close()
+
+
+def photo(
+    path, lines=("담임 김민준 선생님께 드립니다", "연락처 010-3482-1907 입니다", "학생 이서연 조퇴 부탁드려요"), **more
+):
+    from PIL import ImageDraw, ImageFont
+
+    image = Image.new("RGB", (900, 90 * len(lines) + 60), "white")
+    font = ImageFont.truetype(str(Path(__file__).parents[1] / "fonts" / "Pretendard-SemiBold.woff2"), 34)
+    for n, line in enumerate(lines):
+        ImageDraw.Draw(image).text((60, 40 + n * 90), line, "black", font)
+    image.save(path, **more)
+    return image
+
+
+def asked(tool, path):
+    return {
+        "hook_event_name": "PreToolUse",
+        "tool_name": tool,
+        "tool_input": {"file_path" if tool == "Read" else "path": str(path)},
+    }
+
+
+def carried(raw, kind="image/png"):
+    """앱이 그림을 실어 보내는 두 가지 꼴. Claude Code와 Codex."""
+    code = base64.b64encode(raw).decode()
+    return (
+        {"messages": [{"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": kind, "data": code}}]}]}]},
+        {"input": [{"type": "function_call_output", "call_id": "c", "output": [
+            {"type": "input_image", "image_url": f"data:{kind};base64,{code}"}]}]},
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("name", ["김민준 결석계.png", "김민준 결석계.jpg"])
+def test_사진은_표시로_바꾼_것만_AI에_간다(tmp_path, name):
+    import scan
+
+    folder = tmp_path / "자료"
+    folder.mkdir()
+    photo(folder / name)
+    room = Room(folder, tmp_path / "home", "시험")
+    try:
+        assert room.bring() == (1, [])
+        assert name in room.report()  # 얼굴과 손글씨는 가리지 못한다고 알린다
+        [placed] = room.files()
+        assert "민준" not in placed.name and placed.suffix in (".png", ".jpg")
+        text = scan.look(str(placed))[0]["text"]
+        assert not re.search("민준|서연|3482|1907", text) and "[전화1]" in text and "조퇴" in text, text
+        for tool in ("Read", "view_image"):
+            assert room.answer(asked(tool, placed)) == {}
+        for body in carried(placed.read_bytes()):
+            assert room.gate(body) == body
+        # 원본과, 놓은 뒤에 달라진 그림은 가지 않는다
+        for raw in ((folder / name).read_bytes(), placed.read_bytes() + b"x"):
+            for body in carried(raw):
+                assert base64.b64encode(raw).decode() not in json.dumps(room.gate(body))
+        placed.write_bytes((folder / name).read_bytes())
+        for tool in ("Read", "view_image"):
+            assert room.answer(asked(tool, placed))["hookSpecificOutput"]["permissionDecision"] == "deny"
+    finally:
+        room.guard.close()
+
+
+def test_사진_부품을_깔지_않았으면_사진을_넣지_않고_알린다(tmp_path, monkeypatch):
+    folder = tmp_path / "자료"
+    folder.mkdir()
+    photo(folder / "쪽지.png")
+    (folder / "글.txt").write_text("김민준 상담", encoding="utf-8")
+    room = Room(folder, tmp_path / "home", "시험")
+    try:
+        assert room.bring() == (2, [])
+        [placed] = [path.read_bytes() for path in room.files() if path.suffix == ".png"]
+        room.report()
+        monkeypatch.setattr("room.photo_parts", lambda: False)  # 사진용으로 깔았다가 기본으로 다시 깐 때
+        count, [skipped] = room.bring()
+        assert count == 0 and skipped == "쪽지.png (사진용으로 깔아야 넣습니다)"
+        told = room.report()
+        assert [path.suffix for path in room.files()] == [".txt"] and "그대로 보입니다" not in told
+        assert "uv tool install --reinstall" in told and "[photo]" in told  # 까는 명령을 그대로 알린다
+        for body in carried(placed):  # 이어 연 대화에 남은 사진도 가지 않는다
+            assert base64.b64encode(placed).decode() not in json.dumps(room.gate(body))
+    finally:
+        room.guard.close()
+
+
+def test_늦게_안_이름은_놓은_사진에서도_가린다(tmp_path):
+    import scan
+
+    folder = tmp_path / "자료"
+    folder.mkdir()
+    photo(folder / "쪽지.png", ["도서관 자리는 솔바람 옆입니다", "내일까지 정리해 주세요"])
+    room = Room(folder, tmp_path / "home", "시험")
+    try:
+        room.bring()
+        [placed] = room.files()
+        old = placed.read_bytes()
+        assert "솔바람" in scan.look(str(placed))[0]["text"]
+        room.hide(["솔바람"])
+        # 이미 대화에 든 그림도 다음 요청부터는 빠진다
+        for body in carried(old):
+            assert base64.b64encode(old).decode() not in json.dumps(room.gate(body))
+        room.reapply()
+        [placed] = room.files()
+        assert "솔바람" not in scan.look(str(placed))[0]["text"]
+        for body in carried(placed.read_bytes()):
+            assert room.gate(body) == body
+        assert room.collect() == [] and not (folder / "AI 결과").exists()
+    finally:
+        room.guard.close()
+
+
+def test_그림으로_줄_수_없는_사진은_읽은_글만_놓는다(tmp_path, monkeypatch):
+    """여러 쪽을 담은 tiff와, 표시를 적지 못한 사진."""
+    import scan
+
+    folder = tmp_path / "자료"
+    folder.mkdir()
+    pages = [photo(tmp_path / f"{n}.png", [f"{n}쪽 학생 이서연 결석"]).copy() for n in (1, 2)]
+    pages[0].save(folder / "묶음.tif", save_all=True, append_images=pages[1:])
+    photo(folder / "한 장.png")
+
+    def broken(*args):
+        raise ValueError("맞추지 못했다")
+
+    monkeypatch.setattr(scan, "show", broken)
+    room = Room(folder, tmp_path / "home", "시험")
+    try:
+        assert room.bring() == (2, [])
+        assert [p.name for p in room.files()] == ["묶음.tif.md", "한 장.png.md"]
+        texts = [p.read_text(encoding="utf-8") for p in room.files()]
+        assert "2쪽" in texts[0] and "조퇴" in texts[1]
+        assert not any(re.search("민준|서연|3482", text) for text in texts), texts
+    finally:
+        room.guard.close()
+
+
+def test_다시_열어도_그대로인_사진은_새로_읽지_않는다(tmp_path, monkeypatch):
+    import scan
+
+    folder = tmp_path / "자료"
+    folder.mkdir()
+    photo(folder / "쪽지.png")
+    room = Room(folder, tmp_path / "home", "시험")
+    room.bring()
+    [placed] = room.files()
+    room.guard.close()
+    monkeypatch.setattr(scan, "look", None)
+    room = Room(folder, tmp_path / "home", "시험")
+    try:
+        assert room.bring() == (0, [])
+        for body in carried(placed.read_bytes()):  # 이어서 여는 대화에 든 그림
+            assert room.gate(body) == body
+    finally:
+        room.guard.close()
+
+
+def test_놓은_사진은_앱이_다시_적지_않을_만큼_작다(tmp_path):
+    """Claude Code는 큰 그림을 다시 적어 보낸다. 그러면 우리가 놓은 것인지 알 수 없어 문이 막는다."""
+    import random
+
+    folder = tmp_path / "자료"
+    folder.mkdir()
+    image = photo(tmp_path / "a.png").resize((3000, 1100))
+    noise = Image.frombytes("RGB", (3000, 1100), random.Random(1).randbytes(3000 * 1100 * 3))
+    Image.blend(image, noise, 0.3).save(folder / "거친 사진.jpg", quality=95)
+    room = Room(folder, tmp_path / "home", "시험")
+    try:
+        room.bring()
+        [placed] = room.files()
+        assert placed.suffix == ".jpg" and placed.stat().st_size < 500_000 and max(Image.open(placed).size) <= 2000
+        for body in carried(placed.read_bytes(), "image/jpeg"):
+            assert room.gate(body) == body
+    finally:
+        room.guard.close()
+
+
+def test_읽는_사이에_바뀐_사진은_새_사진으로_그리지_않는다(tmp_path, monkeypatch):
+    import scan
+
+    folder = tmp_path / "자료"
+    folder.mkdir()
+    photo(folder / "쪽지.png", ["도서관 자리 안내", "내일까지 정리해 주세요"])
+    room = Room(folder, tmp_path / "home", "시험")
+    copies = room.copies
+
+    def swapped(*args, **more):
+        photo(folder / "쪽지.png")
+        return copies(*args, **more)
+
+    monkeypatch.setattr(room, "copies", swapped)
+    try:
+        room.bring()
+        [placed] = room.files()
+        assert "도서관" in scan.look(str(placed))[0]["text"]
+    finally:
+        room.guard.close()
+
+
+def test_명단이_바뀌면_지난_대화의_옛_사진은_보내지_않는다(tmp_path):
+    folder = tmp_path / "자료"
+    folder.mkdir()
+    photo(folder / "쪽지.png", ["도서관 자리는 솔바람 옆입니다", "내일까지 정리해 주세요"])
+    room = Room(folder, tmp_path / "home", "시험")
+    room.bring()
+    old = room.files()[0].read_bytes()
+    room.guard.close()
+    (folder / "쪽지.png").unlink()
+    (tmp_path / "명단.csv").write_text("이름\n솔바람\n", encoding="utf-8")
+    room = Room(folder, tmp_path / "home", "시험")
+    try:
+        room.learn(tmp_path / "명단.csv")
+        room.bring()
+        for body in carried(old):
+            assert base64.b64encode(old).decode() not in json.dumps(room.gate(body))
+    finally:
+        room.guard.close()
+
+
+def test_다시_가리는_사이에_고친_사진은_잃지_않는다(tmp_path, monkeypatch):
+    folder = tmp_path / "자료"
+    folder.mkdir()
+    photo(folder / "쪽지.png", ["도서관 자리는 솔바람 옆입니다", "내일까지 정리해 주세요"])
+    room = Room(folder, tmp_path / "home", "시험")
+    try:
+        room.bring()
+        [placed] = room.files()
+        made = placed.read_bytes() + b"AI"
+        untouched = room.untouched
+
+        def late(path):
+            same = untouched(path)
+            placed.write_bytes(made)
+            return same
+
+        monkeypatch.setattr(room, "untouched", late)
+        room.hide(["솔바람"])
+        room.reapply()
+        room.collect()
+        assert made in [p.read_bytes() for p in tmp_path.rglob("*.png")]
+    finally:
+        room.guard.close()
+
+
+def test_사진이_있으면_얼굴은_그대로_보인다고_보내기_전에_알린다(tmp_path):
+    folder = tmp_path / "자료"
+    folder.mkdir()
+    photo(folder / "쪽지.png")
+    for _ in range(2):  # 다시 열어도 알린다
+        room = Room(folder, tmp_path / "home", "시험")
+        try:
+            room.bring()
+            first = say(room, "사진을 봐 줘")
+            assert "얼굴" in first["systemMessage"] and "decision" not in first
+            assert "얼굴" not in str(say(room, "고마워"))
+        finally:
+            room.guard.close()
+    room = Room(folder, tmp_path / "home", "시험")
+    try:
+        room.bring()
+        stopped = say(room, "김민준 학생 사진을 봐 줘")
+        assert "얼굴" in stopped["reason"] and "[교사1]" in stopped["reason"]
+    finally:
+        room.guard.close()
+
+
+def test_사진을_치운_자리에_바로_저장한_것도_잃지_않는다(tmp_path, monkeypatch):
+    folder = tmp_path / "자료"
+    folder.mkdir()
+    photo(folder / "쪽지.png", ["도서관 자리는 솔바람 옆입니다", "내일까지 정리해 주세요"])
+    room = Room(folder, tmp_path / "home", "시험")
+    try:
+        room.bring()
+        [placed] = room.files()
+        made = placed.read_bytes() + b"AI"
+        unlink = Path.unlink
+
+        def busy(path, *args, **more):
+            if path.name == "빼는 사진":
+                placed.write_bytes(made)
+            unlink(path, *args, **more)
+
+        monkeypatch.setattr(Path, "unlink", busy)
+        room.hide(["솔바람"])
+        room.reapply()
+        monkeypatch.undo()
+        room.collect()
+        assert (folder / "AI 결과/쪽지.png").read_bytes() == made
+    finally:
+        room.guard.close()
+
+
+def test_첫_말을_멈춰도_사진_알림은_다음_말에_나온다(tmp_path):
+    folder = tmp_path / "자료"
+    folder.mkdir()
+    photo(folder / "쪽지.png")
+    room = Room(folder, tmp_path / "home", "시험")
+    try:
+        room.bring()
+        event = {"hook_event_name": "UserPromptSubmit", "prompt": "사진을 봐 줘"}
+        gone = iter([False])
+        room.answer(event, lambda: next(gone, True))  # 가리는 도중에 Esc로 멈췄다
+        assert "얼굴" in room.answer(event)["systemMessage"]
+    finally:
+        room.guard.close()
+
+
+def test_없는_사진을_열면_앱이_없다고_답하게_둔다(room):
+    assert room.answer(asked("Read", room.work / "없는 사진.png")) == {}

@@ -103,6 +103,12 @@ export const GROUPS = {
     }
   },
   행정: {
+    'ai-guide': {
+      name: 'AI 활용 지침',
+      about: '교육부의 학교 생성형 AI 활용 가이드에서 찾아 쪽수와 함께 답합니다. 수행평가의 AI 활용 안내문도 씁니다.',
+      needs: '궁금한 것, 있으면 학교나 교육청의 지침',
+      say: '교육부 AI 가이드에서 찾아 줘. 궁금한 것은 '
+    },
     gian: {
       name: '기안문',
       about: '에듀파인에 붙여 넣을 제목과 본문을 씁니다.',
@@ -183,8 +189,17 @@ export const GROUPS = {
 const INSIDE = ['hwpx-school', 'setuk-style']
 const known = Object.values(GROUPS).reduce((all, group) => Object.assign(all, group), {})
 export const nameOf = id => known[id]?.name
-// 빈 화면에 보이는 본보기. 묶음마다 하나씩, 날마다 다음 것으로 바꾼다. 사안 처리처럼 무거운 것은 본보기로 내지 않는다.
-const HEAVY = ['school-violence', 'teacher-rights']
+// 빈 화면에 보이는 본보기. 묶음마다 하나씩, 날마다 다음 것으로 바꾼다. 상담, 성적, 평가처럼 교육부 가이드(16쪽)가 외부 AI에서
+// 다루지 않는 것을 원칙으로 하는 학생 기록은 먼저 권하지 않는다.
+const HEAVY = [
+  'setuk',
+  'record-writing',
+  'grading',
+  'counseling',
+  'attendance-papers',
+  'school-violence',
+  'teacher-rights'
+]
 export function examples(now = new Date()) {
   const days = Math.floor((now - now.getTimezoneOffset() * 60000) / 864e5)
   return Object.values(GROUPS).map(group => {

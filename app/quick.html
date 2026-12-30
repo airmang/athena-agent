@@ -11,11 +11,13 @@
 * { box-sizing: border-box; }
 :root { color-scheme: light; --bg: #fcfbf8; --surface: #ffffff; --ink: #181715; --soft: #5d5a55; --brand: #1c1b19; --beam: #b87b1a; --fail: #855913; --red: #b5342a; --line: rgba(24,22,20,.14); --hover: rgba(24,22,20,.06); --shadow: 0 2px 8px rgba(24,22,20,.04); }
 /* 고른 색 테마. 값은 style.css와 같다 */
+[data-theme="blue"] { --bg: #ffffff; --surface: #ffffff; --ink: #19232b; --soft: #52616b; --brand: #17638f; --beam: #1b75a8; --fail: #8a5a0f; --red: #c0374b; }
 [data-theme="oxblood"] { --bg: #fcfbfa; --surface: #ffffff; --ink: #1d1719; --soft: #63575b; --brand: #5c2234; --beam: #c28528; }
 [data-theme="clay"] { --bg: #fcfaf6; --surface: #ffffff; --ink: #1f1a17; --soft: #665c55; --brand: #9a472a; --beam: #c48422; }
 [data-theme="aubergine"] { --bg: #fcfbfd; --surface: #ffffff; --ink: #1a171f; --soft: #5d5768; --brand: #3c294f; --beam: #c48924; }
 @media (prefers-color-scheme: dark) {
   :root { color-scheme: dark; --bg: #1a1917; --surface: #23211e; --ink: #f0ede6; --soft: #a8a39a; --brand: #eae5da; --beam: #dfb04c; --fail: var(--beam); --red: #f07067; --line: rgba(255,250,240,.14); --hover: rgba(255,250,240,.08); --shadow: 0 4px 16px rgba(0,0,0,.35); }
+  [data-theme="blue"] { --bg: #1a242c; --surface: #242f38; --ink: #eef4f8; --soft: #b9c8d2; --brand: #8bcaf0; --beam: #8bcaf0; --fail: #dfb04c; --red: #f28495; }
   [data-theme="oxblood"] { --bg: #1c1518; --surface: #261d21; --ink: #f2eaec; --soft: #bbaab0; --brand: #e38da6; --beam: #e2b254; }
   [data-theme="clay"] { --bg: #1d1815; --surface: #27201c; --ink: #f2ece6; --soft: #bcada3; --brand: #e48d68; --beam: #e3b04a; }
   [data-theme="aubergine"] { --bg: #1a1720; --surface: #24202c; --ink: #eeeaf5; --soft: #b5acc4; --brand: #bea3e6; --beam: #e2b24e; }
@@ -26,7 +28,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; } [hidden] { display:
 #all { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
 header small { font-size: 12.5px; color: var(--soft); }
-label { font-family: 'Hahmlet', serif; font-size: 15px; font-weight: 600; color: var(--brand); }
+label { font-family: 'Pretendard', 'Malgun Gothic', sans-serif; font-size: 15px; font-weight: 600; color: var(--brand); }
 textarea { display: block; width: 100%; min-height: 58px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: inherit; font: inherit; resize: none; box-shadow: var(--shadow); }
 textarea::placeholder { color: var(--soft); opacity: 1; }
 textarea:focus-visible, button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }

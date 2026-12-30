@@ -97,7 +97,7 @@ FAMILY = r"보호자|학부모|어머니|아버지|모친|부친|친권자"
 STRICT = re.compile(
     r"^(?:성명|이름|학생명|학생성명|학생이름|교사명|교사성명|보호자명|보호자성명|보호자이름|보호자성함|학부모명|학부모성명|학부모성함|성함|학생성함|피해학생|가해학생|관련학생|목격학생|신고학생|대상학생|수상자|내담자|참가자명?)$"
 )
-LOOSE = re.compile(
+ROLE_HEAD = re.compile(
     r"^(?:신고자|담임|담임교사|담당|담당자|담당교사|작성자|상담자|상담교사|지도교사|인솔교사|인솔자|보호자|학부모|학생)$"
 )
 # 비밀번호라고 적은 말. '**비밀번호:** '나 '"password": '처럼 꾸미는 부호가 낄 수 있다
@@ -145,6 +145,13 @@ NAME_HEAD = re.compile(
 # 사람의 이름만 적는 열. '맡은 학생'처럼 꾸미는 말이 앞에 붙어도 본다
 NAME_COLUMN = re.compile(r"(?:학생명?|이름|성명|성함)$")
 THING = re.compile(r"학교|기관|단체|행사|책|도서|과목|강좌|동아리|^상이름")  # 사람이 아닌 것의 이름
+
+
+def _person_head(key: str) -> bool:
+    """사람의 이름을 적는 칸의 제목인지"""
+    return bool(STRICT.match(key) or ROLE_HEAD.match(key) or NAME_HEAD.search(key) and not THING.search(key))
+
+
 _ID = r"(?!20\d\d(?:\s?학?년|\.\s?\d{1,2}\.))\d{4,12}(?!\d|[개명])"  # 2026학년도, 2026. 3. 2., 1000개는 번호가 아니다
 _AREA = r"(?:(?:[가-힣]{2,8}(?:특별시|광역시|특별자치시|특별자치도|도|시)|서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)\s+)?"
 # 번지 뒤의 건물과 동, 호
@@ -272,7 +279,7 @@ AFTER = r"(?=(?:임(?![가-힣])|쌤|샘|선생님|학생|어머니|아버지|�
 WHOLE = re.compile(BEFORE), re.compile(AFTER)
 CELL = r'(?:(?<![^,\t|\r\n"<>])|(?<=\| ))', r'(?= ?[,\t|\r\n"<>]|\Z)'  # 칸에 홀로 적힌 말
 SENSITIVE = re.compile(
-    r"학교폭력|학폭|가해\s?학생|피해\s?학생|상담|자해|자살|우울|ADHD|진단서|병명|투약|지병|정신과|건강기록|특수교육대상|가정폭력|이혼|사별|조손|한부모|가정\s?형편|아동학대|알레르기|알러지|천식|질환|복용|보건\s?기록|수급자|차상위|교육급여|장애(?:인|학생|등급|진단)|가출|임신",
+    r"학교폭력|학폭|가해\s?학생|피해\s?학생|상담|(?<![가-힣])자해|자살|우울|ADHD|진단서|병명|투약|지병|정신과|건강기록|특수교육대상|가정폭력|이혼|(?<![가-힣])사별|조손|한부모|가정\s?형편|아동학대|알레르기|알러지|천식|질환|복용|보건\s?기록|수급자|차상위|교육급여|장애(?:인|학생|등급|진단)|가출|임신",
     re.I,
 )
 
@@ -286,6 +293,11 @@ def _surname(word: str) -> int:
 
 def _looks_name(word: str) -> bool:
     return bool(re.fullmatch(r"[가-힣]{2,4}", word)) and 0 < _surname(word) < len(word) and word not in NOT_NAMES
+
+
+def _closed(letter: str) -> bool:
+    """받침이 있는지"""
+    return (ord(letter) - ord("가")) % 28 > 0
 
 
 def _common(word: str, among=None) -> bool:
@@ -306,13 +318,27 @@ def _figures() -> str:
     return gzip.decompress((ner.HERE / "figures.txt.gz").read_bytes()).decode()
 
 
+APART = "띄어 적기도 하는 이름"
+
+
+def _apart(names: list[tuple[str, str]]) -> str:
+    """(성, 이름)들을 '김민준'과 '김 민준'으로 찾는 규칙. '김민준이 서연이를'의 '이 서연'은 앞말의 끝과 이름이라 띄어 적은 것은 앞을 본다. 석 자부터인 이름만 받으므로 붙여 적은 것과 띄어 적은 것은 같은 자리에서 함께 맞지 않아, 따로 모아 적어도 차례가 달라지지 않는다."""
+    spaced = (
+        f"{last}[ \u00a0](?:{'|'.join(name for _, name in group)})"
+        for last, group in groupby(names, lambda name: name[0])
+    )
+    return f"{'|'.join(map(''.join, names))}|(?<![가-힣])(?:{'|'.join(spaced)})"
+
+
 def _branches(parts: list[tuple[str, str, str, str]], depth: int = 1) -> str:
     """긴 것부터 놓은 (원래 값, 앞에서 볼 것, 규칙, 뒤에서 볼 것)을 첫 글자가 같은 것끼리 묶는다. 묶지 않으면 글자마다 수천 개를 다 대 본다."""
     # 한글 이름은 성과 이름 사이를 띄기도 해서 첫 글자로만 묶는다
     if len(parts) < 8 or depth > 1 and "가" <= parts[0][0][0] <= "힣":
         # 앞뒤에서 볼 것이 같은 이웃은 한 번만 적는다. 이름마다 AFTER를 되풀이하면 규칙을 만드는 데만 몇 초가 걸린다
         return "|".join(
-            f"{before}(?:{'|'.join(part[2] for part in group)}){after}"
+            _apart([part[2] for part in group])
+            if before == APART
+            else f"{before}(?:{'|'.join(part[2] for part in group)}){after}"
             for (before, after), group in groupby(parts, lambda part: (part[1], part[3]))
         )
     groups: dict[str, list] = {}
@@ -377,6 +403,7 @@ class Book:
         self.keep: list[str] = []
         self.short: set[str] = set()  # keep에 둔 사람의 성을 뗀 이름. 보낼 때마다 다시 정한다
         self.seen: list[str] = []
+        self.stray: list[str] = []  # AI가 지어낸 표시. 답에 남아 있어, 뒤에 찾은 사람에게 주면 그 사람으로 읽힌다
         self.plain: set[str] = set()
         self.links: set[str] = set()  # 교사의 원본에 있던 링크의 지문
         self.coded: dict[str, str] = {}  # 퍼센트로 적혀 있어 풀어서 가린 링크. {가린 꼴: 원래 주소}
@@ -391,6 +418,7 @@ class Book:
             self.pairs, self.keep, self.seen = data["pairs"], data.get("keep", []), data.get("seen", [])
             self.plain, self.links = set(data.get("plain", [])), set(data.get("links", []))
             self.coded = data.get("coded", {})
+            self.stray = data.get("stray", [])
             self.exact = data.get("exact", "links" not in data)
             self.read, self.named = data.get("read", []), data.get("named", [])
         self.taken = ""
@@ -455,7 +483,10 @@ class Book:
                         n = _surname(p["real"]) or 1
                         if not p.get("given") and len(p["real"]) > 2:
                             # '김민준이 서연이를'의 '이 서연'은 앞말의 끝과 이름이다
-                            real = f"(?:{real}|(?<![가-힣]){real[:n]}[ \u00a0]{real[n:]})"
+                            if p.get("explicit") or p.get("cell") or p.get("called"):
+                                real = f"(?:{real}|(?<![가-힣]){real[:n]}[ \u00a0]{real[n:]})"
+                            else:  # 붙여 적은 것도 띄어 적은 것도 이름 그대로다. _branches가 함께 묶어 적는다
+                                before, real = APART, (real[:n], real[n:])
                         spots = [CELL] * bool(p.get("cell")) + [("(?<![가-힣])", f"(?={NICKED})")] * bool(
                             p.get("called")
                         )
@@ -594,7 +625,7 @@ class Book:
         """이번에 보내는 글이나 전에 본 자료에 글자 그대로 있는 표기인지."""
         if self._signs[0] is not self.taken:  # 값을 더할 때마다 자료를 처음부터 훑지 않게 표기만 한 번 뽑아 둔다
             self._signs = self.taken, set(re.findall(r"\[[^\[\]]*\]", self.taken))
-        return fake in (self._signs[1] if fake[0] == "[" else self.taken) or fake in self.seen
+        return fake in (self._signs[1] if fake[0] == "[" else self.taken) or fake in (*self.seen, *self.stray)
 
     def align(self, rows: list[str], before: int) -> None:
         """명단의 줄마다 이번에 찾은 학번에 그 학생의 차례를 준다. [학생3]의 학번은 되도록 [학번3]이 되어 헷갈리지 않는다."""
@@ -1015,6 +1046,7 @@ class Book:
                         "pairs": self.pairs,
                         "keep": self.keep,
                         "seen": self.seen,
+                        "stray": self.stray,
                         "plain": sorted(self.plain),
                         "links": sorted(self.links),
                         "coded": self.coded,
@@ -1983,8 +2015,12 @@ def _find_table(
     wordy = lambda key, most=14: not key or len(key) > most or re.search(r"\d{3}|@", key)
 
     def head(value):
+        return titled(str(value or ""))
+
+    @lru_cache(maxsize=None)  # 칸마다 여러 번 묻는다
+    def titled(value):
         key, end = clean(value), ""
-        if wordy(re.sub(r"\s", "", str(value or ""))):
+        if wordy(re.sub(r"\s", "", value)):
             # '집 주소를 적어 주세요(동, 호수까지)'처럼 적는 법까지 붙여 길어진 머리글은 그것을 떼고 끝말을 본다.
             # '개인정보 수집 항목(성명, 주소)'의 괄호 안은 그 열의 이름이 아니다
             key, end = (
@@ -1993,7 +2029,7 @@ def _find_table(
             )
         if wordy(key, 20 if end else 14):
             return None
-        if STRICT.match(key) or roman(key) or LOOSE.match(key) or NAME_HEAD.search(key) and not THING.search(key):
+        if roman(key) or _person_head(key):
             return "이름"
         return next(
             (kind for kind, pattern in HEADS.items() if re.search(f"(?:{pattern.pattern}){end}", key, pattern.flags)),
@@ -2460,13 +2496,22 @@ def _find_people(book: Book, names: ner.Names, whole: bool) -> None:
             CALLED.match(after),
             min((p for c, p in zip(word, names.chances[a:]) if c not in " \u00a0"), default=0),
         )
+        # '박서은 지각'의 '은'과 '박민아 지각'의 '아'는 조사나 부르는 말과 글자가 같아 모델이 끝 글자만 조금 낮게 본다. 친
+        # 말의 문턱은 앞의 두 글자로 잰다
+        tied = (
+            len(word) == 3
+            and _looks_name(word)
+            and word[2] in ("아" if _closed(word[1]) else "은을아이")
+            and sure >= SPACED_SURE
+            and f"\n{word}\n" not in _nouns()
+        )
         # "(봉시네)인데 봉시내가 맞아"처럼 아는 이름과 한 글자만 다른 이름을 나란히 친 것은 틀린 이름을 바로잡는 말이다.
         # 맞는 이름은 자료 어디에도 없어 여기서 놓치면 그대로 나간다
         said = next((names.text[s:e] for s, e in typed if s <= a < e), "")
         if (
             said
             and not called
-            and sure < TYPED_SURE
+            and (min(names.chances[a : a + 2]) if tied else sure) < TYPED_SURE
             and not (
                 len(word) > 2
                 and _looks_name(word)
@@ -2600,6 +2645,15 @@ def _find_people(book: Book, names: ner.Names, whole: bool) -> None:
             and not re.search(rf"(?<![가-힣]){word}(?!이)", names.text)
         ):
             word += "이"
+        # '김서은 지각, 김서아 조퇴'의 '은'과 '아'는 받침 없는 '서' 뒤라 조사일 수 없다. 이름의 끝이다. 떼면 두 학생이
+        # '김서' 한 사람이 된다. '강우이도록'의 '이'는 '이다'일 수 있어 떼어 둔다
+        if (
+            len(word) == 2
+            and _looks_name(word)
+            and not _closed(word[1])
+            and (end := re.match(rf"[은을아]{AFTER}", after))
+        ):
+            word += end[0]
         # 한 글자 말이 다른 곳에서 숫자 뒤에 붙어 나오면 '47명'의 '명' 같은 단위다
         if (
             _common(word)
@@ -2849,7 +2903,10 @@ def day(value):
 
 def sheets(data: bytes) -> tuple:
     """엑셀 문서와 시트마다의 표."""
-    book, saved = load_workbook(io.BytesIO(data)), load_workbook(io.BytesIO(data), data_only=True)
+    book = load_workbook(io.BytesIO(data))
+    # 저장된 계산값은 수식이 있을 때만 쓴다(filled). 큰 표를 한 번 더 여는 데 몇 초가 든다
+    counted = any(cell.data_type == "f" for sheet in book.worksheets for cell in sheet._cells.values())
+    saved = load_workbook(io.BytesIO(data), data_only=True) if counted else book
     return book, [_grid(sheet, saved[sheet.title]) for sheet in book.worksheets]
 
 
@@ -3466,8 +3523,13 @@ def convert(
     data = source.read_bytes() if data is None else data
     ext, plain = _kind(source.suffix.lower(), data), change
 
+    # 같은 칸을 견주고 바꾸고 나머지 글에서 또 보느라 여러 번 부른다. 주소는 바꿀 때마다 되돌릴 자리를 적으므로
+    # (Book._address) 부른 차례대로 다시 바꾼다
+    once = lru_cache(maxsize=None)(plain)
+
     def change(text):  # 맥에서 온 문서에는 자모로 풀린 이름이 있다. 모아서 견주고, 바꿀 것이 없으면 적힌 대로 둔다
-        made = plain(whole := compose(text))
+        whole = compose(text)
+        made = (plain if "%" in whole else once)(whole)
         return text if made == whole else made
 
     if ext == ".json":
@@ -3856,6 +3918,22 @@ def mask_name(book: Book, stem: str) -> str:
     return made if (whole := book.mask(spaced)) == spaced else whole
 
 
+def _signed(texts, tables, words) -> set[str]:
+    """words 가운데 이름표("성명: 한결") 뒤나 표의 이름 칸에 있는 말. 자료 이름의 "한결"은 이름이 아니라고 했어도 여기서는 사람이다."""
+    words, plain = {*words}, lambda value: re.sub(r"\s|\(.*?\)|[*※:：]+$", "", str(value if value is not None else ""))
+    head = lambda title: _person_head(title) or NAME_COLUMN.search(title) and not THING.search(title)
+    found = {m[1] for text in texts for line in text.split("\n") for m in LABEL.finditer(line)} if words else set()
+    for grid in tables if words else ():
+        for r, row in enumerate(grid):
+            for c, cell in enumerate(row):
+                inside = words & {*map(plain, re.split(r"[,，、/·\n]", str(cell if cell is not None else "")))}
+                if inside and (
+                    c and head(plain(row[c - 1])) or any(c < len(above) and head(plain(above[c])) for above in grid[:r])
+                ):
+                    found |= inside
+    return found & words
+
+
 def _everywhere(path: Path) -> str:
     """글맵시, 수식, 덧말, 개체 이름처럼 extract가 읽지 않는 자리까지 문서의 XML에 적힌 한글. 명단의 이름과만 견준다. 크기나 자리와 가를 수 없는 수는 뺀다."""
     if path.suffix.lower() not in OFFICE:
@@ -3886,6 +3964,7 @@ def _discover(
     rescan=False,
     marked=False,
     relisted=False,
+    titles=(),
 ):
     had = len(book.pairs)
     everything = [
@@ -3899,7 +3978,9 @@ def _discover(
         whole += "\n" + "\n".join(_decoded(m[0]) for m in PERCENT.finditer(whole) if "%" in m[0])
     book.taken = re.sub(r"[ \u00a0]", "", whole)
     book.note(whole, not marked)
-    refused = choices(book, hide, free, others, listed_words)
+    titles = [word.strip() for word in titles if word not in free]
+    signed = _signed(everything, tables, titles)
+    refused = choices(book, hide, [*free, *(w for w in titles if w not in signed)], others, {*listed_words, *signed})
     # 교사가 직접 알려 준 말. 이름만 부른 말도 같은 사람으로 잇게 찾기 전에 넣고, 교사와 보호자인지는 적힌 자리에서 본다
     for word in hide:
         roles = [
@@ -4015,6 +4096,7 @@ def _send(
     listed_words=(),
     marked: bool = False,
     hints: dict | None = None,
+    titles: list[str] = (),
 ) -> dict:
     """AI에게 보낼 글과 파일 사본을 만든다. files는 {path, name, folder}, placed는 AI 폴더에 이미 있는 파일.
     marked면 내준 표기는 그대로 둔다."""
@@ -4103,6 +4185,7 @@ def _send(
         rescan,
         marked,
         relisted,
+        titles,
     )
     known = len(book.pairs)
     given = [c for f, c in zip(files, contents) if not f.get("form")]
@@ -4134,9 +4217,9 @@ def _send(
     book.align(
         [" | ".join(str(v) for v in row if v not in (None, "")) for c in contents for grid in c[1] for row in grid], had
     )
-    # 교사가 직접 쓴 말은 이름이 없어도 본다. 말에 딸려 온 이미 살핀 글(앞 대화 등)로는 말마다 다시 알리지 않는다. 모두
+    # 학생 없이 "학부모 상담주간 안내"라고만 쓴 말로는 알리지 않는다. 말에 딸려 온 이미 살핀 글(앞 대화 등)로는 말마다 다시 알리지 않는다. 모두
     # seen이면 도구가 읽어 준 글이고 지금 나가므로 알린다
-    sensitive = any(SENSITIVE.search(t) for t, hint in zip(texts.values(), roles) if hint == "typed") or any(
+    sensitive = any(
         _delicate(book, part)
         for part, hint in zip(parts, [*([] if set(roles) == {"seen"} else known_roles), *[""] * len(parts)])
         if hint != "seen"
@@ -4418,6 +4501,10 @@ def receive(book_path: str, texts: dict[str, str], files: list[dict]) -> dict:
             unknown.update(
                 mark for mark in re.findall(FAKE, url) if (pair := book._fake.get(mark)) and not pair.get("literal")
             )
+    if stray := {mark for mark in unknown if re.fullmatch(FAKE, mark) and mark not in book._fake} - {*book.stray}:
+        kept = Book(book_path)
+        kept.stray = sorted({*kept.stray, *stray})
+        kept.save()
     return {"texts": texts, "unknown": sorted(unknown)}
 
 

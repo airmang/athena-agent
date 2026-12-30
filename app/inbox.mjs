@@ -45,7 +45,8 @@ export function receiving({call, quiet, el, notice, board, hand, see, files}) {
       )
       return box.replaceChildren(head, line)
     }
-    head.append(button(now.more ? '나머지는 파일에서 보기' : '파일 열기', files))
+    const seeFiles = now.more ? '나머지는 파일에서 보기' : '파일 열기'
+    head.append(button(seeFiles, files, {className: 'board-icon icon-open', ariaLabel: seeFiles, title: seeFiles}))
     const list = el('ul')
     const go = button(
       '새 일에 넣기',

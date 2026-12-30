@@ -1,7 +1,7 @@
 // 대화 옆의 브라우저, 터미널, 화면 도구
 import {ui} from './state.mjs'
 import {$, el} from './dom.mjs'
-import {shownDialog, notice, call, quiet} from './base.mjs'
+import {newcomer, shownDialog, notice, call, quiet} from './base.mjs'
 import {choose} from './draft.mjs'
 import {draw, widened} from './draw.mjs'
 import {WEB, OWNWEB, TERM, MINE, webs} from './asks.mjs'
@@ -56,7 +56,11 @@ function room(box) {
       [0.02, 0.98],
       [0.98, 0.98]
     ].every(([x, y]) => box.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y)))
-  return box.offsetParent && !shownDialog() && r.width > 0 && clear()
+  return box.offsetParent &&
+    !shownDialog() &&
+    !document.querySelector('[popover=""]:popover-open') &&
+    r.width > 0 &&
+    clear()
     ? {x: r.x, y: r.y, width: r.width, height: r.height}
     : null
 }
@@ -162,7 +166,7 @@ const leaveKit = () => {
   entering = false
   $('input').focus()
 }
-// 브라우저, 파일, 터미널 단추. 옆 칸이 닫혀 있으면 맨 위 줄에, 열려 있으면 문서 탭과 한 줄에 늘 있다.
+// 브라우저, 파일, 터미널을 고르는 "옆에 열기". 옆 칸이 닫혀 있으면 맨 위 줄에, 열려 있으면 문서 탭과 한 줄에 늘 있다.
 export function drawKits(now) {
   const box = $('kits')
   const home = widened(now) && !ui.board && !ui.paged ? $('bar') : $('top')
@@ -171,7 +175,7 @@ export function drawKits(now) {
     home === $('bar') ? $('tabs').after(box) : home.append(box)
     if (held) held.focus()
   }
-  box.hidden = ui.board || Boolean(ui.paged) || Boolean(ui.joining)
+  box.hidden = ui.board || Boolean(ui.paged) || Boolean(ui.joining) || (newcomer() && !ui.kit)
   // 문서가 없는 일에서 닫으면 탭(drawTabs)을 다시 그리지 않는다
   box.querySelector('.shut').hidden = !ui.kit
   if (!ui.kit) for (const button of box.querySelectorAll('[data-kit]')) button.setAttribute('aria-pressed', false)
@@ -321,6 +325,7 @@ export function start() {
   quiet(agent.do('termSeat', {id: null, rect: null}))
   for (const button of $('kits').querySelectorAll('[data-kit]'))
     button.onclick = () => {
+      $('kitlist').hidePopover()
       const there = button.dataset.kit === TERM && termed !== 'null' // 이미 떠 있으면 자리가 바뀌지 않으니 바로 들어간다
       ui.kit = button.dataset.kit
       entering = ui.kit === TERM && !there
@@ -374,6 +379,7 @@ export function start() {
     }
     for (const id of ['toolseat', 'webseat', 'termseat']) new ResizeObserver(soon).observe($(id))
     addEventListener('resize', soon)
+    document.addEventListener('toggle', soon, true) // 펼친 목록
     new MutationObserver(soon).observe(document.body, {
       subtree: true,
       attributes: true,

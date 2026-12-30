@@ -38,7 +38,7 @@ export function foundElse(words) {
     .slice(0, 8)
     .map(({text, about, go}) => row(text, about, go))
   const menus = [$('browse'), ...doors()]
-    .filter(b => !b.hidden && hit(`${b.textContent}\n${b.title}`))
+    .filter(b => !b.hidden && hit(`${b.textContent}\n${b.title || b.dataset.about}`))
     .map(b => row(b.textContent, '메뉴', () => b.click()))
   const place = folderRow()
   if (hit(`${place.name} ${place.about}`)) menus.push(row(place.name, place.about, place.run))
@@ -155,6 +155,7 @@ function apart(what) {
   }
   for (const id of [
     'empty',
+    'edithint',
     'changes',
     'hold',
     'open',
@@ -230,6 +231,7 @@ export function drawDocument(now) {
       : ''
   for (const button of $('kits').querySelectorAll('[data-kit]')) button.ariaPressed = button.dataset.kit === own
   if (docs.length || draft || web || ui.kit) drawTabs(docs, draft, drafting ? DRAFT : webbing ? WEB : ui.doc, web)
+  else $('doclist').hidePopover()
   $('draftbox').hidden = !drafting
   $('webbox').hidden = !webbing && own !== OWNWEB
   $('termbox').hidden = own !== TERM
@@ -316,11 +318,20 @@ export function drawDocument(now) {
   $('saveas').hidden = $('where').hidden = n !== last || isTool(chosen)
   $('open').hidden = $('where').hidden || !OPENS.test(ui.doc)
   $('savebundle').hidden = n !== last || isTool(chosen) || docs.filter(d => !isTool(d)).length < 2
+  // 처음 만든 문서를 볼 때 한 번만 고치는 법을 알린다
+  $('edithint').hidden =
+    Boolean(localStorage.getItem('editTold')) || now.state !== 'done' || n !== last || !/\.(hwpx|xlsx)$/i.test(ui.doc)
   $('size').hidden = isTool(chosen) || Boolean(ui.peeked && !ui.peeked.frame)
-  $('open').textContent = /\.hwpx$/i.test(ui.doc) ? '한글에서 열기' : '열기'
+  $('open').textContent = $('open').title = /\.hwpx$/i.test(ui.doc) ? '한글에서 열기' : '열기'
   // 도구는 연결한 엑셀이 새 판이 되어도 다시 띄워 새 값을 읽게 한다
-  const at = n + (n === held?.n ? ' 적용 전' : '') // 적용되면 번호는 같아도 되돌리기와 채점이 나와야 한다
-  const key = [ui.current, ui.doc, at, ...(isTool(chosen) ? docs.map(d => d.name + d.versions.at(-1).n) : [])].join('/')
+  const day = /\.xlsx$/i.test(ui.doc) ? [new Date().toDateString()] : [] // 오늘을 셈하는 칸은 날이 바뀌면 다르다
+  const key = [
+    ui.current,
+    ui.doc,
+    n + (n === held?.n ? ' 적용 전' : ''), // 적용되면 번호는 같아도 되돌리기와 채점이 나와야 한다
+    ...day,
+    ...(isTool(chosen) ? docs.map(d => d.name + d.versions.at(-1).n) : [])
+  ].join('/')
   if (ui.shown !== key) {
     ui.shown = key
     if (ui.spot?.document !== ui.doc) setSpot(null)
@@ -345,11 +356,22 @@ function drawTabs(docs, draft, seen, web) {
     while (kin[0] !== last && kin[0][n] === last[n]) n++
     return d.name.lastIndexOf(' ', n - 1) + 1
   }
+  // 문서가 많으면 모두에 똑같은 앞부분은 탭에서 빼고, 온전한 이름은 옆의 목록에서 고른다
+  const many = docs.length > 3
+  const names = docs.map(d => d.name).sort()
+  let common = 0
+  while (many && names[0][common] && names[0][common] === names.at(-1)[common]) common++
+  common = names[0]?.slice(0, common).match(/^.*[ _]/u)?.[0].length || 0
+  $('tabs').classList.toggle('many', many)
+  $('alldocs').hidden = !many
+  const waits = docs.filter(d => d.pending).length
+  $('alldocs').textContent = `문서 ${docs.length}개${waits ? ` · 적용 전 ${waits}` : ''}`
+  listDocs(docs, many && seen)
   $('tabs').style.setProperty('--count', docs.length + (draft ? 1 : 0) + (web ? 1 : 0))
   $('tabs').replaceChildren(
     ...docs.map(d => {
-      const tail = tailOf(d)
-      const same = sameIn(d)
+      const tail = d.name.slice(Math.max(common, d.name.length - tailOf(d).length)) // 뺀 앞부분이 끝말에 다시 붙지 않게
+      const same = Math.max(sameIn(d), common)
       const tab = el('button', '', {
         type: 'button',
         role: 'tab',
@@ -357,7 +379,7 @@ function drawTabs(docs, draft, seen, web) {
         onclick: () => choose(ui.current, {name: d.name})
       })
       tab.append(
-        ...(same ? [el('span', d.name.slice(0, same), {className: 'same'})] : []),
+        ...(same > common ? [el('span', d.name.slice(common, same), {className: 'same'})] : []),
         el('span', d.name.slice(same, d.name.length - tail.length)),
         isTool(d) ? tail.replace(/\.html$/i, '') : tail
       )
@@ -395,6 +417,31 @@ function drawTabs(docs, draft, seen, web) {
     $('tabs').dataset.at = ui.current + '/' + seen
     seeTab()
   }
+}
+// 펼친 목록은 달라진 것이 있을 때만 다시 채우고 고르던 줄을 지킨다. 다른 일로 옮기면 접는다.
+function listDocs(docs, seen) {
+  const box = $('doclist')
+  if (box.matches(':popover-open') && (!seen || box.dataset.work !== ui.current)) box.hidePopover()
+  const rows = JSON.stringify([seen, ...docs.map(d => [d.name, Boolean(d.pending)])])
+  if (box.dataset.work === ui.current && box.dataset.rows === rows) return
+  const at = box.contains(document.activeElement) && document.activeElement.dataset.name
+  Object.assign(box.dataset, {work: ui.current, rows})
+  box.replaceChildren(
+    ...docs.map(d => {
+      const row = el('button', '', {
+        type: 'button',
+        onclick: () => {
+          box.hidePopover()
+          choose(ui.current, {name: d.name})
+        }
+      })
+      row.dataset.name = d.name
+      row.append(el('span', d.name), ...(d.pending ? [el('small', '적용 전')] : []))
+      row.setAttribute('aria-current', d.name === seen)
+      return row
+    })
+  )
+  if (at) [...box.children].find(row => row.dataset.name === at)?.focus()
 }
 const seeTab = () =>
   $('tabs').querySelector('[aria-selected=true]')?.scrollIntoView({block: 'nearest', inline: 'nearest'})
@@ -520,7 +567,7 @@ export function start() {
     quiet(
       call('roster').then(({lists}) => {
         if (ui.current !== id || ui.doc !== name) return // 그새 다른 문서로 갔다
-        if (!lists?.length) return notice('왼쪽 "업무"의 학생 명단에서 명단을 먼저 넣어 주세요.')
+        if (!lists?.length) return notice('왼쪽 "교무수첩"의 학생 명단에서 명단을 먼저 넣어 주세요.')
         const box = $('rosterpick')
         const fill = list => {
           box.hidden = true

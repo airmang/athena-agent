@@ -22,7 +22,7 @@ test('앱에 있는 스킬만 묶어 내고, 표에 없는 새 스킬도 빠뜨�
   )
   assert.equal(groups[1][1][0].about, '새로 든 것')
 })
-test('본보기는 묶음마다 하나씩이고 날마다 바뀌며 사안 처리는 내지 않는다', () => {
+test('본보기는 묶음마다 하나씩이고 날마다 바뀌며 사안 처리와 학생 기록은 내지 않는다', () => {
   const on = day => examples(new Date(2026, 11, day, 9)).map(s => s.name)
   assert.equal(on(23).length, 4)
   assert.notDeepEqual(on(23), on(24))
@@ -30,5 +30,5 @@ test('본보기는 묶음마다 하나씩이고 날마다 바뀌며 사안 처�
     on(23),
     examples(new Date(2026, 11, 23, 23)).map(s => s.name)
   )
-  for (let day = 1; day <= 31; day++) assert.doesNotMatch(on(day).join(), /학교폭력|침해/)
+  for (let day = 1; day <= 31; day++) assert.doesNotMatch(on(day).join(), /학교폭력|침해|세특|행발|채점|상담|출결/)
 })

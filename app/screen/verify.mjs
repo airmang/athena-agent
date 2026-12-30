@@ -2,8 +2,8 @@
 import {ui} from './state.mjs'
 import {dayKey} from '../today.mjs'
 import {$, el} from './dom.mjs'
-import {lookIn, work, reaim, MAIN, notice, quiet} from './base.mjs'
-import {choose, hint, selector} from './draft.mjs'
+import {lookIn, work, newcomer, reaim, MAIN, notice, call, quiet} from './base.mjs'
+import {choose, filled, hint, selector, writing} from './draft.mjs'
 import {drawTalkTabs, draw, faceOf, goingTo, latest, asksOf} from './draw.mjs'
 import {rulesOf, ruleBox, askBox, numberBox, DRAFT, draftOf} from './asks.mjs'
 import {setukBox, drawSetukView, gradeBox, askedBox} from './grades.mjs'
@@ -12,6 +12,7 @@ import {nameIn, opened} from './waits.mjs'
 import {flip} from './document.mjs'
 import {isTool, isOffice} from './kits.mjs'
 import {shut} from './agents.mjs'
+import {handed} from './arrive.mjs'
 
 // 제출 전 검산. PC가 요일, 표의 합계, 다른 문서나 받은 자료와 같은 줄의 값, 고치고 남은 옛값을 맞춰 본 것이다. 틀렸다고
 // 하지 않고 확인할 곳으로 보인다.
@@ -327,19 +328,24 @@ export const todoOf = ({w, asks, rules, failed, late, permits, plan}) => {
     .filter(Boolean)
     .join(', ')
 }
+let exampled = false
 // 아직 아무 말도 없는 화면. 입력칸은 늘 아래에 있고, 위에는 맡기는 법 한 줄과 기다리는 것만 둔다.
 export function drawFirst(now) {
   $('first').hidden = Boolean(ui.joining) || (ui.current === MAIN ? Boolean(now?.messages.length) : ui.current != null)
   if ($('first').hidden) return
   const on = now ? now.protect : $('protect').checked
   $('first').children[1].textContent = on
-    ? '자료의 이름, 연락처, 학번을 가려서 AI에 보냅니다. 놓친 말이 있을 수 있으니 파일 이름 옆에서 가린 결과를 확인해 보세요.'
+    ? '자료가 있으면 넣고, 원하는 일을 적어 주세요.'
     : `개인정보 보호를 끈 ${ui.current === MAIN ? '대화' : '일'}입니다. 이름과 연락처를 가리지 않고 그대로 보냅니다.`
   const who = ui.current === MAIN ? null : faceOf(ui.newAgent)
   const does = who && ui.agents.find(a => a.seat === ui.newAgent)?.does
   $('first').firstElementChild.textContent = who
     ? `${who.name}에게 맡깁니다.${does ? ` 맡길 일: ${does}` : ''}`
-    : `${ui.current !== MAIN && goingTo() ? `"${goingTo()}" 프로젝트에서 ` : ''}${ui.current === MAIN ? '무엇이든 말로 맡기세요.' : '한 가지 일을 따로 시작합니다.'} 한글, 엑셀, PDF 파일은 창에 끌어다 놓으면 됩니다.${ui.current === MAIN ? ' 올해 맡으신 업무를 말씀해 주시면 기억합니다.' : ''}`
+    : `${ui.current !== MAIN && goingTo() ? `"${goingTo()}" 프로젝트에서 ` : ''}할 일을 말씀하시면 아테나가 끝까지 해 드립니다.`
+  // 첫 일을 맡기기 전에는 연습 하나만 앞세우고 예는 눌러야 편다
+  $('tries').hidden = !newcomer()
+  $('examples').hidden = exampled
+  $('hints').hidden = newcomer() && !exampled
   if ($('hints').dataset.day !== dayKey(new Date())) drawHints() // 날이 바뀌면 본보기도 바뀐다
   drawNudge()
   const rows =
@@ -363,7 +369,7 @@ export function drawFirst(now) {
             return row
           })
           .filter(Boolean)
-  $('first').lastElementChild.replaceChildren(...(rows.length ? [el('h2', '선생님을 기다리는 것'), ...rows] : []))
+  $('first').lastElementChild.replaceChildren(...(rows.length ? [el('h2', '확인할 일'), ...rows] : []))
 }
 // 맡기는 말의 예. 누르면 보내지 않고 아래 칸에 적어만 둔다. 쓰던 글이 있으면 그 뒤에 붙인다.
 // 두 번 눌러도 같은 말이 겹치지 않는다
@@ -385,6 +391,34 @@ export const SETUP = {
 
 // 화면을 켤 때 한 번 부른다(screen.mjs)
 export function start() {
+  $('practice').onclick = () => {
+    // 새 일에 쓰던 진짜 자료와 연습이 섞이지 않게 한다
+    if (filled(writing(null))) {
+      $('new').click()
+      return notice('"새 일"에 쓰시던 것이 있어 그대로 두었습니다. 보내거나 지운 뒤 다시 눌러 주세요.', true)
+    }
+    quiet(
+      call('practice')
+        .then(file =>
+          handed(
+            [file],
+            '이 희망 조사에서 가장 많이 고른 곳으로 2학년 현장체험학습 가정통신문을 한 장 만들어 줘. 연습용으로 지어낸 자료야. 날짜와 비용은 비워 둬.'
+          )
+        )
+        .then(ok => {
+          if (ok)
+            notice(
+              '연습용 자료와 할 말을 입력칸에 채웠습니다. "보내기"를 누르시면 시작합니다. 이름과 연락처는 모두 지어낸 것입니다.',
+              false
+            )
+        })
+    )
+  }
+  $('examples').onclick = () => {
+    exampled = true
+    draw()
+    $('hints').querySelector('button').focus()
+  }
   $('checked').onclick = () => {
     unveil()
     $('summary').querySelector('.verify')?.scrollIntoView({block: 'center', behavior: 'smooth'})

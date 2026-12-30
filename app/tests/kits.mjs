@@ -137,7 +137,10 @@ try {
         [id, c === '\n' ? 'Return' : c]
       )
   }
-  const kit = name => page.click(`#kits button:text-is("${name}")`)
+  const kit = async name => {
+    await page.click('#kitopen')
+    await page.click(`#kitlist button:text-is("${name}")`)
+  }
   const open = async title => {
     if (await page.isHidden('#works')) await page.click('#top [data-side=history]')
     await page.click(`#works button[data-id]:has-text("${title}")`)
@@ -147,8 +150,11 @@ try {
 
   await open('체험학습')
   await shot('1-닫힘')
-  await check('문서가 없는 일에도 대화 위에 브라우저, 파일, 터미널이 늘 보인다', async () => {
-    assert.deepEqual(await page.locator('#top #kits button:visible').allTextContents(), ['브라우저', '파일', '터미널'])
+  await check('문서가 없는 일에도 대화 위의 옆에 열기에 브라우저, 파일, 터미널이 있다', async () => {
+    assert.deepEqual(await page.locator('#top #kits button:visible').allTextContents(), ['옆에 열기'])
+    await page.click('#kitopen')
+    assert.deepEqual(await page.locator('#kitlist button:visible').allTextContents(), ['브라우저', '파일', '터미널'])
+    await page.keyboard.press('Escape')
   })
   await check('파일을 누르면 대화 옆에 폴더가 열리고, 고른 파일을 이 대화에 넣는다', async () => {
     await kit('파일')

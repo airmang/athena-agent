@@ -23,6 +23,7 @@ const {
   VERSIONS
 } = require('../document.cjs')
 const {peek} = require('../peek.cjs')
+const {drawn, dayOf} = require('../drawn.cjs')
 const {placeholder} = require('../guard.cjs')
 const exam = require('./exam.cjs')
 // MASKED: AI 폴더에서 말을 보낼 때마다 다시 읽고 가리는 파일이기도 하다
@@ -513,7 +514,6 @@ module.exports = Base =>
       const main = work.id === MAIN
       const first = !main && !work.projectChosen && (!work.project || work.aimed)
       const ended = main ? work.messages.filter(m => m.who === 'work' && !m.read) : []
-      const keepProject = work.projectChosen && !work.messages.some(m => m.who === 'agent')
       // 이어서 하기로 한 것 가운데 이번 말에 결과가 함께 가는 것
       const next = main
         ? this._due(work)
@@ -733,28 +733,34 @@ module.exports = Base =>
       if (mine) work.briefed = brief
       const back = await this._restoreTexts(work, {raw, ...left})
       let {text: answer, missed, ...more} = summary(back.texts.raw)
-      // 첫 답에는 [분류] 자리에 [세특]처럼 업무 이름을 적을 때가 있다
+      const later = work.messages.some(m => m.who === 'agent')
+      // 첫 답에는 [분류] 자리에 [세특]처럼 업무 이름을 적을 때가 있다. 그 뒤의 "[1교시] 국어 | 3-2"는 답의 글이다
       const found = answer.match(
-        first ? /(?:^|\n)\[[^\]\n]+\][ \t]*([^|\n]+)\|[ \t]*([^|\n]+)\s*$/ : /\n?\[분류\]\s*([^|\n]+)\|\s*([^\n]+)\s*$/
+        first && !later
+          ? /(?:^|\n)\[[^\]\n]+\][ \t]*([^|\n]+)\|[ \t]*([^|\n]+)\s*$/
+          : /\n?\[분류\]\s*([^|\n]+)\|\s*([^\n]+)\s*$/
       )
       if (found && !main && (first || !found.index || found[0][0] === '\n')) {
         answer = answer.slice(0, found.index).trim()
-        const next = this._projectName(found[1])
-        const previous = work.project
-        const title = work.title
-        if (!work.projectChosen) {
-          if (!work.aimed) work.project = next
+        // 분류는 첫 답에서만 받는다. 그 뒤에 옮기는 것은 교사가 화면에서 하거나 app_change로 확인받는다. 답 끝의 한 줄로 바꾸면
+        // 교사가 정한 프로젝트가 말없이 바뀌고, 실명 문서의 사본이 그 프로젝트의 폴더로 간다.
+        if (first) {
+          if (!work.aimed) work.project = this._projectName(found[1])
           delete work.aimed
           // 이름이 든 프로젝트 이름은 다른 일을 맡길 때 보내지 않는다.
           work.shareable = raw.includes(`] ${work.project}`)
-        } else if (!keepProject && next && next !== work.project) {
-          work.project = this._projectKey(next)
         }
-        if (!work.named) Object.assign(work, {title: cut(found[2].trim(), 60), classifiedTitle: true})
-        if (!first && !answer) {
-          const changed = !keepProject && (work.project !== previous || work.title !== title)
-          answer = `${changed ? '이 일의 분류를 바꿨습니다. ' : ''}프로젝트는 "${work.project}", 일 이름은 "${work.title}"입니다.`
-        }
+        if ((first || !work.classifiedTitle) && !work.named)
+          Object.assign(work, {title: cut(found[2].trim(), 60), classifiedTitle: true})
+        if (!first && !answer) answer = `프로젝트는 "${work.project}", 일 이름은 "${work.title}"입니다.`
+        // 분류 줄만 적고 옮겼다고 말한 것. 옮기는 상자를 띄웠으면 그 상자가 말해 준다
+        else if (
+          !first &&
+          later &&
+          this._projectName(found[1]) !== work.project &&
+          !work.changes?.some(c => 'project' in c.args)
+        )
+          answer += `\n\n(${work.project ? `이 일은 아직 "${work.project}" 프로젝트에 있습니다.` : '이 일은 아직 프로젝트에 넣지 않았습니다.'} 옮기려면 이 일의 "⋯"에서 "다른 프로젝트로 옮기기"를 누르세요.)`
       }
       if (!answer.trim())
         answer = missed
@@ -837,9 +843,10 @@ module.exports = Base =>
         this._place(work, doc, source, latest, !canHold)
       } catch (error) {
         if (!canHold || !error.placement) throw error
-        doc.pending = {...version, locked: error.placement === 'locked', reason: error.placement, why: error.message}
+        const why = this._later(work, doc, error)
+        doc.pending = {...version, locked: error.placement === 'locked', reason: error.placement, why}
         this.save(work)
-        return error.message
+        return why
       }
       doc.versions.push(version)
       this._copyOut(work, doc, version)
@@ -885,11 +892,17 @@ module.exports = Base =>
             : ['other', '파일을 바꾸지 못했습니다. 저장 위치를 확인한 뒤']
         throw Object.assign(
           new WorkError(reason + (drop ? ' 다시 시도해 주세요.' : ' 적용을 눌러 주세요. 새 버전은 보관했습니다.')),
-          {placement}
+          {placement, lead: reason}
         )
       }
       // 그 사이 달라졌으면 남겨 두고 다음에 판으로 올린다
       if (moved && hash(aside) === latest.hash) fs.rmSync(aside, {force: true})
+    }
+    // 못 넣은 새 판이 기다리는 까닭과 할 일. 저절로 다시 넣는 것(_putPending)과 교사가 적용할 시험지를 나눠 적는다
+    _later(work, doc, {lead, message}) {
+      return lead && !exam.isExam(work, doc)
+        ? `${lead} 아테나로 돌아오시면 고친 내용이 저절로 들어갑니다. 새 버전은 보관했습니다.`
+        : message
     }
     // 결과 파일을 지금 바꿀 수 있는지. 한글에서 열려 있으면 윈도는 이름도 바꾸지 못하게 한다. 함께 바꿀 문서 가운데 하나만
     // 바뀌지 않게 먼저 본다
@@ -992,15 +1005,11 @@ module.exports = Base =>
         const seen = await peek(this.folder(work, VERSIONS, version.file))
         return {version: version.n, html: null, media: seen.media, peek: seen}
       }
-      const {html, spots, setuk, grade} = await this._opened(this.folder(work, VERSIONS, version.file), version.hash)
+      const {html, spots, setuk, grade} = await this._opened(work, version)
       const kind = draftKind({setuk, grade})
       if (kind && !version.setuk) {
         version.setuk = kind
         this.save(work, work.updated)
-      }
-      if (grade) {
-        const astray = version.astray || doc.versions.findLast(v => v.astray)?.astray || []
-        for (const row of this._scored(work, name, grade.rows)) row.astray = astray.includes(hashOf(row['답안']))
       }
       // 교사가 고친 뒤 AI가 옛 글로 되돌리면 다시 확인받는다. 최신 판에 없는 글의 확인은 거둔다.
       if (setuk && work.sure?.[name] && version === doc.versions.at(-1)) {
@@ -1009,13 +1018,19 @@ module.exports = Base =>
       }
       for (const row of setuk?.rows || [])
         row.sure = !row.noEvidence && Boolean(row['세특']) && Boolean(work.sure?.[name]?.includes(this._sureMark(row)))
+      const changes = await this._changes(work, doc, version)
+      // 점수는 기다리는 것이 다 끝난 뒤에 잇는다. 그 사이 교사가 정한 점수가 빠진 채 화면에 가지 않게 한다.
+      if (grade) {
+        const astray = version.astray || doc.versions.findLast(v => v.astray)?.astray || []
+        for (const row of this._scored(work, name, grade.rows)) row.astray = astray.includes(hashOf(row['답안']))
+      }
       return {
         version: version.n,
         html,
         spots,
         setuk,
         grade,
-        changes: await this._changes(work, doc, version),
+        changes,
         prior: this._base(doc, version)?.n
       }
     }
@@ -1024,10 +1039,11 @@ module.exports = Base =>
       return peek(this.folder(this.get(id), SOURCES, path.basename(name)))
     }
     // 긴 문서는 그리는 데 수십 초가 들어, 그린 것을 두고 다시 열 때 쓴다. 최근 것부터 PAGES 글자까지만 둔다.
-    _opened(path, mark) {
-      const file = path + '|' + mark
+    _opened(work, version) {
+      const path = this.folder(work, VERSIONS, version.file)
+      const file = path + '|' + version.hash + dayOf(path)
       const old = this.pages.get(file)
-      const made = old || {size: 0, page: document({do: 'open', path})}
+      const made = old || {size: 0, page: drawn(this.folder(work), {do: 'open', path}, ['path'])}
       this.pages.delete(file)
       this.pages.set(file, made)
       if (!old)

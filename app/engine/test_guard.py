@@ -626,14 +626,14 @@ def test_가리개는_id가_아닌_귀띔을_쓴다(tmp_path):
     scope = {"scope": "일"}
     call("scope/open", scope)
     for key in ("text", "said", "label", "past", "title", "t0"):
-        p = {**scope, "texts": {key: "상담"}}
-        assert not call("mask", p)["sensitive"]
-        assert call("mask", {**p, "hints": {key: "typed"}})["sensitive"]
+        # 학생이 없는 말은 교사가 직접 쳤어도 알리지 않는다
+        for hints in ({}, {key: "typed"}):
+            assert not call("mask", {**scope, "texts": {key: "상담주간 안내"}, "hints": hints})["sensitive"]
         seen = call("mask", {**scope, "texts": {key: "성명: 강솔빛"}, "hints": {key: "seen"}})
         assert seen["texts"][key] == "성명: 강솔빛"
     for fields in ({"hints": {"x": "typed"}}, {"channel": "prompt"}):
         with pytest.raises(Fault) as error:
-            call("mask", {**p, **fields})
+            call("mask", {**scope, "texts": {"t0": "상담"}, **fields})
         assert error.value.code == -32602
     assert "강솔빛" not in call("mask", {**scope, "texts": {"label": "성명: 강솔빛"}})["texts"]["label"]
 

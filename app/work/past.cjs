@@ -72,23 +72,26 @@ module.exports = Base =>
       if (id && !pasts.includes(one))
         throw new WorkError('그런 번호의 지난 일이 없다. works_past를 비워 불러 번호를 확인한다.')
       if (work.bare)
-        return '적어 둔 글만 보내기로 한 예약이라 이 일에서 볼 수 있는 지난 일이 없다. 예약한 일에서 이 예약을 고쳐 "학교 양식, 공통 자료, 시간표, 학사일정, 지난 대화도 함께 보기"를 켜면 다음부터 볼 수 있다고 알린다.'
+        return '"함께 보기"를 끈 예약이라 이 일에서 볼 수 있는 지난 일이 없다. 예약한 일에서 이 예약을 고쳐 "학교 양식, 공통 자료, 시간표, 학사일정, 지난 대화도 함께 보기"를 켜면 다음부터 볼 수 있다고 알린다.'
       if (!pasts.length) return '이 일에서 볼 수 있는 지난 일이 없다.'
       if (one?.web) work.web = work.messages.length
-      if (find) return this._find(work, run, find, one ? [one] : pasts, rows => this._faded(work, run, rows))
+      if (find)
+        return this._find(work, run, find, one ? [one] : pasts, (rows, right) => this._faded(work, run, rows, right))
       return this._faded(work, run, one ? this._talk(one, at) : pasts.map(w => this._row(w)))
     }
     // 지난 일의 글을 누구인지 지워서 준다.
-    async _faded(work, run, rows) {
+    async _faded(work, run, rows, right = () => true) {
       const {texts, join} = reading('지난 일 ', rows)
       const out = work.protect ? await this._faceless(texts) : await document({do: 'plain', texts, files: []}, run)
-      // 지난 일에서 읽은 민감한 내용도 교사의 이번 말에 표시한다
+      const made = join(out.texts)
+      // 지난 일에서 읽은 민감한 내용도 교사의 이번 말에 표시한다. 번호가 붙은 줄은 제목이다. 새 일마다 읽는 목록에 지난 상담
+      // 일이 있다고 알리지는 않는다. 찾기가 버리고 다시 고를 줄(right)로도 알리지 않는다
       const said = work.messages.findLast(m => m.who === 'teacher')
-      if (said && out.sensitive && !said.sensitive) {
+      if (said && out.sensitive && !said.sensitive && rows.some(row => !row.id) && right()) {
         said.sensitive = true
         this.save(work)
       }
-      return join(out.texts)
+      return made
     }
     // 대화를 파일로 저장하려고 글의 이름과 연락처를 [학생1]처럼 가린다. 한 번 쓰고 버리는 이름표라 이 일의 이름표와
     // AI에는 닿지 않는다.
@@ -272,7 +275,8 @@ module.exports = Base =>
                   `  자리 ${n + 1}, ${dayOf(m.at)}, ${whose(m)}${m.addedVia?.includes(true) ? '와 메인 대화' : ''}: ${around(masked, spotOf(plain, typed, named.length ? spotOf(text, named) / text.length : undefined))}`
               )
             })
-          ])
+          ]),
+          () => right
         )
         if (right)
           return `${all ? '' : '찾는 낱말이 모두 든 일은 없어 일부만 든 일을 준다.\n'}${out}\n(앞뒤를 더 읽으려면 work에 일의 번호, at에 자리를 준다.)`

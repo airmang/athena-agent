@@ -407,7 +407,7 @@ try {
   check('3b. 학생 명단의 넣기 칸 안내가 칸 안에 다 보인다', () =>
     assert.ok(told[0] <= told[1], `글 ${told[0]} > 칸 ${told[1]}`)
   )
-  await page.click('#roster .back')
+  await page.keyboard.press('Escape')
 
   // 4. 교무수첩에 쓰는 중 Ctrl+K를 눌러도 화면이 강제로 닫히지 않아야 한다
   await page.click('#notebook')
@@ -423,7 +423,8 @@ try {
     assert.equal(stillOpen.open, true, '교무수첩이 강제로 닫힘')
     assert.equal(stillOpen.val, '작성 중인 할 일')
   })
-  // 4a. 좁은 창에서는 교무수첩이 목록 자리까지 쓰지만, 찾기를 열면 목록이 보인다
+  await page.keyboard.press('Escape')
+  // 4a. 좁은 창에서는 교무수첩이 목록 자리까지 쓰지만, 찾기를 열면 찾기 화면이 보인다
   await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setContentSize(900, 720))
   await page.waitForFunction(() => matchMedia('(max-width: 64rem)').matches)
   await page.click('#term')
@@ -448,9 +449,18 @@ try {
   await page.keyboard.press('Control+k')
   const sought = await page.evaluate(() => [
     document.activeElement.id,
-    document.getElementById('find').checkVisibility({visibilityProperty: true})
+    document.getElementById('findbox-input').checkVisibility({visibilityProperty: true})
   ])
-  check('4a. 좁은 창의 교무수첩에서도 Ctrl+K로 찾기 칸에 간다', () => assert.deepEqual(sought, ['find', true]))
+  check('4a. 좁은 창의 교무수첩에서도 Ctrl+K로 찾기 칸에 간다', () => assert.deepEqual(sought, ['findbox-input', true]))
+  await page.fill('#findbox-input', '현장체험')
+  const row = page.locator('#works > button', {hasText: '현장체험학습 계획서'}).first()
+  const shown4 = await row.waitFor({timeout: 3000}).then(
+    () => true,
+    () => false
+  )
+  check('4a. 좁은 창에서도 찾은 것이 보인다', () => assert.ok(shown4))
+  await page.fill('#findbox-input', '')
+  await page.keyboard.press('Escape')
   await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setContentSize(1366, 720))
   await page.waitForFunction(() => !matchMedia('(max-width: 64rem)').matches)
   await page.click('#term')
@@ -466,7 +476,6 @@ try {
     path.join(home, '업무분장.csv')
   )
   await page.click('#charges')
-  await page.click('#pad .charge .start')
   await page.click('#pad .charge .table')
   await page.waitForSelector('#pad .charge .rows button', {timeout: 60000})
   await page.fill('#pad .charge [type=search]', '교육 정보부 부장')
@@ -477,9 +486,9 @@ try {
   }
   await page.locator('#pad .charge .rows button', {hasText: '김가온'}).click()
   await page.click('#pad .charge .row button')
-  await page.waitForSelector('#pad .charge > p:visible')
+  await page.waitForSelector('#pad .charge-saved p:visible')
   const kept = await page.evaluate(() => [
-    document.querySelector('#pad .charge > p').textContent,
+    document.querySelector('#pad .charge-saved p').textContent,
     document.getElementById('duty').value
   ])
   if (process.env.SHOTS) await page.screenshot({path: path.join(process.env.SHOTS, '업무분장-적은 뒤.png')})
@@ -487,19 +496,32 @@ try {
     assert.equal(seen.length, 1)
     assert.deepEqual(kept, ['교육정보부 부장\n홈페이지 관리, 정보보안', '작성 중인 할 일'])
   })
+  // 더 적던 글이 있어도 고치는 칸에는 적어 둔 것이 나온다. 섞이면 저장할 때 적어 둔 것이 사라진다
+  const written = () => page.inputValue('#charge')
+  await page.fill('#charge', '도서관 담당')
+  await page.click('#pad .charge-saved .start')
+  const revising = await written()
+  await page.click('#pad .charge .row button:nth-of-type(2)')
+  const adding = await written()
+  await page.fill('#charge', '')
+  check('4b. 더 적던 업무분장이 적어 둔 것을 덮지 않는다', () =>
+    assert.deepEqual([revising, adding], ['교육정보부 부장\n홈페이지 관리, 정보보안', '도서관 담당'])
+  )
   await page.click('#main')
 
-  // 5. Ctrl+K(#find) 통합 찾기에서 메인 대화 내용('간식비')을 찾을 수 있어야 한다
-  await page.fill('#find', '간식비')
+  // 5. Ctrl+K 통합 찾기에서 메인 대화 내용('간식비')을 찾을 수 있어야 한다
+  await page.keyboard.press('Control+k')
+  await page.fill('#findbox-input', '간식비')
   await page.waitForTimeout(200)
   const mainFound = await page.evaluate(() => {
     const text = document.getElementById('works').textContent
     return text.includes('간식비')
   })
-  check('5. #find 통합 찾기에서 메인 대화 내용이 검색된다', () => {
+  check('5. 통합 찾기에서 메인 대화 내용이 검색된다', () => {
     assert.equal(mainFound, true, '아테나와의 대화가 검색 결과에 없음')
   })
-  await page.fill('#find', '')
+  await page.fill('#findbox-input', '')
+  await page.keyboard.press('Escape')
 
   // 6. #redo 배너 열린 상태에서 Esc로 닫혀야 한다
   await page.click('#main')
@@ -856,7 +878,8 @@ try {
   // 문서가 있는 일에서는 문서 옆에 보인다
   const trip12 = JSON.parse(fs.readFileSync(path.join(home, 'home/works/00000009/work.json'), 'utf8'))
   await send('change', {...trip12, changes: [soul]})
-  if (await page.isHidden('#works')) await page.click('#top [data-side=history]')
+  if (await page.isHidden('#works'))
+    await page.click((await page.isVisible('#close')) ? '#close' : '#top [data-side=history]')
   await page.locator('#works button', {hasText: '현장체험학습 계획서'}).click()
   await page.waitForSelector('#summary .ask.change')
   if (process.env.SHOTS) await page.screenshot({path: path.join(process.env.SHOTS, 'ui-change-doc.png')})
@@ -870,7 +893,7 @@ try {
       del: [soul.diff[0].was, soul.diff[2].was],
       ins: [soul.diff[0].now, soul.diff[1].now],
       acts: ['저장하기', '하지 않기'],
-      waits: '기다림 4'
+      waits: '확인 4'
     })
     assert.equal(side12, soul.title)
     assert.equal(look12, '예약하기')
@@ -883,7 +906,8 @@ try {
   })
 
   // 12-2. 보던 일을 말로 지웠으면 메인 대화로 간다
-  if (await page.isHidden('#works')) await page.click('#top [data-side=history]')
+  if (await page.isHidden('#works'))
+    await page.click((await page.isVisible('#close')) ? '#close' : '#top [data-side=history]')
   await page.locator('#works button', {hasText: '현장체험학습 계획서'}).click()
   await page.waitForFunction(() => document.getElementById('main').getAttribute('aria-current') === 'false')
   await app.evaluate(({ipcMain}) => {
@@ -1051,9 +1075,11 @@ try {
   await page.locator('#links .signing button', {hasText: '그만두기'}).click()
   await idle14()
   signing14.push(await row14())
-  await page.fill('#find', '커넥터')
+  await page.keyboard.press('Control+k')
+  await page.fill('#findbox-input', '커넥터')
   const found14 = await page.evaluate(() => document.getElementById('works').textContent)
-  await page.fill('#find', '')
+  await page.fill('#findbox-input', '')
+  await page.keyboard.press('Escape')
   check('14. 바깥 서비스를 붙여 넣은 글로 연결하고, 여쭌 다음에만 연결하며, 켜고 끄고 고르고 지운다', () => {
     assert.deepEqual(korean14.slice(0, 2), ['notion', 'https://mcp.notion.com/mcp'])
     assert.match(korean14[2], /바꿔 적었습니다\(notion\)/)
@@ -1418,7 +1444,7 @@ try {
       assert.equal(list[1], list[0])
     })
   }
-  // 15. 스킬 화면에서도 받은 스킬을 넣고, 넣으면 읽고 켤 수 있는 배운 것이 열린다
+  // 15. 스킬 화면에서도 받은 스킬을 넣고, 넣으면 읽고 켤 수 있는 기억한 것이 열린다
   await page.evaluate(() => {
     document.getElementById('duty').value = ''
   })
@@ -1457,7 +1483,7 @@ try {
       error => [String(error)]
     )
   if (process.env.SHOTS) await page.screenshot({path: path.join(process.env.SHOTS, 'skill-taken.png')})
-  check('15. 스킬 화면에서 받은 스킬을 넣으면 배운 것에서 그 스킬이 열린다', () => {
+  check('15. 스킬 화면에서 받은 스킬을 넣으면 기억한 것에서 그 스킬이 열린다', () => {
     assert.equal(took15[0], false, took15[0])
     assert.match(took15[1], /모둠 수를 묻는다/)
     assert.match(took15[2], /꺼 둔 채로 넣었습니다/)

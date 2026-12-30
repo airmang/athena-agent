@@ -13,7 +13,7 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
   const [duties, memos, charge] = ['.duties', '.memos', '.charge'].map(s => box.querySelector(s))
   const [entry, memoEntry] = [duties, memos].map(b => b.querySelector('form'))
   const find = memos.querySelector('[type=search]')
-  let now = {duties: [], memos: [], charge: '', year: null, names: []}
+  let now = {duties: [], memos: [], charge: null, year: null, names: []}
   let tab = 'duties'
   let edit = null // 고치는 중인 것(editing)
   let left = null // 지난번에 고치다 만 것 [종류, id, was, 쓰던 값]
@@ -21,11 +21,13 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
   let aim = '' // 찾기에서 고른 것. 그려지면 그리로 간다
   let aimed = false
   let charging = false
-  let draft // 업무분장에 쓰다 만 글
+  // 업무분장에 쓰다 만 글. 더 적던 글과 고치던 글을 따로 든다. 고치던 글은 저장하면 적어 둔 것을 모두 바꾼다
+  let draft
+  let revised
 
   const load = async () => {
     const next = await call('pad')
-    if (charging && next.charge !== now.charge)
+    if (charging && now.charge != null && next.charge !== now.charge)
       notice('업무분장이 바뀌었습니다. 쓰시던 글을 적으면 방금 바뀐 것이 사라집니다.', true)
     now = next
     follow()
@@ -39,8 +41,8 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
       throw error
     })
   const change = job => quiet(fresh(job))
-  const button = (text, about, onclick) => {
-    const b = el('button', text, {type: 'button', onclick, ariaLabel: `${about.slice(0, 40)} ${text}`})
+  const button = (text, about, onclick, title = text) => {
+    const b = el('button', text, {type: 'button', onclick, title, ariaLabel: `${about.slice(0, 40)} ${text}`})
     b.dataset.act = text
     return b
   }
@@ -273,7 +275,7 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
       const acts = el('span', '', {className: 'acts'})
       acts.append(
         ...later(d),
-        button('맡기기', d.text, () => hand(d))
+        button('맡기기', d.text, () => hand(d), '일 시작하기')
       )
       row.append(acts)
     }
@@ -338,6 +340,11 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
         : part
     )
   }
+  const shortWhen = at => {
+    const d = new Date(at)
+    const p = n => String(n).padStart(2, '0')
+    return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`
+  }
   function memoRow(m) {
     const row = el('div', '', {className: 'memo'})
     row.dataset.id = m.id
@@ -347,11 +354,11 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
     row.append(
       text,
       small(
-        el('span', `${m.pin ? '고정 · ' : ''}${when(m.at)}`),
-        button('고치기', m.text, () => amend('memo', m)),
+        el('span', shortWhen(m.at)),
+        button('고치기', m.text, () => amend('memo', m), '수정'),
         button(m.pin ? '고정 풀기' : '고정', m.text, () => change(call('keepMemo', {id: m.id, pin: !m.pin}))),
-        button('할 일로', m.text, () => toDuty(m)),
-        button('맡기기', m.text, () => hand({text: m.text}))
+        button('할 일로', m.text, () => toDuty(m), '할 일로 이동'),
+        button('맡기기', m.text, () => hand({text: m.text}), '일 시작하기')
       )
     )
     return row
@@ -514,39 +521,62 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
   const write = charge.querySelector('form')
   const [save, stop] = write.querySelectorAll('.row button')
   const [table, seek, rows] = ['.table', '[type=search]', '.rows'].map(s => write.querySelector(s))
-  const start = charge.querySelector('.start')
+  const savedBox = charge.querySelector('.charge-saved')
+  const [start, clearCharge] = ['.start', '.clear'].map(s => savedBox.querySelector(s))
   function drawCharge() {
-    write.hidden = !charging
-    start.hidden = charging
-    start.textContent = now.charge ? '고치기' : '적기'
-    charge.querySelector('p').hidden = charging
-    charge.querySelector('p').textContent =
-      now.charge || '학교에서 나눠 맡은 업무를 적어 두면, 물으셨을 때 아테나가 보고 답합니다.'
+    write.hidden = false
+    stop.hidden = !charging && !draft
+    savedBox.hidden = !now.charge || charging
+    savedBox.querySelector('p').textContent = now.charge || ''
+    const next = (charging ? revised : draft) ?? ''
+    if ($('charge').value !== next) $('charge').value = next // 같은 글을 다시 넣으면 한글 조합과 커서가 끊긴다
   }
   const close = () => {
+    if (charging) revised = undefined
+    else draft = undefined
     charging = false
-    draft = undefined
     drafted()
     seek.hidden = rows.hidden = true
     rows.replaceChildren()
     seek.value = ''
     drawCharge()
-    start.focus()
+    $('charge').focus()
   }
   start.onclick = () => {
     charging = true
-    $('charge').value = draft ?? now.charge ?? ''
+    revised = now.charge
     drawCharge()
     $('charge').focus()
+  }
+  clearCharge.onclick = () => {
+    if (clearCharge.disabled) return
+    notice('적어 둔 업무분장을 모두 뺍니다. 되돌릴 수 없습니다.', true, dropCharge, '빼기')
+  }
+  function dropCharge() {
+    clearCharge.disabled = true
+    quiet(
+      holding([clearCharge], call('keepCharge', ''))
+        .then(() => {
+          now.charge = ''
+          return load()
+        })
+        .finally(() => {
+          clearCharge.disabled = false
+        })
+    )
   }
   write.onsubmit = event => {
     event.preventDefault()
     if (save.disabled) return
+    const nextText = $('charge').value.trim()
+    if (!nextText && !charging) return $('charge').focus()
+    const value = charging ? nextText : [now.charge, nextText].filter(Boolean).join('\n')
+    if (value.length > 4000) return notice('업무분장은 4000자까지 적을 수 있습니다.', true)
     save.disabled = true
     quiet(
-      holding([$('charge')], call('keepCharge', $('charge').value))
+      holding([$('charge')], call('keepCharge', value))
         .then(() => {
-          now.charge = $('charge').value.trim()
+          now.charge = value
           close()
           return load()
         })
@@ -556,7 +586,9 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
     )
   }
   $('charge').oninput = () => {
-    draft = $('charge').value
+    if (charging) revised = $('charge').value
+    else draft = $('charge').value
+    stop.hidden = !charging && !draft
     drafted()
   }
   stop.onclick = close
@@ -567,7 +599,7 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
     quiet(
       call('readCharge')
         .then(list => {
-          if (!list || !charging) return // 읽는 동안 닫았다
+          if (!list || charge.hidden) return // 읽는 동안 다른 탭으로 갔다
           // 목록이 길어 돌아가기는 위에 둔다
           rows.replaceChildren(
             ...list.map(({place, name, text}) => {
@@ -626,9 +658,7 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
     },
     show: id => open('duties', id),
     // 새로 적는 칸으로 간다. 찾기에서 골라 왔으면 고른 것에 둔다.
-    focus: () =>
-      aimed ||
-      {duties: $('duty'), memos: $('memo'), charge: charging ? $('charge') : start}[tab].focus({preventScroll: true}),
+    focus: () => aimed || {duties: $('duty'), memos: $('memo'), charge: $('charge')}[tab].focus({preventScroll: true}),
     drafts: () => ({
       duty: $('duty').value,
       due: $('due').value,
@@ -636,16 +666,20 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
       repeat: $('repeat').value,
       alarm: $('alarm').value,
       memo: $('memo').value,
-      charge: draft,
+      charge: revised === now.charge ? undefined : revised,
+      charged: draft,
       edit: edit?.changed() ? [edit.kind, edit.id, edit.was, edit.values()] : left
     }),
     restore(kept) {
       if (!$('duty').value) loose = Boolean(kept.loose)
       $('duty').value ||= kept.duty || ''
       for (const id of ['due', 'repeat', 'alarm']) $(id).value ||= kept[id] || ''
+      $('due').dispatchEvent(new Event('change', {bubbles: true})) // 날짜가 있는 모양으로 바뀐다(datepicker.mjs)
       showUntil()
       $('memo').value ||= kept.memo || ''
-      draft ??= kept.charge
+      draft ??= kept.charged
+      revised ??= kept.charge
+      charging = revised != null
       left = kept.edit
     },
     // Ctrl+K에서 찾은 것

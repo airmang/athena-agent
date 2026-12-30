@@ -23,26 +23,29 @@ const aside = require('./aside.cjs')
 const float = require('./float.cjs')
 
 const ZOOMS = [0.9, 1, 1.1, 1.25, 1.5]
-const THEMES = ['inkgold', 'oxblood', 'clay', 'aubergine']
+const THEMES = ['inkgold', 'blue', 'oxblood', 'clay', 'aubergine']
 const MODES = ['light', 'dark', 'system']
 const OVERLAY = {
   light: {
     inkgold: {color: '#fcfbf8', symbolColor: '#1c1b19'},
+    blue: {color: '#ffffff', symbolColor: '#19232b'},
     oxblood: {color: '#fcfbfa', symbolColor: '#1d1719'},
     clay: {color: '#fcfaf6', symbolColor: '#1f1a17'},
     aubergine: {color: '#fcfbfd', symbolColor: '#1a171f'}
   },
   dark: {
     inkgold: {color: '#1a1917', symbolColor: '#f0ede6'},
+    blue: {color: '#1a242c', symbolColor: '#eef4f8'},
     oxblood: {color: '#1c1518', symbolColor: '#f2eaec'},
     clay: {color: '#1d1815', symbolColor: '#f2ece6'},
     aubergine: {color: '#1a1720', symbolColor: '#eeeaf5'}
   }
 }
-const FONTS = ['hahmlet', 'maruburi', 'gowun', 'notoserif', 'songmyung', 'sans']
+const FONTS = ['sans', 'nanumround', 'hahmlet', 'maruburi', 'gowun', 'notoserif', 'songmyung']
 // close: 창을 닫을 때 'tray'(켜 둠)나 'quit'(끝냄). ''이면 아직 고르지 않았다.
 // 다른 프로그램을 쓰다가 아테나를 부르는 단축키의 처음 값. 설정에서 바꾼다
 const KEYS = {summon: 'Control+Alt+A', quick: 'Control+Alt+Space'}
+// theme: ''이면 아직 고르지 않아 먹과 금으로 보이고, 처음 AI를 연결하기 전에 고르게 한다
 // share: 베타 동안 사용 기록 보내기, told: 그것을 한 번 알렸다, web: 브라우저를 앱 안에 띄울지('app') 엣지 창으로
 // 띄울지('edge'), weblogin: 앱 안에서 연 사이트의 로그인을 이 PC에 남겨 모든 일이 함께 쓸지, agreed: 자료를 보내도
 // 된다고 동의한 AI(직접 넣은 주소는 그 주소)
@@ -52,8 +55,8 @@ const DEFAULTS = {
   notify: true,
   zoom: 1,
   mode: 'light',
-  theme: 'inkgold',
-  font: 'hahmlet',
+  theme: '',
+  font: 'sans',
   summon: true,
   quick: true,
   keys: KEYS,
@@ -255,7 +258,7 @@ function syncTheme() {
     }
   }
   for (const side of [aside, float])
-    side.dress({zoom: prefs.zoom, dark: isDark(), theme: prefs.theme, font: prefs.font, color: tint.color})
+    side.dress({zoom: prefs.zoom, dark: isDark(), theme: prefs.theme || 'inkgold', font: prefs.font, color: tint.color})
   alive()?.setBackgroundColor(isDark() ? '#1a1917' : '#fcfbf8')
 }
 
@@ -284,8 +287,9 @@ function apply() {
 function set(next) {
   for (const [name, value] of Object.entries(next))
     if (Object.hasOwn(VALID, name) && VALID[name](value)) prefs[name] = value
-  write('설정.json', prefs)
+  const kept = write('설정.json', prefs)
   apply()
+  return kept
 }
 // 일하는 동안 트레이 그림에 놋쇠색 점을 찍는다.
 function dotted() {
@@ -444,7 +448,8 @@ const taken = async ({to}, files) => {
   const out = await bring.sift({files: await files, protect: guarded(works, to)})
   held.push(...out.files)
   // 받은 도구는 큰 창에서 연다. 작은 창에는 어디에 두었는지만 알린다
-  if (out.tools?.length) out.why = [`받은 도구를 "업무"의 "내 도구"에 넣었습니다.`, out.why].filter(Boolean).join(' ')
+  if (out.tools?.length)
+    out.why = [`받은 도구를 "더 보기"의 "내 도구"에 넣었습니다.`, out.why].filter(Boolean).join(' ')
   return shown(out)
 }
 const asks = {
@@ -474,7 +479,7 @@ const asks = {
     const text = await clip()
     copied = text && text !== offered ? text : ''
     return {
-      theme: prefs.theme,
+      theme: prefs.theme || 'inkgold',
       main: guarded(works, 'main'),
       new: guarded(works, 'new'),
       leaky: works.hermes.runningPlugins().length > 0,
@@ -628,8 +633,8 @@ const commands = {
     if (bool(next.login) && app.isPackaged && !process.windowsStore)
       app.setLoginItemSettings({...login, openAtLogin: next.login})
     const {keys, ...rest} = next // 단축키 글쇠는 걸리는지 보고 바꾸는 setKey로만 바꾼다
-    set(rest)
-    return commands.prefs()
+    const kept = set(rest)
+    return {...commands.prefs(), kept}
   },
   // 단축키의 글쇠를 바꾼다. 윈도에 걸리면 켜고 기억하고, 다른 프로그램이 쓰고 있어 걸리지 않으면 앞의 것으로 되돌린다.
   restKeys: ({rest}) => {

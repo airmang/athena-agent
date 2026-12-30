@@ -261,6 +261,7 @@ module.exports = Base =>
         const words = {
           hide: [...known.hide, ...hide],
           free: [...known.free, ...free],
+          titles: known.titles,
           known: [...known.known, ...(aside ? [id] : []), ...this._sharedScopes(work || {protect: true})]
         }
         const attempt = (texts, files) => this.guard.mask(scope, {marked: false, draft: true, texts, files, ...words})
@@ -338,7 +339,9 @@ module.exports = Base =>
           .map(p => (out.unsure.includes(p.fake) ? {...p, unsure: true} : p))
           .map(p => (historic.has(p.fake) ? {...p, historic: historic.get(p.fake)} : p))
         const stamp = this._seal(options, edited, read)
-        const answered = new Set([...known.free, ...known.hide, ...hide, ...free, ...ignored, ...(work?.ignored || [])])
+        const answered = new Set(
+          [known.free, known.titles, known.hide, hide, free, ignored, work?.ignored || []].flat()
+        )
         const questions = (out.questions || []).filter(q => !answered.has(q.key || q.word))
         const remaining = (out.questions || []).map(q => q.word).filter(w => hide.includes(w) || known.hide.includes(w))
         const marks = new Set(out.marks)

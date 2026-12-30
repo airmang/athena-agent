@@ -20,7 +20,7 @@ import {writing, filled, choose, hint} from './draft.mjs'
 import {draw} from './draw.mjs'
 import {toStudents} from './grades.mjs'
 import {jot} from './verify.mjs'
-import {drawNudge, drawModel, drawLeaks} from './model.mjs'
+import {narrow, drawNudge, drawModel, drawLeaks} from './model.mjs'
 import {drawSide, nameIn} from './waits.mjs'
 import {saying, drawLive} from './talk.mjs'
 import {naming, pins, stash, doors, redrawRoom, retarget, pickBase, drawWorks} from './works.mjs'
@@ -135,7 +135,7 @@ export const openPane = asked => {
   if (!pane && !button) return
   if (ui.joining || naming || ui.naming2 || document.querySelector('dialog:modal') || midway())
     return notice(
-      `쓰시던 것이 있어 "${(pane?.querySelector('h2') || button).textContent}" 화면을 열지 않았습니다. 다 하신 뒤 왼쪽 ${pane ? '"설정"' : $('menu').contains(button) ? '"업무"' : $('padtabs').contains(button) ? '"교무수첩"' : '메뉴 줄'}에서 열어 주세요.`,
+      `쓰시던 것이 있어 "${(pane?.querySelector('h2') || button).textContent}" 화면을 열지 않았습니다. 다 하신 뒤 왼쪽 ${pane ? '"설정"' : $('menu').contains(button) ? '"더 보기"' : $('padtabs').contains(button) ? '"교무수첩"' : '메뉴 줄'}에서 열어 주세요.`,
       true
     )
   if (paper) return quiet(showForms().then(() => openWing('mine', paper)))
@@ -143,7 +143,7 @@ export const openPane = asked => {
   if (!$('settings').open) $('prefs').click()
   showPane(name)
 }
-// 설정이나 맡은 일, 예약, 배운 것이 이 화면 밖(대화, 보기 메뉴)에서 바뀌었다. 보이는 것과 갖고 있던 것만 새로 읽고 쓰던
+// 설정이나 맡은 일, 예약, 기억한 것이 이 화면 밖(대화, 보기 메뉴)에서 바뀌었다. 보이는 것과 갖고 있던 것만 새로 읽고 쓰던
 // 글은 그대로 둔다. 화면 모양과 일반은 prefs.mjs가 맡는다.
 async function renew() {
   ui.known = ui.learning = null
@@ -193,7 +193,7 @@ async function renew() {
 let renewing = 0
 let soon = 0
 // 영역 사이 경계. 정한 넓이는 이 PC에 기억한다. 보이는 넓이는 창에 맞춰 style.css가 더 줄인다.
-const grips = {side: [200, 480], talk: [240, 560], list: [240, 560], air: [200, 480]}
+const grips = {side: [200, 480], talk: [240, 560], list: [240, 560], air: [200, 480], board: [280, 760]}
 function setWidth(name, value) {
   const [min, max] = grips[name]
   const width = value != null && Math.round(Math.min(max, Math.max(min, value)))
@@ -256,15 +256,23 @@ export function start() {
     button.onclick = () => {
       const shown =
         button.getAttribute('aria-expanded') === 'true' && $('side').checkVisibility({visibilityProperty: true})
+      const stay =
+        button.dataset.side === 'history' &&
+        !narrow.matches &&
+        Boolean(document.querySelector('.room[open]:not(#findroom)')) // 찾기는 왼쪽 목록이 있어야 쓴다
       ui.from = document.activeElement // 입력칸 아래 단추도 이리로 온다
-      leave()
+      if (!stay) leave()
       if (button.dataset.side === 'history') ui.side = shown ? '' : 'history'
       else if (shown) ui.side = before
       else lookIn(button.dataset.side)
       drawSide(work())
       if (!ui.from.checkVisibility()) $('close').focus() // 목록에서 열었으면 초점이 있던 줄이 숨는다
     }
-  $('shield').onclick = () => document.querySelector('[data-side=privacy]').click()
+  $('shield').onclick = event => {
+    document.querySelector('[data-side=privacy]').click()
+    // 자판으로 열었으면 다음 Tab이 연 곳으로 이어지게 한다
+    if (!event.detail && ui.side === 'privacy') $('close').focus()
+  }
   $('close').onclick = shut
   $('bare').onclick = () => {
     anew('bare')
@@ -284,6 +292,18 @@ export function start() {
     $('input').focus()
   }
   $('newtop').onclick = () => $('new').click()
+  $('howto').onclick = () => {
+    $('main').click()
+    // 고쳐서 다시 보내던 말에 붙이면 그 뒤의 대화가 잘린다. 쓰던 것이 있으면 그대로 둔다
+    const ask = '아테나 사용법이 궁금해. '
+    if (filled(writing(ui.place)) && !$('input').value.startsWith(ask.trim()))
+      notice('아테나에게 쓰시던 것이 있어 그대로 두었습니다. 보내거나 지운 뒤 "사용법"을 다시 눌러 주세요.', true)
+    else jot(ask)
+  }
+  $('edithint').querySelector('button').onclick = () => {
+    localStorage.setItem('editTold', '1')
+    draw()
+  }
   // 판은 이력에서 고른다
   $('versions').onclick = () => {
     // 원격 대화를 보는 동안은 왼쪽 목록이 없어 단추 아래에 편다
@@ -392,9 +412,19 @@ export function start() {
     const grip = document.querySelector('#work > .grip').cloneNode()
     grip.dataset.grip = 'list'
     grip.ariaLabel = '왼쪽 넓이'
+    grip.removeAttribute('title')
     room.append(grip)
   }
+  const board = $('board')
+  if (board) {
+    const grip = document.querySelector('#work > .grip').cloneNode()
+    grip.dataset.grip = 'board'
+    grip.ariaLabel = '왼쪽 넓이'
+    grip.removeAttribute('title')
+    board.append(grip)
+  }
   for (const grip of document.querySelectorAll('.grip')) {
+    grip.removeAttribute('title')
     const name = grip.dataset.grip
     const way = 1
     const area = () =>
@@ -404,7 +434,9 @@ export function start() {
           ? $('remote').querySelector('aside')
           : name === 'list'
             ? grip.parentElement.querySelector('section')
-            : $($('remote').hidden ? 'talk' : 'remote') // 원격 대화는 대화 자리에 온다
+            : name === 'board'
+              ? $('board').querySelector('.aside')
+              : $($('remote').hidden ? 'talk' : 'remote') // 원격 대화는 대화 자리에 온다
     grip.setAttribute('role', 'separator')
     const now = () => area().getBoundingClientRect().width
     // 창이 좁아 더 넓어지지 않으면 정해 둔 넓이를 그대로 둔다.

@@ -3,8 +3,8 @@
 /* 이름은 게이트웨이가 정해 길 수 있다 */
 #rail > #remotes:not([hidden]) { display: block; overflow: hidden; text-overflow: ellipsis; } #rail > #remotes::before { display: block; margin: 0 auto 3px; }
 /* 에이전트의 목록은 이 자리 안에 있어 아테나의 일 목록과 입력칸은 가린다 */
-body:has(#remote:not([hidden])) { & #side, & #side + .grip { visibility: hidden; } & #form { display: none; } & #top { grid-column: 1 / 3; } & #top > [data-side=history] { visibility: hidden; } }
-body:has(#remote:not([hidden])):not(:has(.room[open])) #work { grid-column: 1 / 3; }
+body:has(> #work > #remote:not([hidden])) { & #side, & #side + .grip { visibility: hidden; } & #form { display: none; } & #top { grid-column: 1 / 3; } & #top > [data-side=history] { visibility: hidden; } }
+body:has(> #work > #remote:not([hidden])):not(:has(> .room[open])) #work { grid-column: 1 / 3; }
 .board:not(.result) #work:has(> #remote:not([hidden])) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 #remote { position: relative; display: grid; grid-template-columns: min(var(--air, 264px), 45%) minmax(0, 1fr); gap: 0 32px; min-height: 0; padding: 0 0 12px; }
 #remote[hidden] { display: none; }

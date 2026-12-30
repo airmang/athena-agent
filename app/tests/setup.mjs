@@ -99,7 +99,7 @@ try {
     await wait(300)
     assert.equal(await app.evaluate(() => globalThis.opened), 'https://open.neis.go.kr/')
     assert.equal(await page.isVisible('#calendar'), true)
-    await page.click('#calendar .back')
+    await page.keyboard.press('Escape')
   })
   await page.click('#today')
   await page

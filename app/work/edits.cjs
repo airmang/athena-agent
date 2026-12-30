@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const prompts = require('../prompts.cjs')
 const {WorkError, same, hashOf, now, document, SOURCES, RESULTS, VERSIONS} = require('../document.cjs')
+const {drawn, dayOf} = require('../drawn.cjs')
 const exam = require('./exam.cjs')
 const {OFFICE, isTool, whole} = require('../results.cjs')
 const {localRoster, needsReview, sealed, inFilename} = require('./common.cjs')
@@ -453,7 +454,7 @@ module.exports = Base =>
             Object.assign(doc.pending, {
               locked: error.placement === 'locked',
               reason: error.placement,
-              why: error.message
+              why: this._later(work, doc, error)
             })
         }
       }
@@ -619,7 +620,7 @@ module.exports = Base =>
             doc.versions[doc.versions.indexOf(version) - 1]
     }
     // 바뀐 곳 하나만 앞 판의 글로 되돌린 새 판을 만든다. 같은 자리의 글을 바꾼 곳만 되돌린다.
-    async undo(id, name, n, index) {
+    async undo(id, name, n, index, spot) {
       const work = this.get(id)
       const no = () =>
         new WorkError(
@@ -631,12 +632,12 @@ module.exports = Base =>
         )
       this.undoing = true // 한 번에 하나씩만 되돌린다. 둘이 같은 판에서 시작하면 뒤의 것이 앞의 것을 덮는다
       try {
-        return await this._undo(work, name, n, index, no)
+        return await this._undo(work, name, n, index, no, spot)
       } finally {
         this.undoing = false
       }
     }
-    async _undo(work, name, n, index, no) {
+    async _undo(work, name, n, index, no, spot) {
       this.absorb(work)
       const doc = this._doc(work, name)
       const last = doc.versions.at(-1)
@@ -645,11 +646,12 @@ module.exports = Base =>
       if (this._held(work)) throw new WorkError('확인을 기다리는 내용을 먼저 적용하거나 버려 주세요.')
       if (last.n !== n) throw new WorkError('그사이 새 버전이 생겼습니다. 다시 눌러 주세요.')
       const c = prior && (await this._changes(work, doc, last))?.[index]
+      // 엑셀은 날이 바뀌면 TODAY()가 든 칸이 바뀐 곳에 끼어 차례가 밀린다. 화면에서 본 칸이 아니면 고치지 않는다
+      if (spot !== undefined && c?.spot !== spot)
+        throw new WorkError('날이 바뀌어 바뀐 곳을 다시 셈했습니다. 목록을 다시 보고 눌러 주세요.')
       const was = c && (c.was === undefined ? c.spot : c.was)
       if (!c?.spot || !was || c.revertable === false) throw no() // 넣거나 지운 문단과 줄은 한쪽에 자리가 없다
-      const [mine, old] = await Promise.all(
-        [last, prior].map(v => document({do: 'open', path: this.folder(work, VERSIONS, v.file)}))
-      )
+      const [mine, old] = await Promise.all([last, prior].map(v => this._opened(work, v)))
       const before = mine.spots?.[c.spot] ?? (sheet ? '' : undefined)
       const whole = old.spots?.[was] ?? (sheet ? '' : undefined)
       let after = whole
@@ -703,12 +705,12 @@ module.exports = Base =>
       const before = this._base(doc, version)
       if (!before || (version.changes && !/\.xlsx$/i.test(doc.name))) return version.changes || []
       const files = [before, version].map(v => this.folder(work, VERSIONS, v.file))
-      const key = files.join('|')
+      const key = files.join('|') + dayOf(files[1])
       // null: 견주지 못함
       if (!this.seen.has(key))
         this.seen.set(
           key,
-          await document({do: 'changes', old: files[0], new: files[1]}).then(
+          await drawn(this.folder(work), {do: 'changes', old: files[0], new: files[1]}, ['old', 'new']).then(
             out => out.list,
             error => {
               console.error(error)

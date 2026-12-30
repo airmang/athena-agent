@@ -144,7 +144,7 @@ export function setukBox(now) {
   )
   return box
 }
-// 학생별로 확인하고 내보내는 자리로 간다. 이런 초안은 "다른 곳에 저장"이 되지 않는데, 이 자리는 답 아래에 있어 안 보일
+// 학생별로 확인하고 내보내는 자리로 간다. 이런 초안은 "저장"이 되지 않는데, 이 자리는 답 아래에 있어 안 보일
 // 때가 많다.
 export function toStudents({id, name}) {
   if (ui.current !== id || ui.doc !== name || ui.setuk?.id !== id || ui.setuk.name !== name) return
@@ -226,7 +226,38 @@ export function drawSetukView(now, rows, check, again) {
 const seatOf = r => JSON.stringify([r['학번'], r['이름'], r['항목']]) // 새 버전에서 줄이 밀려도 같은 답안을 찾는다
 const whoOf = r => [r['학번'], r['이름']].filter(Boolean).join(' ') || '이름 없음'
 const BY = {항목: r => r['항목'] || '항목 없음', 학생: whoOf}
-let scoring = false // 점수를 적는 중. 숫자를 잇달아 눌러 다음 학생의 점수까지 정하지 않게 한다
+const SAME = ['답안', '배점', '채점 기준']
+const inLine = rows => {
+  const groups = new Map()
+  for (const r of rows) groups.set(BY[card.by](r), [...(groups.get(BY[card.by](r)) || []), r])
+  return groups
+}
+let scoring = false // 점수를 저장하는 중
+// 저장하는 동안 누른 것은 넣지 않고 알린다. 그 뒤로 이어 누르던 것도 손이 멈출 때(이때)까지 듣지 않는다. 하나만
+// 빠지고 나머지가 들어가면 뒤가 한 명씩 밀려 다른 학생의 점수가 된다
+let deaf = 0
+const hit = score => {
+  const button = $('setukview').querySelector(`[data-score="${score}"]`)
+  if (button) button.click()
+  else if ($('setukview').querySelector('.grade-score')) say(tooMuch(card.row))
+}
+// 저장하는 동안의 글쇠가 적던 칸에 남았다가 사라지지 않게 초점을 옮긴다
+const seal = on => {
+  const view = $('setukview')
+  // 꺼진 단추는 눌러도 알 수 없어, 저장하는 동안에는 켜 두고 누르면 알린다
+  for (const button of view.querySelectorAll('.setuk-nav [data-end]')) button.disabled = !on
+  if (on && view.contains(document.activeElement)) view.querySelector('.grade-card').focus({preventScroll: true})
+}
+const LAPSED = '점수를 저장하는 동안 이어 누른 것은 넣지 않았습니다.'
+const lost = new Set() // 저장하지 못한 채 남은 점수
+const tellLost = (why, none) => {
+  const names = [...lost]
+  if (!names.length) return notice(none)
+  const more = names.length > 5 ? ` 외 ${names.length - 5}개` : ''
+  notice(`저장하지 못한 점수가 있습니다: ${names.slice(0, 5).join(', ')}${more}. ${why}`.trim(), true)
+}
+// 다른 것을 알릴 때도 저장하지 못한 점수를 함께 적어 덮지 않는다
+const say = text => (lost.size ? tellLost(text) : notice(text))
 // 지금 넓은 칸에 그려 둔 것. 다른 소식으로 다시 그릴 때 적던 숫자와 초점을 잃지 않게, 그대로면 두고 바뀌었을 때만 새로
 // 그린다
 let carded = []
@@ -235,12 +266,16 @@ export function gradeBox(now) {
   const box = el('div', '', {className: 'ask'})
   const list = el('ol', '', {className: 'numbers students'})
   const key = `${now.id}/${name}`
-  if (card.key !== key) card = {key, on: false, row: null, by: '항목', hide: card.hide}
+  if (card.key !== key) {
+    card = {key, on: false, row: null, by: '항목', hide: card.hide}
+    lost.clear()
+  }
   if (card.row && !rows.includes(card.row)) card.row = rows.find(r => seatOf(r) === seatOf(card.row))
   // 보던 답안이 없어졌으면 접는다. 다른 학생을 대신 보이면 그 학생에게 점수를 매기게 된다
   if (!card.row) card.on = false
-  const groups = new Map()
-  for (const r of rows) groups.set(BY[card.by](r), [...(groups.get(BY[card.by](r)) || []), r])
+  const groups = inLine(rows)
+  const shown = () =>
+    ui.setuk?.id === now.id && ui.setuk.name === name && ui.setuk.rubric && card.key === key ? ui.setuk.rows : null
   const line = [...groups.values()].flat()
   const r = card.row || line[0]
   const here = r ? groups.get(BY[card.by](r)) : []
@@ -260,24 +295,45 @@ export function gradeBox(now) {
     unveil()
     redraw(mark)
   }
+  // 저장이 끝나야 다음 답안으로 간다. 저장하지 못해도 넘어가 뒤가 밀리지 않게 하고, 누구의 것인지 알린다.
   const put = (r, score, off = false) => {
     if (scoring) return
+    if (!off && !(score >= 0 && score <= r['배점'])) return say(tooMuch(r))
     scoring = true
-    quiet(
-      call('score', {id: now.id, name, row: r, score, off})
-        .then(() => {
-          r.was = undefined
-          r.score = off ? undefined : score
-          const at = line.indexOf(r)
-          const next = [...line.slice(at + 1), ...line.slice(0, at)].find(open)
-          if (!off && !next) notice('정할 수 있는 점수를 모두 정했습니다.')
-          if (!off && next && !card.hide) card.row = next // 제안을 가렸으면 견주어 보고 넘어가게 그 자리에 둔다
-        })
-        .finally(() => {
-          scoring = false
-          if (ui.setuk?.rows === rows) redraw(card.hide && !off ? '.next:enabled' : undefined)
-        })
-    )
+    seal(true)
+    const label = `${whoOf(r)} ${r['항목']}`
+    call('score', {id: now.id, name, row: r, score, off})
+      .then(
+        () => {
+          // 저장하는 사이 새 버전이 왔으면 같은 답안에 잇는다. 답안이나 기준이 바뀌었으면 새로 연 것을 따른다.
+          const seen = shown() || []
+          const same = seen.includes(r)
+            ? r
+            : seen.find(o => !o.blocked && seatOf(o) === seatOf(r) && SAME.every(k => o[k] === r[k]))
+          if (same) Object.assign(same, {score: off ? undefined : score, was: undefined})
+          if (lost.delete(label)) tellLost('', `${label}의 점수를 저장했습니다.`)
+        },
+        error => {
+          lost.add(label)
+          tellLost(error.message)
+        }
+      )
+      .finally(() => {
+        scoring = false
+        seal(false)
+        const lapsed = deaf === Infinity
+        if (lapsed) deaf = performance.now() + 700
+        if (!shown() || !card.on) return void (lapsed && say(LAPSED))
+        if (!off && seatOf(card.row || r) === seatOf(r)) {
+          const list = [...inLine(shown()).values()].flat()
+          const at = list.findIndex(o => seatOf(o) === seatOf(r))
+          const next = [...list.slice(at + 1), ...list.slice(0, Math.max(at, 0))].find(open)
+          if (!next && !lost.size) notice('정할 수 있는 점수를 모두 정했습니다.')
+          if (next && !card.hide) card.row = next // 제안을 가렸으면 견주어 보고 넘어가게 그 자리에 둔다
+        }
+        redraw(card.hide && !off ? '.next:enabled' : undefined)
+        if (lapsed) say(`${LAPSED} 지금 보이는 ${whoOf(card.row || r)} ${(card.row || r)['항목']}부터 정해 주세요.`)
+      })
   }
   const pick = el('select', '', {
     ariaLabel: `${card.by} 고르기`,
@@ -355,6 +411,7 @@ export function gradeBox(now) {
   drawGradeView(r, {line, here, left, redraw, go, put})
   return box
 }
+const tooMuch = r => `${whoOf(r)} ${r['항목']}의 점수는 0점에서 ${r['배점']}점까지입니다.`
 // 답안 칸. 왼쪽에 놓인다.
 function answerPart(r) {
   const part = el('section', '', {className: 'setuk-ev'})
@@ -394,7 +451,7 @@ function scorePart(r, put) {
             ariaLabel: `${n}점`,
             onclick: () => put(r, n)
           })
-          if (max < 10) button.dataset.digit = n
+          button.dataset.score = n
           return button
         })
       : []),
@@ -408,8 +465,13 @@ function drawGradeView(r, {line, here, left, redraw, go, put}) {
   view.hidden = !on
   document.body.classList.toggle('setuk-open', on)
   if (!on) return ((carded = []), view.replaceChildren())
-  const now = [ui.setuk.rows, JSON.stringify([r, card, left, scoring])]
-  if (view.querySelector('.grade-card') && now.every((v, k) => v === carded[k])) return
+  const now = [ui.setuk.rows, JSON.stringify([r, card])]
+  const foot = left
+    ? `남은 답안 ${left}개. ${r.score !== undefined ? '이 답안의 점수는 단추로만 바꿉니다. 좌우 화살표로 넘깁니다.' : `${r['배점'] < 10 && Number.isInteger(r['배점']) ? '숫자를 누르면' : '숫자를 적고 Enter를 누르면'} 정해지고, 좌우 화살표로 넘깁니다.`}`
+    : '정할 수 있는 점수를 모두 정했습니다.'
+  // 다른 답안의 저장이 안 되어 남은 수만 바뀐 것이면 적던 숫자를 두고 그 글만 고친다
+  if (view.querySelector('.grade-card') && now.every((v, k) => v === carded[k]))
+    return void (view.querySelector('.grade-foot').textContent = foot)
   // 새 버전이 와도 같은 답안이면 적던 점수를 옮긴다
   const old =
     carded[0] &&
@@ -426,8 +488,17 @@ function drawGradeView(r, {line, here, left, redraw, go, put}) {
   const who = el('div', '', {className: 'setuk-who'})
   const nav = el('div', '', {className: 'setuk-nav'})
   const proof = el('div', '', {className: 'setuk-proof'})
-  const move = (label, name, to, title) =>
-    el('button', label, {type: 'button', className: name, title, disabled: !to, onclick: () => go(to)})
+  const move = (label, name, to, title) => {
+    const button = el('button', label, {
+      type: 'button',
+      className: name,
+      title,
+      disabled: !to,
+      onclick: () => go(to)
+    })
+    if (!to) button.dataset.end = ''
+    return button
+  }
   who.append(el('h3', whoOf(r)), el('span', `${r['항목']} · ${here.indexOf(r) + 1} / ${here.length}`))
   nav.append(
     move('이전', 'prev', line[at - 1], '왼쪽 화살표'),
@@ -447,7 +518,6 @@ function drawGradeView(r, {line, here, left, redraw, go, put}) {
       className: 'turn',
       onclick: () => {
         card.by = card.by === '항목' ? '학생' : '항목'
-        card.row = r
         redraw('.turn')
       }
     }),
@@ -493,18 +563,11 @@ function drawGradeView(r, {line, here, left, redraw, go, put}) {
     notes
   )
   proof.append(answerPart(r), sheet)
-  wrap.append(
-    top,
-    proof,
-    el(
-      'p',
-      left
-        ? `남은 답안 ${left}개. ${r.score !== undefined ? '이 답안의 점수는 단추로만 바꿉니다. 좌우 화살표로 넘깁니다.' : `${r['배점'] < 10 && Number.isInteger(r['배점']) ? '숫자를 누르면' : '숫자를 적고 Enter를 누르면'} 정해지고, 좌우 화살표로 넘깁니다.`}`
-        : '정할 수 있는 점수를 모두 정했습니다.',
-      {className: 'grade-foot'}
-    )
-  )
+  wrap.append(top, proof, el('p', foot, {className: 'grade-foot'}))
+  // 새 버전이 와서 다시 그려도 초점을 칸에 둔다. 잃으면 이어 누른 숫자가 채점이 되지 않는다
+  const inside = view.contains(document.activeElement)
   view.replaceChildren(wrap)
+  if (inside) wrap.focus({preventScroll: true})
   const field = old && view.querySelector('.grade-score input')
   if (field) {
     field.value = old.value
@@ -564,8 +627,22 @@ export function start() {
   // 숫자는 칸에 적히고 Enter로 정한다.
   // 이미 정한 답안은 잘못 누른 숫자로 바뀌지 않게 단추로만 바꾼다. 경계 손잡이처럼 화살표를 이미 쓴
   // 곳(defaultPrevented)의 글쇠는 듣지 않는다.
+  const inside = node => node.closest?.('#setukview') || node.closest?.('.ask')?.querySelector('.students')
+  // 저장하는 동안에는 마우스로 누른 것도 같다. 끝난 뒤에 누르면 다시 바로 듣는다
+  const point = event => {
+    if (!scoring) {
+      if (event.type === 'pointerdown') deaf = 0
+      return
+    }
+    if (!inside(event.target) || !event.target.closest('button, input, select')) return
+    event.preventDefault()
+    event.stopPropagation()
+    deaf = Infinity
+  }
+  for (const type of ['pointerdown', 'mousedown', 'click']) document.addEventListener(type, point, true)
   document.addEventListener('keydown', event => {
     const view = $('setukview')
+    const own = inside(event.target) || event.target === document.body
     if (
       !view.querySelector('.grade-card') ||
       !view.checkVisibility() ||
@@ -574,17 +651,23 @@ export function start() {
       event.ctrlKey ||
       event.altKey ||
       event.metaKey ||
-      event.target.closest?.('input, textarea, select') ||
-      document.querySelector('dialog[open]')
+      (event.target.closest?.('input, textarea, select') && !(scoring && own)) ||
+      document.querySelector('dialog[open], [popover]:not([popover=manual]):popover-open') // 풍선 도움말(manual)은 막지 않는다
     )
       return
-    const arrow = {ArrowLeft: '.prev', ArrowRight: '.next'}[event.key]
+    const {key, repeat} = event
+    const arrow = {ArrowLeft: '.prev', ArrowRight: '.next'}[key]
     const field = view.querySelector('.grade-score input')
-    if (arrow) view.querySelector(arrow).click()
-    else if (!/^\d$/.test(event.key) || !field || event.repeat || view.querySelector('.undo')) return
-    else if (view.querySelector('[data-digit]')) view.querySelector(`[data-digit="${event.key}"]`)?.click()
+    if (scoring || deaf > performance.now()) {
+      if (!(own ? /^([\d. ]|Enter|Backspace|Delete|Tab|Home|End|Arrow.+)$/ : /^(\d|Arrow(Left|Right))$/).test(key))
+        return
+      if (scoring) deaf = Infinity
+      else deaf = performance.now() + 700
+    } else if (arrow) view.querySelector(arrow).click()
+    else if (!/^\d$/.test(key) || !field || repeat || view.querySelector('.undo')) return
+    else if (card.row['배점'] < 10 && view.querySelector('[data-score]')) hit(key)
     else {
-      field.value = event.key
+      field.value = key
       field.focus()
     }
     event.preventDefault()

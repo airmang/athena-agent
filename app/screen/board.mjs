@@ -132,16 +132,13 @@ export function drawBoard() {
   const bells = bellsOf(ui.desk?.bells).starts
   const ready = clock?.found && !clock.error && clock.teachers?.includes(clock.teacher)
   const at = ready ? lessonsAt(clock.weeks, ui.desk.bells, now) : {timed: false}
-  const link = (text, onclick) => el('button', text, {type: 'button', onclick})
+  const link = (text, onclick, props = {}) => el('button', text, {type: 'button', onclick, ...props})
+  const iconLink = (text, icon, onclick, title = text) =>
+    link(text, onclick, {className: `board-icon ${icon}`, ariaLabel: text, title})
   const openClock = () => $('clock').click()
   const openBells = () => drawBells()
-  line.textContent = [
-    now.toLocaleDateString('ko-KR', {month: 'long', day: 'numeric', weekday: 'long'}),
-    now.toLocaleTimeString('ko-KR', {hour: 'numeric', minute: '2-digit'}),
-    at.now && `지금 ${lessonText(at.now)}`
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  line.textContent = at.now ? `지금 ${lessonText(at.now)}` : ''
+  line.hidden = !line.textContent
   // 맨 위 한 줄. 교시 시각을 적지 않았으면 어느 수업이 지났는지 알 수 없어 다음 수업을 말하지 않는다.
   if (at.timed && at.next) {
     const left =
@@ -187,7 +184,12 @@ export function drawBoard() {
   const week = ready && clock.weeks.find(w => w.monday === dayKey(monday))
   const head = el('h2', '이번 주 시간표')
   head.append(el('span', '', {}))
-  head.lastChild.append(...(ready ? [link('교시 시각', openBells), ' ', link('시간표 열기', openClock)] : []))
+  head.lastChild.append(
+    ...(ready ? [iconLink('교시 시각', 'icon-clock', openBells), iconLink('시간표 열기', 'icon-open', openClock)] : [])
+  )
+  const weekend = new Date(monday)
+  weekend.setDate(weekend.getDate() + 5)
+  title.classList.toggle('far', Boolean(at.timed && at.next && !(week?.known && at.next.day < dayKey(weekend))))
   const weekBox = [head]
   if (week?.known) {
     const dates = [0, 1, 2, 3, 4].map(n => {
@@ -235,7 +237,7 @@ export function drawBoard() {
       clock?.error ||
         `${clock?.found ? '시간표에서 선생님 이름을 고르면' : '시간표를 연결하면'} 이번 주 수업과 다음 수업이 여기에 보입니다. `
     )
-    p.append(link('시간표 열기', openClock))
+    p.append(iconLink('시간표 열기', 'icon-open', openClock))
     weekBox.push(p)
   }
   if (ui.desk?.unread) weekBox.push(el('p', ui.desk.unread))
@@ -261,7 +263,7 @@ export function drawBoard() {
     return box
   }
   const yearHead = el('h2', '이번 주 학교 일정')
-  yearHead.append(link('학사일정 열기', () => $('year').click()))
+  yearHead.append(iconLink('학사일정 열기', 'icon-open', () => $('year').click()))
   const yearList = el('div')
   yearList.append(
     ...(!ui.desk
@@ -288,10 +290,14 @@ export function drawBoard() {
       const n = days(d.due)
       care.push(
         row(
-          n < 0 ? `마감 ${-n}일 지남` : ['오늘 마감', '마감 내일'][n] || `마감 ${n}일 남음`,
+          n < 0 ? `마감 ${-n}일 지남` : ['오늘 마감', '내일 마감'][n] || `마감 ${n}일 남음`,
           d.text,
           `할 일 · ${dateText(d.due)}`,
-          [link('끝냄', event => finish(d, event)), link('맡기기', () => handOver(d)), ...wrap.acts(d)],
+          [
+            link('끝냄', event => finish(d, event)),
+            iconLink('맡기기', 'icon-hand', () => handOver(d), '일 시작하기'),
+            ...wrap.acts(d)
+          ],
           n < 0
         )
       )
@@ -303,7 +309,7 @@ export function drawBoard() {
     if (todo)
       care.push(
         row(
-          '기다리는 것',
+          '할 일 대기',
           nameIn(w),
           todo,
           link('열어 보기', () => {
@@ -360,7 +366,7 @@ export function drawBoard() {
             '바뀐 수업',
             what,
             how,
-            link('맡기기', () => handOver({text: `${what} 수업 ${how}.`}))
+            iconLink('맡기기', 'icon-hand', () => handOver({text: `${what} 수업 ${how}.`}), '일 시작하기')
           )
         )
       }
@@ -394,11 +400,14 @@ export function drawBoard() {
     )
   const careList = el('div')
   careList.append(...(care.length ? care : [el('p', ui.desk ? '지금은 챙길 것이 없습니다.' : '')]))
-  const careHead = el('h2', '챙길 것')
+  const careHead = el('h2')
   careHead.append(
-    el('button', '+ 마감 적기', {
+    el('span', '챙길 것', {title: '마감이 지났거나 마감일이 3일 남은 할 일'}),
+    el('button', '할 일 추가', {
       type: 'button',
       className: 'adddue',
+      ariaLabel: '할 일 추가',
+      title: '할 일 추가',
       ariaExpanded: String(!dueForm.hidden),
       onclick: () => openDue(dueForm.hidden)
     })
@@ -407,7 +416,7 @@ export function drawBoard() {
   if (later || open) {
     const rest = [later && `그 뒤의 마감 ${later}개`, open && `마감 없는 할 일 ${open}개`].filter(Boolean)
     careList.append(el('p', '', {className: 'later'}))
-    careList.lastChild.append(link(`${rest.join(', ')} 보기`, () => $('term').click()))
+    careList.lastChild.append(iconLink(`${rest.join(', ')} 보기`, 'icon-more', () => $('term').click()))
   }
   // 작년 이맘때. 이름을 누르면 열리고, 다시 만들기는 문서를 새 일의 자료로 넣고 할 말을 적어만 둔다. 기록이 없으면
   // 제목도 보이지 않는다.
@@ -441,8 +450,9 @@ export function drawBoard() {
   }
   const pastHead = el('h2', '작년 이맘때', {className: 'pasthead'})
   if (past.length > 4) {
+    const label = ui.pastAll ? '줄이기' : `모두 보기 (${past.length})`
     pastHead.append(
-      link(ui.pastAll ? '줄이기' : `모두 보기 (${past.length})`, () => {
+      iconLink(label, ui.pastAll ? 'icon-collapse' : 'icon-expand', () => {
         ui.pastAll = !ui.pastAll
         drawBoard()
         $('board').querySelector('.pasthead [aria-expanded]').focus()
@@ -459,9 +469,7 @@ export function drawBoard() {
   const weekly = box.querySelector('.week')
   const aside = box.querySelector('.aside')
   const bare = Boolean(ui.desk) && !clock?.found && !clock?.error
-  // 시간표를 연결하지 않았으면 챙길 것을 넓게 앞세우고 시간표 자리(먼저 해 두면 좋은 것)는 그 아래에 둔다.
   box.classList.toggle('bare', bare)
-  if ((aside.nextElementSibling === weekly) !== bare) bare ? aside.after(weekly) : aside.before(weekly)
   weekly.replaceChildren(...weekBox)
   box.querySelector('.wrapup').replaceChildren(...wrap.parts)
   box.querySelector('.wrapup').hidden = !wrap.parts.length

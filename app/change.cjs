@@ -19,6 +19,7 @@ const memos = require('./memos.cjs')
 const {PLAN, STARTED} = require('./prompts.cjs')
 const {slot, sound, told} = require('./schedule.cjs')
 const {isTool} = require('./results.cjs')
+const manual = require('./manual.cjs')
 const usage = require('./usage.cjs')
 const webtool = require('./webtool.cjs')
 const {bellsOf, lessonLength} = require('./today.mjs')
@@ -59,7 +60,7 @@ const PANES = {
   shelf: '학교 양식과 공통 자료',
   names: '학생 명단',
   browse: '파일',
-  learned: '배운 것',
+  learned: '기억한 것',
   mine: '내 도구'
 }
 // 화면의 limitName과 같은 말
@@ -74,10 +75,14 @@ const SWITCH = {true: '켜기', false: '끄기'}
 // 화면과 일반 설정. 여기 없는 것(사용 기록 보내기, 단축키 글쇠)은 화면에서만 바꾼다
 const PREFS = {
   mode: ['화면 밝기', {light: '밝게', dark: '어둡게', system: '시스템 설정 따르기'}],
-  theme: ['색 테마', {inkgold: '먹과 금', oxblood: '옥스블러드', clay: '아테네 토기', aubergine: '깊은 자색'}],
+  theme: [
+    '색 테마',
+    {inkgold: '먹과 금', blue: '청색', oxblood: '옥스블러드', clay: '아테네 토기', aubergine: '깊은 자색'}
+  ],
   font: [
     '글씨체',
     {
+      nanumround: '나눔스퀘어라운드',
       hahmlet: '함렛',
       maruburi: '마루 부리',
       gowun: '고운 바탕',
@@ -752,7 +757,7 @@ const ITEMS = {
         )
       if (found.length > 1)
         throw new WorkError(
-          `${day}에 그 반 수업이 ${found.map(l => `${l.period}교시`).join(', ')}에 있다. 어느 교시인지 교사에게 묻고 period를 준다.`
+          `${day}에 그 반 수업이 ${work.bare ? '여럿이다' : `${found.map(l => `${l.period}교시`).join(', ')}에 있다`}. 어느 교시인지 교사에게 묻고 period를 준다.`
         )
       const at = {class: found[0].class, subject: found[0].subject, day, period: found[0].period}
       const was = lessons.find(list, at)?.notes.find(n => n.day === day && n.period === at.period)?.text || ''
@@ -829,7 +834,7 @@ const ITEMS = {
     }
   },
   예약: {
-    how: '새로 정할 때는 text(그때 아테나가 할 일), kind(once 한 번, daily 매일, weekly 매주, monthly 매월, every 몇 분마다), time(08:00), once면 date(2027-03-19), weekly면 days(["월","수"]), monthly면 day(1~31, 31은 말일), every면 every(분, 5~1440)와 until(끝 시각 17:00)과 days이고 time은 시작 시각이다. 되풀이를 언제까지만 할 때는 end(그날까지 함, 2027-01-08)를 준다. 날마다 하나씩 나누지 않는다. 다만 되풀이는 바로 시작하고 시작하는 날을 정하지 못해, 뒤의 며칠만이면 once로 나눈다. 끝나는 날을 없애려면 end를 빈 글로 준다. 파일이나 폴더를 붙이는 것은 화면 열기의 later로 연다. 그때는 새 대화로 열려 text와 붙인 파일밖에 모른다. 학교 양식, 공통 자료, 시간표, 학사일정, 지난 일의 대화를 봐야 하면 with: true. 이것으로도 지난 일에서 받거나 만든 문서는 열지 못하고, 보호를 켠 예약에서는 지난 대화의 이름과 학번이 지워져 온다. 그러니 문서에 있는 것이 필요하면 그날마다 쓸 줄을 지금 문서에서 찾아 text에 다 적고(2,000자까지), 문서가 바뀌면 예약도 고쳐야 한다고 알린다. 글이 더 길거나 그때의 파일을 읽어야 하면 저장한 파일을 예약에 붙여 달라고 later를 열고, 붙이기 전에는 된다고 하지 않는다. 에이전트에게 맡기면 agent(에이전트 항목의 seat, 빈 글이면 아테나). 고칠 때는 id와 바꿀 것만. 잠시 끄거나 켜려면 id와 on(true, false)만, 지우려면 id와 delete: true.',
+    how: '새로 정할 때는 text(그때 아테나가 할 일), kind(once 한 번, daily 매일, weekly 매주, monthly 매월, every 몇 분마다), time(08:00), once면 date(2027-03-19), weekly면 days(["월","수"]), monthly면 day(1~31, 31은 말일), every면 every(분, 5~1440)와 until(끝 시각 17:00)과 days이고 time은 시작 시각이다. 되풀이를 언제까지만 할 때는 end(그날까지 함, 2027-01-08)를 준다. 날마다 하나씩 나누지 않는다. 다만 되풀이는 바로 시작하고 시작하는 날을 정하지 못해, 뒤의 며칠만이면 once로 나눈다. 끝나는 날을 없애려면 end를 빈 글로 준다. 파일이나 폴더를 붙이는 것은 화면 열기의 later로 연다. 그때는 새 대화로 열려 text와 붙인 파일, 기억한 것과 말투밖에 모른다. 학교 양식, 공통 자료, 시간표, 학사일정, 지난 일의 대화를 봐야 하면 with: true. 이것으로도 지난 일에서 받거나 만든 문서는 열지 못하고, 보호를 켠 예약에서는 지난 대화의 이름과 학번이 지워져 온다. 그러니 문서에 있는 것이 필요하면 그날마다 쓸 줄을 지금 문서에서 찾아 text에 다 적고(2,000자까지), 문서가 바뀌면 예약도 고쳐야 한다고 알린다. 글이 더 길거나 그때의 파일을 읽어야 하면 저장한 파일을 예약에 붙여 달라고 later를 열고, 붙이기 전에는 된다고 하지 않는다. 에이전트에게 맡기면 agent(에이전트 항목의 seat, 빈 글이면 아테나). 고칠 때는 id와 바꿀 것만. 잠시 끄거나 켜려면 id와 on(true, false)만, 지우려면 id와 delete: true.',
     // 보호를 끈 일에는 보호를 켠 예약의 글을 주지 않는다. 지난 일을 줄 때와 같다(work/past.cjs의 _pasts)
     async read(works, work) {
       return (await works.shownTimed()).list.map(s => [
@@ -989,7 +994,7 @@ const ITEMS = {
       }
     }
   },
-  '배운 것': {
+  '기억한 것': {
     how: '스킬, 에이전트, 기억을 끄거나 켜거나 지운다. id와 on: true나 false, 지우려면 id와 delete: true. 에이전트(담당)는 role-로 시작하는 스킬이고, 지우면 그 에이전트가 없어진다. 쓸 AI는 에이전트 항목에서 정한다. 새로 만들거나 내용을 고치는 것은 memory와 skill_manage로 한다.',
     // 꺼 둔 기억은 교사가 AI에게 보이지 않으려고 끈 글이다. 꺼 둔 스킬은 이름과 설명에 가릴 말이 없을 때만 보인다. 가릴
     // 말이 있어 앱이 끈 것일 수 있다(vet)
@@ -1042,14 +1047,14 @@ const ITEMS = {
         async run() {
           if (!(await works.turnChecked({item, on}, () => false)))
             throw new WorkError(
-              '사람 이름일 수 있는 말이 있어 여기서는 켜지 않았습니다. 배운 것 화면에서 확인하고 켜 주세요.'
+              '사람 이름일 수 있는 말이 있어 여기서는 켜지 않았습니다. 기억한 것 화면에서 확인하고 켜 주세요.'
             )
         }
       }
     }
   },
   에이전트: {
-    how: '에이전트가 쓸 AI를 정한다. seat(자리)와 ai(연결된 AI의 id)를 준다. ai를 빈 글로 주면 정하지 않은 것이 되어 지금 고른 AI로 한다. 새로 두거나 말투와 일하는 방법을 고치는 것은 skill_manage로, 끄거나 지우는 것은 배운 것에서, 부르는 이름은 아바타에서 한다.',
+    how: '에이전트가 쓸 AI를 정한다. seat(자리)와 ai(연결된 AI의 id)를 준다. ai를 빈 글로 주면 정하지 않은 것이 되어 지금 고른 AI로 한다. 새로 두거나 말투와 일하는 방법을 고치는 것은 skill_manage로, 끄거나 지우는 것은 기억한 것에서, 부르는 이름은 아바타에서 한다.',
     async read(works) {
       const list = await works.ais(true)
       return [
@@ -1126,7 +1131,7 @@ const ITEMS = {
       return {
         ask: true,
         title: '공개된 스킬을 받을까요?',
-        note: `${MAKERS[skill.trust] || MAKERS.community}입니다.${skill.notes.length ? ` 헤르메스의 안전 검사에서 살펴볼 곳이 ${skill.notes.length}군데 나왔습니다.` : ''} 꺼 둔 채로 들어오니 "배운 것"에서 읽어 보고 켜세요.`,
+        note: `${MAKERS[skill.trust] || MAKERS.community}입니다.${skill.notes.length ? ` 헤르메스의 안전 검사에서 살펴볼 곳이 ${skill.notes.length}군데 나왔습니다.` : ''} 꺼 둔 채로 들어오니 "기억한 것"에서 읽어 보고 켜세요.`,
         diff: [
           {was: '', now: `${skill.name}: ${skill.about}`},
           {was: '', now: `받는 곳: ${skill.id}`},
@@ -1520,7 +1525,7 @@ const ITEMS = {
           ? '- 그림 그리기: 됨(ChatGPT)'
           : '- 그림 그리기: 안 됨. ChatGPT가 연결되어 있지 않다. 화면 열기로 ais를 열어 연결하면 된다.',
         work.protect
-          ? '- 이 PC의 명령 실행과 다른 폴더의 파일 쓰기: 안 됨. 개인정보 보호를 켠 대화라 막았다. 그 일이 필요하면 교사가 입력칸 아래의 "보호 켜짐"을 눌러 이 대화의 보호를 끄고 다시 말하거나, 보호를 끈 새 일을 열면 된다. 끈 동안에는 이름을 가리지 않는다. 파일을 이 대화에 넣어 문서나 코드로 다루는 일은 보호를 켠 채로 된다. 만든 문서를 교사의 폴더에 두는 것도 보호를 켠 채로 된다. 교사가 문서 위의 "다른 곳에 저장"을 누르거나, 프로젝트가 정해진 일이면 "함께 저장할 폴더 정하기"를 누르면 앱이 넣는다.'
+          ? '- 이 PC의 명령 실행과 다른 폴더의 파일 쓰기: 안 됨. 개인정보 보호를 켠 대화라 막았다. 그 일이 필요하면 교사가 입력칸 아래의 "보호 켜짐"을 눌러 이 대화의 보호를 끄고 다시 말하거나, 보호를 끈 새 일을 열면 된다. 끈 동안에는 이름을 가리지 않는다. 파일을 이 대화에 넣어 문서나 코드로 다루는 일은 보호를 켠 채로 된다. 만든 문서를 교사의 폴더에 두는 것도 보호를 켠 채로 된다. 교사가 문서 위의 "저장"을 누르거나, 프로젝트가 정해진 일이면 "함께 저장할 폴더 정하기"를 누르면 앱이 넣는다.'
           : works.hermes.shell.ready()
             ? `- 이 PC의 명령 실행과 다른 폴더의 파일 쓰기: 됨. ${work.timed ? '되돌리기 어려운 명령은 예약한 일이라 물을 수 없어 하지 않는다' : {always: '교사가 늘 묻기로 해 두어 명령과 파일 고치기를 할 때마다 묻는다', never: '교사가 묻지 않기로 해 두어 위험한 명령도 묻지 않고 한다'}[work.permission] || '되돌리기 어려운 명령은 교사에게 먼저 묻는다'}.`
             : '- 이 PC의 명령 실행: 준비하는 데 필요한 부품을 아직 받지 못했다. 인터넷이 되는지 보고 새로 말하면 다시 받는다.',
@@ -1567,6 +1572,13 @@ const ITEMS = {
     },
     async plan() {
       throw new WorkError('상태는 보기만 한다. 바꾸는 것은 다른 항목으로 한다.')
+    }
+  },
+  사용법: {
+    how: '바꿀 것이 없다. 읽은 대로 답한다. 화면을 여는 것은 화면 열기로 한다.',
+    read: (works, work, words, find) => manual.look(find),
+    async plan() {
+      throw new WorkError(ITEMS.사용법.how)
     }
   },
   계획: {
@@ -1624,7 +1636,7 @@ const ITEMS = {
       .map(([name, label]) => `${name} ${label}`)
       .join(
         ', '
-      )}. "다른 곳에 저장"한 파일이 어디 있는지 물으면 made를 열고, 그 문서의 "저장한 곳 열기"를 누르라고 한다. 그 단추가 없으면 적어 둔 자리가 없는 것이다.`,
+      )}. "저장"으로 따로 둔 파일이 어디 있는지 물으면 made를 열고, 그 문서의 "저장한 곳 열기"를 누르라고 한다. 그 단추가 없으면 적어 둔 자리가 없는 것이다.`,
     read: () => [],
     async plan(works, {name}) {
       if (!Object.hasOwn(PANES, name ?? '')) throw new WorkError(`없는 화면이다. ${ITEMS['화면 열기'].how}`)

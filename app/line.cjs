@@ -397,7 +397,7 @@ class Line {
     }
     return 'unguarded'
   }
-  // 대화를 열고, 거르는 확장과 도구 목록이 약속대로인지 확인한다. 이어 가려던 대화를 못 찾으면 null을 돌려준다.
+  // 대화를 열고, 거르는 확장과 도구 목록이 약속대로인지 확인한다. 이어 가려던 대화를 더 쓸 수 없으면 null을 돌려준다.
   async open(session, model, effort, limit = 180) {
     // 헤르메스가 꺼지지 않고 답만 멈출 때가 있다. 끝없이 기다리지 않는다. 미리 켜는 엔진을 기다리는 시간은 세지 않는다.
     let timer
@@ -413,7 +413,12 @@ class Line {
     })
     this.opening = true
     this.set = null
-    const opened = this.#open(session, model, effort)
+    // 엔진의 기록에서 사라진 대화(not_found)와, 답하던 엔진이 정전 따위로 끊겨 엔진이 잠가 둔 대화(unknown_execution)는 몇
+    // 번을 다시 열어도 같다. 고장으로 보면 부를 때마다 실패하고, 그때마다 연결을 버려 다른 일의 말까지 몇 초씩 늦어진다
+    const opened = this.#open(session, model, effort).catch(error => {
+      if (session && /^(not_found|unknown_execution)\b/.test(error.engine?.data?.details)) return null
+      throw error
+    })
     opened.catch(() => {})
     try {
       return await Promise.race([opened, late])
@@ -489,7 +494,7 @@ class Line {
       }
     )
     const opened = await Promise.race([asked, this.gone])
-    if (!opened?.models) return null // 못 찾은 대화에는 빈 답이 온다
+    if (!opened?.models) return null // 못 찾은 대화에는 빈 답이 오기도 한다
     const next = session || opened.sessionId
     if (this.session !== next) this.#shut() // 앞 대화의 도구를 막는다
     this.session = next
@@ -593,11 +598,10 @@ class Line {
   } // 이번 말에서 한 일을 차례대로 본다. 적힌 것을 거두지 않는다
   // still: 이만큼(초) 더 적히지 않았을 때만 거둔다. 배우는 중에는 확장이 적고 있을 수 있어 먼저 옮기고 읽으며, 옮기지
   // 못하면 다음에 거둔다.
-  used(still = 0) {
-    const file = this.#note('used')
+  used(still = 0, session = this.session) {
+    const file = this.#note('used', session)
     const took = file + '.taken'
-    if (!this.session || (still && fs.existsSync(file) && Date.now() - fs.statSync(file).mtimeMs < still * 1000))
-      return []
+    if (!session || (still && fs.existsSync(file) && Date.now() - fs.statSync(file).mtimeMs < still * 1000)) return []
     const read = () => {
       if (!fs.existsSync(took)) return []
       const lines = fs.readFileSync(took, 'utf8').split('\n').filter(Boolean)

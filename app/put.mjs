@@ -1,4 +1,4 @@
-// 입력칸이 좁으면(문서를 열었을 때) 자료, 폴더, 작업 폴더를 넣고 고르는 단추를 "넣기" 하나로 묶는다. 좁은지는
+// 입력칸이 좁으면(문서를 열었을 때) 자료, 폴더, 작업 폴더를 넣고 고르는 단추를 "자료 넣기" 하나로 묶는다. 좁은지는
 // style.css의 @container가 정하고, 넓으면 단추가 그대로 줄에 선다.
 export function putting() {
   const button = document.getElementById('put')
@@ -40,7 +40,7 @@ export function putting() {
   return {
     fold,
     draw: folders => {
-      button.textContent = folders ? `넣기 · 폴더 ${folders}개` : '넣기'
+      button.textContent = folders ? `폴더 ${folders}개` : '자료 넣기'
       button.classList.toggle('on', folders > 0)
     }
   }

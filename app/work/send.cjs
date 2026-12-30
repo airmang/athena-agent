@@ -54,7 +54,7 @@ function covers(now, view, text) {
 
 module.exports = Base =>
   class extends Base {
-    // 배운 것을 켜거나 끈다.
+    // 기억한 것을 켜거나 끈다.
     turn({item, on}) {
       this.hermes.turn(item, on, () => this._unlearn())
     }

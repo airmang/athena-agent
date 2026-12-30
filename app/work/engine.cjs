@@ -26,6 +26,8 @@ const {placeholder} = require('../guard.cjs')
 const {guideOf, MAIN, PICTURES, PERSON, newId, EFFORTS} = require('./common.cjs')
 const {confirmedTitle, leftover, untaken} = require('./messages.cjs')
 
+// 적어 둔 글만 보내기로 한 예약 일도 볼 수 있는 것. 교사가 적은 글이 들지 않는다
+const BARE = ['상태', '사용법', '계획', '명령 허락', '문서 버전', '도구 건네기', '화면 열기', '가린 말', '쓴 양', 'AI']
 const CUSTOM = 'custom:athena' // 헤르메스의 목록에서 주소를 직접 넣는 AI의 자리
 
 module.exports = Base =>
@@ -632,6 +634,12 @@ module.exports = Base =>
           fs.writeFileSync(this.desk(work, '.hermes.md'), guide.text)
           // 옛 대화 번호는 일을 지울 때 엔진과 교사의 말 사본까지 지우려고 남긴다
           if (!(await line.open(work.session, model, this.effort))) {
+            // 잃은 대화에서 한 일은 새 대화가 모른다. 번호를 버리기 전에 거둔다
+            this._addUsed(
+              work,
+              line.used(0, work.session).filter(u => !this._proposed(work, u))
+            )
+            this.save(work, work.updated) // 새 대화를 열지 못하고 꺼져도 남게 한다
             Object.assign(work, {
               session: null,
               recap: true,
@@ -784,6 +792,11 @@ module.exports = Base =>
       // 아직 누르지 않은 상자를 고쳐 다시 주는 것
       const item = ITEMS[what]
       let stale
+      // 적어 둔 글만 보내기로 한 예약이다. 새로 적는 것은 되고, 적어 둔 것은 보지 않는다
+      if (work.bare && !change && !BARE.includes(what))
+        throw new WorkError(
+          '"함께 보기"를 끈 예약이라 교사가 앱에 적어 둔 것은 보지 않는다. 필요하면 예약한 일에서 "학교 양식, 공통 자료, 시간표, 학사일정, 지난 대화도 함께 보기"를 켜 달라고 알린다.'
+        )
       if (change?.instead !== undefined) ({instead: stale, ...change} = change)
       if (!change) {
         // 아직 누르지 않은 상자도 보인다. 대화가 새로 열리면 AI가 상자의 번호를 몰라, 고쳐 달라는 말에 새 상자를 더하고

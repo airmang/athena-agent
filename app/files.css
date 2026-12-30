@@ -6,6 +6,10 @@
 :is(#filesroom, #filespane) nav button { min-height: 28px; max-width: 200px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; border: 0; border-radius: 6px; color: var(--soft); font-size: 14px; }
 :is(#filesroom, #filespane) nav [aria-current] { color: var(--ink); font-weight: 600; }
 :is(#filesroom, #filespane) .find { width: 100%; min-height: 36px; margin-top: 8px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+#filesroom .find-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+#filesroom .find-row .find { flex: 1; min-width: 0; margin-top: 0; }
+#filesroom .find-row :is(.tool-refresh, .tool-add) { flex: none; min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--subtle); color: var(--ink); font-size: 13px; }
+#filesroom .find-row :is(.tool-refresh, .tool-add):hover:enabled { background: var(--active); }
 :is(#filesroom, #filespane) .tools, :is(#filesroom, #filespane) .places { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 8px; font-size: 13px; }
 :is(#filesroom, #filespane) :is(.tools, .places, .acts) button { min-height: 32px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--subtle); color: var(--ink); font-size: 13px; }
 :is(#filesroom, #filespane) :is(.tools, .places, .acts) button:hover:enabled { background: var(--active); }
@@ -18,7 +22,7 @@
 :is(#filesroom, #filespane) .rows > div { position: relative; }
 :is(#filesroom, #filespane) [role=option] { position: absolute; left: 0; right: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto 86px 64px; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 7px; cursor: default; }
 :is(#filesroom, #filespane) [role=option] > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } :is(#filesroom, #filespane) [role=option] small { color: var(--soft); font-size: 13px; font-variant-numeric: tabular-nums; }
-:is(#filesroom, #filespane) [role=option] span small { display: inline; margin-left: 8px; font-size: 12px; } :is(#filesroom, #filespane) .dir > span { font-weight: 600; }
+:is(#filesroom, #filespane) [role=option] span small { display: inline; white-space: nowrap; margin-left: 8px; font-size: 12px; } :is(#filesroom, #filespane) .dir > span { font-weight: 600; }
 :is(#filesroom, #filespane) [role=option]:hover { background: var(--hover); } :is(#filesroom, #filespane) [aria-selected=true], :is(#filesroom, #filespane) [aria-selected=true]:hover { background: var(--active); } :is(#filesroom, #filespane) .rows:focus-visible .at { box-shadow: inset 0 0 0 1.5px var(--brand); }
 :is(#filesroom, #filespane) .told { margin-top: 8px; color: var(--soft); font-size: 14px; } :is(#filesroom, #filespane) .told:empty { display: none; } :is(#filesroom, #filespane) .told .link { min-height: 0; margin-left: 8px; padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; text-underline-offset: .3em; } :is(#filesroom, #filespane) .told .link:hover { color: var(--green); }
 :is(#filesroom, #filespane) .none :is(.rows, .places) { order: 1; } :is(#filesroom, #filespane) .none .rows { flex: none; min-height: 0; outline: 0; } :is(#filesroom, #filespane) .none .told { padding: 0 10px; } /* 줄이 없으면 알리는 말을 목록 첫 줄 자리에 둔다 */
@@ -34,3 +38,241 @@
 #filespane { flex: 1; display: grid; grid-template: minmax(232px, 3fr) auto minmax(120px, 2fr) / minmax(0, 1fr); min-height: 0; overflow: auto; } #filespane[hidden] { display: none; }
 #filespane:has(> .first) { grid-template-rows: minmax(max-content, 3fr) auto minmax(120px, 2fr); } /* 폴더를 고르기 전에는 고르는 단추까지 담는다 */
 #filespane > section { min-height: 0; } #filespane > header { padding: 12px 0 8px; border-top: 1px solid var(--line); }
+
+/* 파일 화면 오른쪽 스크롤바 위치를 오늘 화면(#board)과 맞춘다 */
+:root #filesroom > .look { margin-right: -16px; padding-right: 20px; }
+@media (max-width: 64rem) {
+  :root #filesroom > .look { margin-right: -8px; padding-right: 16px; }
+}
+:root :is(#filesroom, #filespane) .find {
+  min-height: 40px;
+  margin-top: 10px;
+  padding: 0 14px 0 38px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background-color: var(--surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23686868' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M16.5 16.5L21 21'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 13px center;
+  background-size: 16px 16px;
+  box-shadow: 0 2px 8px var(--shadow-sm);
+  transition: box-shadow 140ms ease, border-color 140ms ease;
+}
+[data-mode="dark"]:root :is(#filesroom, #filespane) .find {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b8b8b8' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M16.5 16.5L21 21'/%3E%3C/svg%3E");
+}
+:root :is(#filesroom, #filespane) .find:focus-visible {
+  border-color: transparent;
+  outline: 2px solid transparent; /* 고대비에서만 보인다 */
+  box-shadow: 0 3px 12px var(--shadow-md), 0 0 0 2px var(--brand-ring);
+}
+:root #filesroom[open],
+:root #side:not([hidden]) ~ #filesroom[open] {
+  grid-template-columns: min(var(--list, 380px), 56%) minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  padding: 16px 40px 24px;
+}
+:root #filesroom > .grip {
+  grid-row: 2 / -1;
+  background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
+  opacity: 0.6;
+}
+:root #filesroom > .grip:is(:hover, :focus-visible, .held) {
+  background: linear-gradient(var(--brand), var(--brand)) center / 2px 100% no-repeat;
+  opacity: 0.45;
+}
+:root #filesroom > .files-intro {
+  grid-column: 1 / -1;
+  padding: 8px 0 24px;
+  text-align: center;
+}
+:root #filesroom > .files-intro > p {
+  max-width: 720px;
+  margin: 0 auto;
+  font-size: 20px;
+  line-height: 1.5;
+}
+:root #filesroom > .files-intro > small {
+  display: block;
+  max-width: 720px;
+  margin: 8px auto 0;
+  color: var(--soft);
+  font-size: 14px;
+}
+:root #filesroom > section {
+  grid-row: 2 / 4;
+}
+:root #filesroom > header {
+  grid-row: 2;
+}
+:root #filesroom > .look {
+  grid-row: 3;
+}
+:root #filesroom > .look:not(:has(> :not(p))) {
+  padding-top: 24px;
+  text-align: center;
+}
+:root #filesroom > .look:not(:has(> :not(p))) > p {
+  max-width: 560px;
+  margin-inline: auto;
+}
+#filesroom:not([data-ink]) .files-intro {
+  display: none;
+}
+:root #filesroom > .files-intro {
+  display: block;
+}
+:root #filesroom > section { padding: 0 10px; margin: 0 -10px; }
+:root #filespane > section { padding-top: 0; }
+:root #filesroom > section > .head { display: none; }
+:root :is(#filesroom, #filespane) nav { min-height: 30px; gap: 2px; margin-top: 0; padding: 0; background: transparent; }
+:root :is(#filesroom, #filespane) nav:not(:has(> :nth-child(2))) { visibility: hidden; }
+:root :is(#filesroom, #filespane) nav button { min-height: 28px; padding: 0 6px; border-radius: 7px; font-size: 13.5px; }
+:root :is(#filesroom, #filespane) nav button:hover:enabled { background: var(--hover); color: var(--brand); }
+:root :is(#filesroom, #filespane) nav [aria-current] { background: transparent; color: var(--ink); box-shadow: none; font-weight: 600; }
+:root #filesroom > section:not(.first) .rows { margin-left: 8px; padding-left: 8px; border-left: 2px solid var(--hairline); border-radius: 0; }
+:root :is(#filesroom, #filespane) .tools,
+:root :is(#filesroom, #filespane) .places { gap: 6px; margin-top: 10px; }
+:root :is(#filesroom, #filespane) :is(.tools, .places, .acts) button { min-height: 32px; padding: 0 12px; border-radius: 8px; background: var(--subtle); font-size: 13px; font-weight: 500; }
+:root #filesroom .find-row { gap: 4px; margin-top: 10px; }
+:root #filesroom .find-row .find { margin-top: 0; margin-right: 4px; }
+:root :is(#filesroom, #filespane) :is(.tools, .find-row) button:is(.tool-refresh, .tool-add) { display: inline-grid; place-items: center; width: 34px; height: 34px; min-height: 34px; padding: 0; border-radius: 8px; background: transparent; color: var(--soft); font-size: 0; }
+:root :is(#filesroom, #filespane) :is(.tools, .find-row) button:is(.tool-refresh, .tool-add)::before { content: ''; width: 17px; height: 17px; background: currentColor; mask: var(--tool-icon) center / contain no-repeat; }
+:root :is(#filesroom, #filespane) :is(.tools, .find-row) button.tool-refresh { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 1 1-2.3-5.6L20 9'/%3E%3Cpath d='M20 4v5h-5'/%3E%3C/svg%3E"); }
+:root #filesroom .find-row button.tool-add { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 10v6M9 13h6'/%3E%3Cpath d='M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/%3E%3C/svg%3E"); }
+:root :is(#filesroom, #filespane) :is(.tools, .find-row) button:is(.tool-refresh, .tool-add):hover:enabled { background: var(--hover); color: var(--brand); }
+:root :is(#filesroom, #filespane) :is(.tools, .places) button:hover:enabled { background: var(--hover); color: var(--brand); }
+:root :is(#filesroom, #filespane) .sorts { margin-top: 12px; padding: 0 18px 4px 10px; border-bottom-color: var(--hairline); }
+:root :is(#filesroom, #filespane) .sorts button { font-size: 12.5px; }
+:root :is(#filesroom, #filespane) [role=option] { border-radius: 8px; }
+:root :is(#filesroom, #filespane) [role=option].is-made { color: var(--brand); }
+:root :is(#filesroom, #filespane) [role=option].is-made small { color: var(--brand); opacity: 0.85; }
+:root :is(#filesroom, #filespane) .first [role=option],
+:root :is(#filesroom, #filespane) [role=option]:not(:has(> :nth-child(3))) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+:root #filesroom .first [role=option] {
+  grid-template-columns: minmax(0, 1fr) auto 54px;
+}
+:root #filesroom .first [role=option].is-empty {
+  grid-template-columns: minmax(0, 1fr);
+}
+:root #filesroom [role=option]:has(> .row-acts):not(.first [role=option]) {
+  grid-template-columns: minmax(0, 1fr) auto 86px 64px 54px;
+}
+:root #filesroom [role=option] .row-acts {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+:root #filesroom [role=option] .row-acts button {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--soft);
+  font-size: 0;
+  opacity: 0;
+  transition: opacity 120ms ease, background 120ms ease, color 120ms ease;
+}
+:root #filesroom [role=option]:is(:hover, :focus-within) .row-acts button {
+  opacity: 1;
+}
+:root #filesroom [role=option] .row-acts button::before {
+  content: '';
+  width: 15px;
+  height: 15px;
+  background: currentColor;
+  mask: var(--file-act) center / contain no-repeat;
+}
+:root #filesroom [role=option] .row-acts .act-show {
+  --file-act: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 5h5v5M19 5l-8.5 8.5M18 13v5a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 18V8a1.5 1.5 0 0 1 1.5-1.5h5'/%3E%3C/svg%3E");
+}
+:root #filesroom [role=option] .row-acts .act-drop {
+  --file-act: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M8 12h8'/%3E%3C/svg%3E");
+}
+:root #filesroom [role=option] .row-acts button:hover:enabled {
+  background: var(--hover);
+  color: var(--brand);
+}
+:root #filesroom [role=option] .row-acts .act-drop:hover:enabled {
+  color: var(--ink);
+}
+:root #filesroom [role=option].is-child {
+  padding-left: calc(10px + var(--depth, 1) * 20px);
+}
+:root #filesroom [role=option].is-child > span:first-child::before {
+  content: '↳';
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--muted);
+  font-weight: 400;
+}
+:root #filesroom [role=option].dir > span:first-child::before {
+  content: '▸';
+  display: inline-block;
+  width: 12px;
+  margin-right: 5px;
+  color: var(--soft);
+  font-size: 12px;
+  transition: transform 120ms ease;
+}
+:root #filesroom [role=option].dir.is-open > span:first-child::before {
+  content: '▾';
+  color: var(--brand);
+}
+:root #filesroom [role=option].is-empty {
+  color: var(--muted);
+  font-size: 13px;
+  pointer-events: none;
+}
+:root #filesroom [role=option].is-empty > span:first-child::before {
+  content: '↳';
+  margin-right: 6px;
+  color: var(--muted);
+}
+:root #filespane [role=option]:has(> :nth-child(3)) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+:root #filespane [role=option] > :nth-child(4),
+:root #filespane .sorts > :nth-child(3) {
+  display: none;
+}
+:root :is(#filesroom, #filespane) [aria-selected=true],
+:root :is(#filesroom, #filespane) [aria-selected=true]:hover { background: var(--brand-soft); color: var(--brand); }
+:root :is(#filesroom, #filespane) [aria-selected=true] small { color: var(--brand); opacity: 0.85; }
+:root #filesroom > header { position: relative; margin: 0 0 12px; padding: 14px 18px; border-radius: 12px; background: var(--subtle); }
+:root #filesroom > header:not(:has(> b:not(:empty), > .acts:not(:empty))) { display: none; }
+:root #filesroom > header b { padding-right: 148px; font-size: 16px; }
+:root #filesroom > header small { display: block; margin-top: 2px; color: var(--soft); font-size: 13px; }
+:root #filesroom > header .look-tools { position: absolute; top: 12px; right: 14px; display: inline-flex; align-items: center; gap: 6px; }
+:root #filesroom > header .look-zoom { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 8px; background: var(--surface); }
+:root #filesroom > header .look-zoom[hidden] { display: none; }
+:root #filesroom > header .look-zoom button { min-width: 26px; min-height: 26px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--soft); font-size: 13px; font-variant-numeric: tabular-nums; text-decoration: none; }
+:root #filesroom > header .look-zoom button:hover:enabled { background: var(--hover); color: var(--brand); }
+:root #filesroom > header .look-wide { display: inline-grid; place-items: center; width: 30px; height: 30px; min-height: 30px; padding: 0; border: 0; border-radius: 8px; background: var(--surface); color: var(--soft); font-size: 0; text-decoration: none; }
+:root #filesroom > header .look-wide::before { content: ''; width: 16px; height: 16px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'/%3E%3C/svg%3E") center / contain no-repeat; }
+:root #filesroom > header .look-wide.is-wide::before { mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7'/%3E%3C/svg%3E") center / contain no-repeat; }
+:root #filesroom > header .look-wide:hover:enabled { background: var(--hover); color: var(--brand); }
+:root #filesroom.wide[open],
+:root #side:not([hidden]) ~ #filesroom.wide[open] { grid-template-columns: minmax(0, 1fr); }
+:root #filesroom.wide > :is(section, .grip) { display: none; }
+:root #filesroom.wide > :is(header, .look) { grid-column: 1; }
+:root :is(#filesroom, #filespane) .acts button:not(.main) { background: var(--surface); }
+:root :is(#filesroom, #filespane) .acts button:not(.main):hover:enabled { background: var(--hover); color: var(--brand); }
+:root :is(#filesroom, #filespane) .acts button.main { background: var(--brand); color: var(--on-brand); }
+:root :is(#filesroom, #filespane) .acts button.main:hover:enabled { background: var(--brand-hover); color: var(--on-brand); }
+:root :is(#filesroom, #filespane) .look > :is(iframe, pre, .message, img) { border-color: var(--hairline); border-radius: 12px; box-shadow: 0 2px 10px var(--shadow-sm); }
+
+/* 창이 낮거나 글자를 크게 하면 안내 글이 자리를 다 차지해 목록이 한 줄만 남는다. 같은 말이 목록 아래에도 있다 */
+@media (max-height: 32rem) {
+  :root #filesroom > .files-intro {
+    display: none;
+  }
+}

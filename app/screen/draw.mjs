@@ -73,6 +73,7 @@ export function draw() {
   // 엔진을 다시 켜면 같은 번호의 물음이 또 온다
   for (const id of replies.keys()) if (!ui.works.some(w => w.id === id && w.question)) replies.delete(id)
   $('title').textContent = $('title').title = now?.title || '새 일'
+  $('title').parentElement.classList.toggle('new-work-title', !now && !goingTo())
   // 찾을 대화도 문서도 없다
   $('beside').hidden = !now?.messages.length || ui.board || Boolean(ui.paged)
   $('seeker').hidden = ui.board || (!now?.messages.length && !now?.documents.length)
@@ -83,7 +84,7 @@ export function draw() {
   const others = ui.works.filter(w => w !== now && w.state === 'working').length
   $('status').hidden = now?.state !== 'working'
   const failed = ui.works.filter(w => w.state === 'failed').length
-  const wrong = ui.joining && !['pick', 'more', 'form', 'agree', 'wait', 'missing', 'old'].includes(ui.joining)
+  const wrong = ui.joining && !['look', 'pick', 'more', 'form', 'agree', 'wait', 'missing', 'old'].includes(ui.joining)
   tell(
     $('doing'),
     ui.joining
@@ -95,7 +96,9 @@ export function draw() {
             ? other(ui.joinee) && other(ui.joinee).kind !== 'login'
               ? `${nameOf(ui.joinee)}에 연결하는 중`
               : `${nameOf(ui.joinee)} 로그인을 기다리는 중`
-            : 'AI 연결을 기다리는 중'
+            : ui.joining === 'look'
+              ? ''
+              : 'AI 연결을 기다리는 중'
       : busy
         ? brief(busy.status)
         : lost()
@@ -203,6 +206,9 @@ export const goingTo = () => ui.newProject || sends.get(ui.place)?.draft.project
 function drawProject(now) {
   const box = $('project')
   const name = now ? now.project || '' : goingTo()
+  const toggle = $('project-toggle')
+  toggle.hidden = !name
+  toggle.title = [name, now?.title].filter(Boolean).join(' · ') // 제목을 덮는 단추라 잘린 제목도 여기서 보인다
   const free = !now && Boolean(ui.newProject)
   const who = faceOf(now ? now.id !== MAIN && now.agent : ui.newAgent)
   const led = Boolean(ui.directions[name])
@@ -210,6 +216,12 @@ function drawProject(now) {
   const key = JSON.stringify([name, free, who?.name, !now, led, base])
   if (box.dataset.key === key) return
   box.dataset.key = key
+  toggle.setAttribute('aria-expanded', 'false')
+  toggle.onclick = () => {
+    const open = toggle.getAttribute('aria-expanded') !== 'true'
+    toggle.setAttribute('aria-expanded', String(open))
+    toggle.setAttribute('aria-label', open ? '프로젝트 메뉴 닫기' : '프로젝트 메뉴 열기')
+  }
   const mine = who && el('span', who.name, {className: 'who', title: `${who.name} 에이전트가 맡습니다`})
   if (mine && !now)
     mine.append(
@@ -224,27 +236,36 @@ function drawProject(now) {
         }
       })
     )
+  const projectLabel = name && el('span', '', {className: 'project-label'})
+  if (projectLabel) projectLabel.append(el('span', '프로젝트'), el('b', name))
+  const actions = name && el('span', '', {className: 'project-actions'})
+  if (actions)
+    actions.append(
+      el('button', led ? '지침' : '지침 적기', {
+        type: 'button',
+        className: 'link project-direction',
+        title: '이 프로젝트의 모든 일이 늘 따를 것을 적어 둡니다',
+        onclick: () => {
+          toggle.setAttribute('aria-expanded', 'false')
+          toggle.setAttribute('aria-label', '프로젝트 메뉴 열기')
+          editDirection(name)
+        }
+      }),
+      el('button', base ? `폴더: ${base.split(/[\\/]/).filter(Boolean).pop() || base}` : '폴더 정하기', {
+        type: 'button',
+        className: 'link project-folder',
+        title: base || '이 프로젝트의 일이 쓸 폴더를 고릅니다',
+        onclick: () => {
+          toggle.setAttribute('aria-expanded', 'false')
+          toggle.setAttribute('aria-label', '프로젝트 메뉴 열기')
+          quiet(pickBase(name))
+        }
+      })
+    )
   box.replaceChildren(
     ...(mine ? [mine, ...(name ? [' · '] : [])] : []),
-    name,
-    ...(name
-      ? [
-          ' · ',
-          el('button', led ? '지침' : '지침 적기', {
-            type: 'button',
-            className: 'link',
-            title: '이 프로젝트의 모든 일이 늘 따를 것을 적어 둡니다',
-            onclick: () => editDirection(name)
-          }),
-          ' · ',
-          el('button', base ? `폴더: ${base.split(/[\\/]/).filter(Boolean).pop() || base}` : '폴더 정하기', {
-            type: 'button',
-            className: 'link',
-            title: base || '이 프로젝트의 일이 쓸 폴더를 고릅니다',
-            onclick: () => quiet(pickBase(name))
-          })
-        ]
-      : []),
+    ...(projectLabel ? [projectLabel] : []),
+    ...(actions ? [actions] : []),
     ...(free
       ? [
           el('button', '×', {
@@ -272,7 +293,9 @@ export function drawChecks() {
     send.box.hidden = seat !== ui.place || Boolean(ui.joining || ui.board || ui.paged)
     if (was && !send.box.hidden) {
       seatNotice()
-      ;(send.box.querySelector('.go:enabled') || send.box).focus({preventScroll: true})
+      ;(
+        send.box.querySelector(send.box.classList.contains('own') ? '.back-to-input' : '.go:enabled') || send.box
+      ).focus({preventScroll: true})
     } else if (!was && send.box.contains($('notice'))) seatNotice()
   }
   const here = shownDialog()
@@ -305,6 +328,26 @@ export const asksOf = now =>
 
 // 화면을 켤 때 한 번 부른다(screen.mjs)
 export function start() {
+  document.addEventListener('pointerdown', event => {
+    if (!event.target.closest('#project-toggle, .project-actions')) {
+      $('project-toggle').setAttribute('aria-expanded', 'false')
+      $('project-toggle').setAttribute('aria-label', '프로젝트 메뉴 열기')
+    }
+  })
+  document.addEventListener(
+    'keydown',
+    event => {
+      const toggle = $('project-toggle')
+      if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+        event.preventDefault()
+        event.stopPropagation()
+        toggle.setAttribute('aria-expanded', 'false')
+        toggle.setAttribute('aria-label', '프로젝트 메뉴 열기')
+        toggle.focus()
+      }
+    },
+    true
+  ) // 다른 Esc(keys.mjs)보다 먼저 받아 메뉴만 닫는다
   $('from').onclick = () => {
     const main = ui.works.find(w => w.id === MAIN)
     const told = toldTo(work()).at(-1)

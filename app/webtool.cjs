@@ -140,7 +140,7 @@ async function handed(works, tool) {
   const {body} = await document({do: 'tool', name: tool.name, about, html: tool.html})
   return {
     // 받은 사람이 메모장으로 열어 보면 맨 먼저 보인다
-    안내: '아테나에서 여는 화면 도구입니다. 아테나 창에 이 파일을 끌어다 놓으면 바로 열리고, "업무"의 "내 도구"에 남습니다.',
+    안내: '아테나에서 여는 화면 도구입니다. 아테나 창에 이 파일을 끌어다 놓으면 바로 열리고, "더 보기"의 "내 도구"에 남습니다.',
     athena: GIVEN,
     about,
     body

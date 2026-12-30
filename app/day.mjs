@@ -179,7 +179,9 @@ export function dayParts({el, call, quiet, dateText, clockText, desk, works, rel
           'setup/닫기'
         )
       )
-      head.lastChild.title = '다시 보이지 않습니다. 메뉴에서 언제든 정할 수 있습니다'
+      head.lastChild.className = 'board-icon icon-close'
+      head.lastChild.ariaLabel = '닫기'
+      head.lastChild.title = '닫기 · 다시 보이지 않습니다. 메뉴에서 언제든 정할 수 있습니다'
       list.append(
         ...left.map(id =>
           row(

@@ -9,7 +9,7 @@ import {showForms} from './forms.mjs'
 import {panes} from './keys.mjs'
 import {drawUsage} from './settings.mjs'
 
-// AI를 연결하는 첫 화면. joining이 비어 있으면 닫혀 있고, 아니면 pick(고르기), wait(로그인을 기다림), 또는 연결하지
+// AI를 연결하는 첫 화면. joining이 비어 있으면 닫혀 있고, 아니면 look(화면 색 고르기), pick(AI 고르기), wait(로그인을 기다림), 또는 연결하지
 // 못한 까닭이다.
 const WHY = {
   late: '5분 동안 로그인이 끝나지 않았습니다. 다시 누르면 처음부터 다시 연결합니다.',
@@ -143,6 +143,29 @@ function drawBackup() {
 function rawBox(raw) {
   const box = el('details')
   box.append(el('summary', '자세히'), el('pre', raw, {className: 'said'}))
+  return box
+}
+// 처음 켰을 때 고르는 화면 색 둘. 단추마다 그 테마의 색으로 작은 화면을 그려 보인다. 나머지 색은 설정에 있다
+function looks() {
+  const box = el('div', '', {className: 'looks'})
+  for (const [theme, name] of [
+    ['inkgold', '먹과 금'],
+    ['blue', '청색']
+  ]) {
+    const card = el('button', '', {type: 'button'})
+    Object.assign(card.dataset, {theme, mode: document.documentElement.dataset.mode})
+    const sample = el('span', '', {className: 'sample', ariaHidden: 'true'})
+    sample.append(el('i'), el('i'), el('i'), el('i'))
+    card.append(sample, el('b', name))
+    card.onclick = () => {
+      document.documentElement.dataset.theme = theme
+      ui.joining = on() ? '' : 'pick'
+      draw()
+      $('connect').querySelector('button')?.focus()
+      quiet(call('setPrefs', {theme}).then(panes.font))
+    }
+    box.append(card)
+  }
   return box
 }
 export function drawConnect() {
@@ -280,38 +303,43 @@ export function drawConnect() {
         : ui.joining === 'agree'
           ? [
               '맡긴 내용은 고른 AI로 보냅니다.',
-              `보낼 곳은 ${ui.consenting.name}입니다. 선생님이 쓴 말과 넣은 자료 가운데 일에 필요한 내용을 보냅니다. 학생 이름, 연락처, 학번은 이 PC에서 먼저 가립니다. 자동으로 찾기 때문에 놓칠 수 있고, 개인정보 보호를 끈 일은 가리지 않고 보냅니다. 무엇을 보냈는지는 대화의 "보낸 내용 보기"에서 볼 수 있습니다.`
+              `보낼 곳은 ${ui.consenting.name}입니다. 선생님이 쓴 말과 넣은 자료 가운데 일에 필요한 내용을 보냅니다. 학생 이름, 연락처, 학번은 이 PC에서 먼저 가립니다. 자동으로 찾기 때문에 놓칠 수 있고, 개인정보 보호를 끈 일은 가리지 않고 보냅니다. 무엇을 보냈는지는 대화의 "보낸 내용 보기"에서 볼 수 있습니다. 넣은 내용을 AI 학습에 쓰지 않게 하는 설정은 그 AI의 계정에서 확인해 주세요.`
             ]
-          : ui.joining === 'pick'
+          : ui.joining === 'look'
             ? [
-                '어느 AI로 일할까요?',
-                ui.works.some(w => w.messages.length)
-                  ? '맡긴 일과 문서는 이 PC에 그대로 있습니다. AI를 연결하면 다시 보입니다. 비밀번호는 그 AI의 로그인 화면에만 넣으며 아테나는 보지 않습니다.'
-                  : '아테나는 말로 시키면 학교 일을 해 주는 에이전트입니다. 쓰고 계신 AI를 하나 고르면 로그인까지 안내합니다. 비밀번호는 그 AI의 로그인 화면에만 넣으며 아테나는 보지 않습니다.'
+                '화면 색을 골라 주세요.',
+                '모양은 같고 색만 다릅니다. 나중에 설정의 "화면 모양 · 일반"에서 바꿀 수 있고, 다른 색도 세 가지 더 있습니다.'
               ]
-            : ui.joining === 'missing'
+            : ui.joining === 'pick'
               ? [
-                  '먼저 Claude Code를 설치해 주세요.',
-                  '아테나는 Claude Code를 켜서 Claude로 일하는데 이 PC에서 Claude Code를 찾지 못했습니다. Claude Code는 Anthropic이 만든 프로그램이고 무료 계정으로는 쓸 수 없습니다. 설치를 마치면 여기로 돌아와 다시 찾기를 눌러 주세요.'
+                  '어느 AI로 일할까요?',
+                  ui.works.some(w => w.messages.length)
+                    ? '맡긴 일과 문서는 이 PC에 그대로 있습니다. AI를 연결하면 다시 보입니다. 비밀번호는 그 AI의 로그인 화면에만 넣으며 아테나는 보지 않습니다.'
+                    : '아테나는 말로 시키면 학교 일을 해 주는 에이전트입니다. 쓰고 계신 AI를 하나 고르면 로그인까지 안내합니다. 비밀번호는 그 AI의 로그인 화면에만 넣으며 아테나는 보지 않습니다.'
                 ]
-              : ui.joining === 'old'
+              : ui.joining === 'missing'
                 ? [
-                    'Claude Code를 업데이트해 주세요.',
-                    '이 PC의 Claude Code가 오래된 버전이라 아테나와 함께 쓸 수 없습니다. 명령 프롬프트에서 claude update를 실행하고 끝나면 여기로 돌아와 다시 찾기를 눌러 주세요.'
+                    '먼저 Claude Code를 설치해 주세요.',
+                    '아테나는 Claude Code를 켜서 Claude로 일하는데 이 PC에서 Claude Code를 찾지 못했습니다. Claude Code는 Anthropic이 만든 프로그램이고 무료 계정으로는 쓸 수 없습니다. 설치를 마치면 여기로 돌아와 다시 찾기를 눌러 주세요.'
                   ]
-                : ui.joining === 'wait' && claude
+                : ui.joining === 'old'
                   ? [
-                      'Claude Code에서 로그인해 주세요.',
-                      '아테나는 이 PC의 Claude Code를 켜서 Claude로 일합니다. Claude Code를 열면 브라우저에 로그인 화면이 나옵니다. 번호가 나오면 Claude Code 창에 붙여 넣어 주세요. 로그인을 마치면 이 화면이 저절로 바뀝니다.'
+                      'Claude Code를 업데이트해 주세요.',
+                      '이 PC의 Claude Code가 오래된 버전이라 아테나와 함께 쓸 수 없습니다. 명령 프롬프트에서 claude update를 실행하고 끝나면 여기로 돌아와 다시 찾기를 눌러 주세요.'
                     ]
-                  : ui.joining === 'wait' && row && row.kind !== 'login'
-                    ? [`${name}에 연결하는 중입니다.`, '']
-                    : ui.joining === 'wait'
-                      ? [
-                          `브라우저에서 ${name} 로그인을 마쳐 주세요.`,
-                          '로그인이 끝나면 이 화면이 저절로 대화로 바뀝니다. 브라우저를 닫았거나 로그인 화면이 보이지 않으면 다시 열어 주세요.'
-                        ]
-                      : [`${name}에 연결하지 못했습니다.`, ...(WHY[ui.joining] || ui.joining).split(/\n(.*)/s)]
+                  : ui.joining === 'wait' && claude
+                    ? [
+                        'Claude Code에서 로그인해 주세요.',
+                        '아테나는 이 PC의 Claude Code를 켜서 Claude로 일합니다. Claude Code를 열면 브라우저에 로그인 화면이 나옵니다. 번호가 나오면 Claude Code 창에 붙여 넣어 주세요. 로그인을 마치면 이 화면이 저절로 바뀝니다.'
+                      ]
+                    : ui.joining === 'wait' && row && row.kind !== 'login'
+                      ? [`${name}에 연결하는 중입니다.`, '']
+                      : ui.joining === 'wait'
+                        ? [
+                            `브라우저에서 ${name} 로그인을 마쳐 주세요.`,
+                            '로그인이 끝나면 이 화면이 저절로 대화로 바뀝니다. 브라우저를 닫았거나 로그인 화면이 보이지 않으면 다시 열어 주세요.'
+                          ]
+                        : [`${name}에 연결하지 못했습니다.`, ...(WHY[ui.joining] || ui.joining).split(/\n(.*)/s)]
   $('connect').querySelector('h1').textContent = head
   $('connect').querySelector('h1 + p').textContent = text
   const back = button(
@@ -326,18 +354,21 @@ export function drawConnect() {
   )
   const shown = $('connect').querySelector('div')
   const view =
-    ui.joining === 'more'
-      ? `more${ui.others?.length}`
-      : ui.joining === 'form'
-        ? `form${ui.joinee}${ui.tuning}`
-        : ui.joining === 'agree'
-          ? `agree${ui.consenting.to}`
-          : raw
-            ? `why${ui.joining}`
-            : ''
+    ui.joining === 'look'
+      ? `look${document.documentElement.dataset.mode}` // 견본도 밝기를 따라간다
+      : ui.joining === 'more'
+        ? `more${ui.others?.length}`
+        : ui.joining === 'form'
+          ? `form${ui.joinee}${ui.tuning}`
+          : ui.joining === 'agree'
+            ? `agree${ui.consenting.to}`
+            : raw
+              ? `why${ui.joining}`
+              : ''
   // 목록과 적는 칸, 펴 둔 까닭은 다시 그리지 않는다. 적던 것과 스크롤이 남는다
   if (view && shown.dataset.view === view) return
   shown.dataset.view = view
+  if (ui.joining === 'look') return shown.replaceChildren(looks())
   // 목록이 길어 돌아가기는 위에 둔다
   if (ui.joining === 'more')
     return shown.replaceChildren(

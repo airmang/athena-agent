@@ -1927,6 +1927,15 @@ def test_민감한_내용은_사람_가까이에_있을_때만_알린다(tmp_pat
     ]
     assert not send("6. 진로진학상담부 주요 계획\n7. 학교폭력 예방 교육 연수")
     assert send("김민준 학생\n3월 2일 상담에서 우울하다고 말함")
+    # 교사가 직접 친 말도 같다
+    typed = lambda text: privacy._send(
+        str(tmp_path / "typed.json"), True, {"text": text}, [], [], [], [], [], hints={"text": "typed"}
+    )["sensitive"]
+    for text in ("학부모 상담주간 안내문 써 줘", "학교폭력 예방교육 계획서", "급식 알레르기 안내문", "교사별 시수표"):
+        assert not typed(text), text
+    assert typed("김민준 학생 상담한 내용을 정리해 줘")
+    for text in ("김민준 학생\n교사별 시수표", "김민준 학생이 직접 투자해 본 수업"):
+        assert not typed(text), text
 
 
 def test_문서에_원래_있던_대괄호_글은_되돌리지_못한_표시가_아니다():
@@ -2833,6 +2842,42 @@ def test_다시_보낸_AI의_답에_적힌_비슷한_표시는_원문으로_보�
     privacy.send(pairs, True, {"text": "이나래 학생 상담"}, [])
     privacy._send(pairs, True, {"past": "[학생 1]은 잘했다"}, [], [], [], [], [], marked=True)
     assert privacy.receive(pairs, {"답": "[학생 1]은"}, [])["texts"]["답"] == "이나래는"
+
+
+def test_AI가_지어낸_표시는_나중에_찾은_사람의_표시로_쓰지_않는다(tmp_path):
+    pairs = str(tmp_path / "b.json")
+    privacy.send(pairs, True, {"text": "이나래 학생 상담"}, [])
+    said = "[학생1]과 [학생2]가 함께했다"
+    assert privacy.receive(pairs, {"답": said}, [])["unknown"] == ["[학생2]"]
+    out = privacy.send(pairs, True, {"text": "박서준 학생 상담"}, [])["texts"]["text"]
+    assert "박서준" not in out and "[학생2]" not in out
+    back = privacy.receive(pairs, {"답": said}, [])
+    assert back["texts"]["답"] == "이나래와 [학생2]가 함께했다" and back["unknown"] == ["[학생2]"]
+
+
+def test_이름이_아니라고_한_자료_이름의_말도_이름_칸과_이름표_뒤에서는_가린다(tmp_path):
+    send = lambda name, text, **more: privacy._send(
+        str(tmp_path / name), True, {"text": text}, [], [], [], [], [], hints={"text": "typed"}, **more
+    )["texts"]["text"]
+    assert send("a.json", "한결 자료 봐 줘", titles=["한결"]) == "한결 자료 봐 줘"
+    assert "한결" not in send("a.json", "성명: 한결\n번호: 3", titles=["한결"])
+    # 교사가 그 이름을 보고 직접 푼 것은 이름 칸에서도 푼다
+    assert "한결" in send("b.json", "성명: 한결\n번호: 3", free=["한결"], titles=["한결"])
+
+
+@pytest.mark.parametrize("title", ["이름", "학생", "담임", "성명(한글)", "대표 학생", "담당자"])
+def test_이름이_아니라고_한_자료_이름의_말도_표의_이름_칸에서는_가린다(tmp_path, title):
+    from openpyxl import Workbook
+
+    book, source, desk = Workbook(), tmp_path / "한결 자료.xlsx", tmp_path / "ai"
+    for row in (["번호", title], [1, "한결"], [2, "이나래"]):
+        book.active.append(row)
+    book.save(source)
+    desk.mkdir()
+    file = {"path": str(source), "name": source.name, "folder": str(desk)}
+    privacy._send(str(tmp_path / "b.json"), True, {}, [file], [], [], [], [], titles=["한결"])
+    values = [c.value for f in desk.iterdir() for row in load_workbook(f).active for c in row]
+    assert "한결" not in values and "이나래" not in values
 
 
 def _linked(path, link):
@@ -5753,3 +5798,58 @@ def test_엑셀에_끼워_넣은_옛_개체와_그_그림은_가린_사본에서
     # 보호를 끈 일의 사본에는 그대로 있다
     privacy.send("", False, {}, [{**file, "folder": str(tmp_path / "off")}])
     assert (tmp_path / "off" / source.name).read_bytes() == before
+
+
+def test_같은_글은_한_번만_바꾸되_주소는_적힌_차례대로_바꾼다(tmp_path):
+    """주소는 바꿀 때마다 되돌릴 자리를 적어 둔다(Book._address). 건너뛰면 다른 주소로 되돌아올 수 있다."""
+    file, asked = tmp_path / "주소.json", []
+    file.write_text(json.dumps(["가", "a%20b", "a_b", "a%20b", "가"]), "utf-8")
+    privacy.convert(file, lambda text: asked.append(text) or text)
+    assert asked == ["가", "a%20b", "a_b", "a%20b"]
+
+
+def test_띄어_적은_이름과_붙은_뒤_사람의_이름을_모두_가린다():
+    """띄어 적은 "김 송이"를 "김 송"보다 먼저 보면 뒤 사람의 성까지 가져가 "도윤"이 남는다."""
+    book = privacy.Book()
+    for name in ("김 송", "김송이", "이도윤"):
+        book.add(name, "이름")
+    assert book.mask("김 송이도윤") == "[학생1][학생3]"
+
+
+@pytest.mark.parametrize(
+    "said, people",
+    [
+        ("오늘 김서은 지각, 김서아 조퇴. 출결표 만들어 줘", ["김서은", "김서아"]),
+        ("3교시 김채은 두통으로 조퇴함", ["김채은"]),
+        ("반장은 김서이다.", ["김서"]),
+        ("오늘 박서은 지각", ["박서은"]),
+        ("오늘 박민아 지각", ["박민아"]),
+    ],
+)
+def test_받침_없는_글자_뒤의_은과_아는_이름의_끝이다(tmp_path, said, people):
+    book = str(tmp_path / "이름표.json")
+    out = privacy.send(book, True, {"text": said}, [], hints={"text": "typed"})
+    found = [p for p in privacy.Book(book).pairs if p["kind"] in privacy.PERSON and not p.get("given")]
+    assert [p["real"] for p in found] == people
+    assert privacy.receive(book, {"text": out["texts"]["text"]}, [])["texts"]["text"] == said
+
+
+@pytest.mark.parametrize(
+    "first, then",
+    [
+        ("이번 반장은 강우이네요.", "강우 내용은 빼 줘"),
+        ("이번 조장이 강우이도록 조를 짜 줘", "강우를 빼 줘"),
+        ("지원아, 힘내! 다듬어 줘", "지원 이름은 빼 줘"),
+    ],
+)
+def test_이름_뒤의_말을_이름으로_삼아_다음_말에서_놓치지_않는다(tmp_path, first, then):
+    book = str(tmp_path / "이름표.json")
+    privacy.send(book, True, {"text": first}, [], hints={"text": "typed"})
+    out = privacy.send(book, True, {"text": then}, [], hints={"text": "typed"})["texts"]["text"]
+    assert then[:2] not in out
+
+
+@pytest.mark.parametrize("said", ["우수아 뜻이 뭐야?", "천재아 설명해 줘"])
+def test_이름처럼_끝나는_보통_말은_친_말에서_가리지_않는다(tmp_path, said):
+    out = privacy.send(str(tmp_path / "이름표.json"), True, {"text": said}, [], hints={"text": "typed"})
+    assert out["texts"]["text"] == said

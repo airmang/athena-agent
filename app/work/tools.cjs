@@ -233,6 +233,18 @@ module.exports = Base =>
         // 등록을 마친 시험지 양식을 학교 양식에 넣는다
         if (ask.do === 'kit')
           return this.school.saveKit(this.desk(work), path.basename(String(name)), work.protect ? work.id : null)
+        // AI가 가린 표시로 부른 양식의 원래 이름. 표시를 되돌려 찾으면 AI가 표시를 바꿔 넣어 보며 누구인지 맞혀 볼 수 있다.
+        // 그래서 이 일에 놓인 양식의 이름을 도구의 답처럼 가려 보고, AI가 보낸 것과 똑같은 것만 답한다. 교사가 넣은 양식만
+        // 본다
+        if (ask.do === 'kit_name') {
+          if (!work.protect || work.bare) return ''
+          const kits = this.school.kits().map(k => k.kit)
+          const here = kits.filter(kit => fs.existsSync(this.desk(work, '학교양식', kit, '.놓음')))
+          if (!here.length) return ''
+          const seen = await this._maskTool(work.id, here, true, true)
+          const same = here.filter((_, n) => seen[n] === String(name))
+          return same.length === 1 ? same[0] : ''
+        }
         if (!/\.xlsx$/i.test(file) || !fs.existsSync(file)) throw new WorkError('결과 폴더에 그런 엑셀 파일이 없다.')
         if (['score_read', 'score_ask'].includes(ask.do)) return this._scores(work, path.basename(file), ask)
         const out = work.protect
@@ -280,7 +292,7 @@ module.exports = Base =>
         throw new WorkError('켜 둔 스킬에 그런 스크립트가 없다. skill_view로 스킬과 파일 이름을 확인한다.')
       if (ok.why)
         throw new WorkError(
-          '교사가 이 스킬의 스크립트를 돌려도 된다고 하지 않았다. 스크립트 없이 할 수 있으면 그렇게 하고, 아니면 왼쪽 "업무"의 배운 것에서 이 스킬의 스크립트를 허락할 수 있다고 교사에게 알린다.'
+          '교사가 이 스킬의 스크립트를 돌려도 된다고 하지 않았다. 스크립트 없이 할 수 있으면 그렇게 하고, 아니면 왼쪽 "더 보기"의 기억한 것에서 이 스킬의 스크립트를 허락할 수 있다고 교사에게 알린다.'
         )
       if (
         !Array.isArray(files) ||
@@ -306,7 +318,7 @@ module.exports = Base =>
           {
             '지원 안 됨': '이 PC에서는 스크립트를 돌릴 수 없다. 스크립트 없이 한다.',
             '부품 없음':
-              '이 스킬의 부품을 받지 못했다. 왼쪽 "업무"의 배운 것에서 스크립트 허락을 거두었다가 다시 허락하면 받는다고 교사에게 알린다.',
+              '이 스킬의 부품을 받지 못했다. 왼쪽 "더 보기"의 기억한 것에서 스크립트 허락을 거두었다가 다시 허락하면 받는다고 교사에게 알린다.',
             '시간 초과': '스크립트가 시간 안에 끝나지 않아 멈췄다.',
             '스크립트 오류': '스크립트가 오류로 끝났다. 넣은 파일의 꼴과 인수를 스킬의 설명과 맞춰 본다.',
             '결과 거절':

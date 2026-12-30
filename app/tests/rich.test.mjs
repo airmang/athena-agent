@@ -277,6 +277,14 @@ test('머리글보다 많은 칸에 적힌 주소도 누를 수 있고, 특별�
   assert.match(show('| 이름 | 출처 |\n|---|---|\n| 가온 | 학교알리미 | https://a.go.kr |'), /<a https:\/\/a\.go\.kr\/>/)
   assert.doesNotMatch(show('[보기](https://e.com/\u2028 가온)\n끝'), /<a [^>]*(가온|%EA%B0%80)/)
 })
+test('화면 전체에 거는 모양 규칙은 화면 속을 샅샅이 뒤지지 않는다', () => {
+  // body:has(#remote)는 글자 하나가 바뀔 때마다 문서 전체를 훑고, 답이 흐르는 동안 화면이 버벅인다. body:has(> #work > #remote)로 적는다
+  for (const name of ['style.css', 'pad.css', 'remote.css']) {
+    const css = fs.readFileSync(new URL(`../${name}`, import.meta.url), 'utf8').replace(/\/\*[^]*?\*\//g, '')
+    for (const [rule] of css.matchAll(/(?:body[^\s{},>]*?|\.result|\.listing):(?:not\(:)?has\((?!>)[^{]*/g))
+      assert.fail(`${name}: ${rule}`)
+  }
+})
 test('모양 규칙의 괄호가 어긋나 브라우저가 규칙을 통째로 버리는 일이 없다', () => {
   const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8').replace(/\/\*[^]*?\*\//g, '')
   assert.deepEqual(

@@ -48,6 +48,7 @@ PICTURES = Path(os.environ.get("SCHOOL_PICTURES") or WORK.parent / "그림 없�
 PLANS = {"manuscript", "plan_json"}  # 그림을 받는 인자: 시험지·학습지·수행평가의 원고, 보고서의 계획
 WAIT = 60 * 45  # 앱의 답을 기다리는 시간(초). office.py의 WAIT와 같다.
 NAMES = {"kit", "form", "name", "standard"}  # 등록된 양식 이름. 경로로는 받지 않는다.
+MARK = re.compile(r"\[[가-힣]{1,6}\d+\]")  # [학생1] 같은 가린 표시
 # 실명 대응은 앱이 맡는다. AI가 부르면 대응표 자리가 드러난다.
 # exam_patch(고친 글만 바꿔 끼우기)는 글자 폭이 같은 수식이나 띄어쓰기를 고친 것을 못 보고도 다 됐다고 하고, 도형이 든 시험지에서는
 # 멈춘다. 시험지는 늘 exam_build로 다시 짠다.
@@ -218,10 +219,14 @@ def beside(given: dict, room: str) -> None:
                 given[key] = shutil.copy2(given[key], room)
 
 
-def confine(function, files=FILES):
+def confine(function, files=FILES, placed=""):
+    """placed는 이미 있는 양식을 부르는 인자."""
+
     @functools.wraps(function)
     def wrapped(**given):
         try:
+            if isinstance(given.get(placed), str):
+                given[placed] = _placed(given[placed])
             for key, value in given.items():
                 if not isinstance(value, str) or not value:
                     continue
@@ -284,23 +289,41 @@ def _is_form(name: str) -> bool:
         return False
 
 
-def _keep(name: str) -> str:
-    """다음 일에서도 쓰게 앱의 학교 양식에 넣어 달라고 한다. office.py의 _app과 같은 통로."""
+def _ask(do: str, name: str, wait: float) -> dict:
+    """양식 이름을 두고 앱에 부탁한다. office.py의 _app과 같은 통로."""
     import http.client
 
+    place = json.loads((WORK / "앱.json").read_text(encoding="utf-8"))
+    line = http.client.HTTPConnection("127.0.0.1", place["port"], timeout=wait)
+    line.request("POST", "/", json.dumps({"do": do, "path": name.strip(), "key": place["key"]}).encode("utf-8"))
+    return json.loads(line.getresponse().read())
+
+
+def _keep(name: str) -> str:
+    """다음 일에서도 쓰게 앱의 학교 양식에 넣어 달라고 한다."""
     try:
-        place = json.loads((WORK / "앱.json").read_text(encoding="utf-8"))
-        line = http.client.HTTPConnection("127.0.0.1", place["port"], timeout=WAIT)
-        line.request("POST", "/", json.dumps({"do": "kit", "path": name.strip(), "key": place["key"]}).encode("utf-8"))
-        answer = json.loads(line.getresponse().read())
+        answer = _ask("kit", name, WAIT)
         return answer.get("ok") or "학교 양식에는 넣지 못했다: " + answer["error"]
     except (OSError, ValueError, KeyError):
         return "앱에 닿지 못해 학교 양식에는 넣지 못했다. 이 일에서만 쓴다."
 
 
+def _placed(name: str) -> str:
+    """양식 폴더는 원래 이름으로 놓이는데 AI가 보는 글에서는 그 이름의 말이 가려질 수 있다("우리학교-[학생1]"). 그런 이름은 앱이 되돌려 준다.
+    되돌린 이름의 양식이 없거나 앱에 닿지 못하면 받은 그대로 둔다."""
+    import http.client
+
+    if not MARK.search(name):
+        return name
+    try:
+        return _ask("kit_name", name, 20).get("ok") or name
+    except (OSError, ValueError, KeyError, http.client.HTTPException):
+        return name
+
+
 def _marked(*names: str) -> dict | None:
     """가린 표시([학생1])는 이 일에서만 통해, 그런 이름의 양식은 다 등록해도 앱이 학교 양식에 넣지 않는다(school.cjs의 saveKit). 시작할 때 알린다."""
-    if any(re.search(r"\[[가-힣]{1,6}\d+\]", name) for name in names):
+    if any(MARK.search(name) for name in names):
         return Answer(
             "멈춤",
             "양식 이름에 [학생1] 같은 가린 표시가 들어 있습니다. 표시가 없는 다른 이름(예: 가온고-지필평가)으로 등록합니다.",
@@ -573,6 +596,9 @@ for tool in tools.values():
     tool.fn = confine(
         deliver(made) if {"out_file", "out_dir"} & set(tool.parameters.get("properties", {})) else made,
         FILES | {"form"} if tool.name.startswith("exam_") else FILES,
+        # 표시는 시험지를 짤 때만 되돌린다. 다른 도구는 이름을 짓거나, 설정을 쓰거나, 양식 이름이 든 글을 가리기 전에 잘라
+        # 돌려주어 되돌린 이름의 조각이 AI에게 닿을 수 있다
+        "kit" if tool.name == "exam_build" else "",
     )
 if __name__ == "__main__":
     server.main()

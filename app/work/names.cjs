@@ -136,36 +136,8 @@ module.exports = Base =>
           say('워드 문서를 읽는 중')
           await document({do: 'docx', path: from, target: file}, run)
         } else {
-          const isPdf = /\.pdf$/i.test(name)
-          if (isPdf) say('PDF를 읽는 중')
-          let {text, pages = [], scan} = isPdf ? await pdf.read(from, run) : {scan: null}
-          if (run?.stopped) throw new WorkError('일을 멈췄습니다.')
-          if (!scan || scan.length) {
-            say('그림 속 글자를 읽는 중')
-            const seen = isPdf
-              ? (await document({do: 'scan', path: from, pages: scan}, run)).pages
-              : Object.fromEntries((await this._readPhoto(from, run)).map(({text}, n) => [n + 1, text]))
-            const had = Object.fromEntries(pages.map(p => [p.n, p.text]))
-            // 글자가 조금 든 쪽은 그림에서 훨씬 많이 읽었을 때만 그쪽을 쓴다.
-            const all = [...new Set([...Object.keys(had), ...Object.keys(seen)])]
-              .sort((a, b) => a - b)
-              .map(n => [n, (seen[n] || '').length > (had[n] || '').length * 2 ? seen[n] : had[n] || ''])
-            const blank = !all.some(([, t]) => t.trim()) // 글자가 없는 사진은 문서에 넣을 수 있어 받는다
-            if (blank && isPdf)
-              throw Object.assign(new WorkError('읽을 수 있는 글자를 찾지 못했습니다.'), {broken: true})
-            text =
-              SCANNED +
-              (blank
-                ? EMPTY_PHOTO
-                : all
-                    .map(
-                      ([n, t]) =>
-                        (isPdf || all.length > 1 ? `## ${n}쪽\n\n` : '') +
-                        (t || '(이 쪽은 글자가 없거나 읽지 못했다. 원본을 확인해야 한다.)')
-                    )
-                    .join('\n\n'))
-          } else text = paged(text, pages)
-          fs.writeFileSync(file, text)
+          const read = () => this._letters(from, run, say)
+          fs.writeFileSync(file, /\.pdf$/i.test(name) ? await this._once(from, run, read) : await read())
         }
         if (run?.stopped) throw new WorkError('일을 멈췄습니다.')
       } catch (error) {
@@ -178,6 +150,61 @@ module.exports = Base =>
           : error
       }
       return file
+    }
+    // PDF와 사진의 글
+    async _letters(from, run, say) {
+      const isPdf = /\.pdf$/i.test(from)
+      if (isPdf) say('PDF를 읽는 중')
+      let {text, pages = [], scan} = isPdf ? await pdf.read(from, run) : {scan: null}
+      if (run?.stopped) throw new WorkError('일을 멈췄습니다.')
+      if (!scan || scan.length) {
+        say('그림 속 글자를 읽는 중')
+        const seen = isPdf
+          ? (await document({do: 'scan', path: from, pages: scan}, run)).pages
+          : Object.fromEntries((await this._readPhoto(from, run)).map(({text}, n) => [n + 1, text]))
+        const had = Object.fromEntries(pages.map(p => [p.n, p.text]))
+        // 글자가 조금 든 쪽은 그림에서 훨씬 많이 읽었을 때만 그쪽을 쓴다.
+        const all = [...new Set([...Object.keys(had), ...Object.keys(seen)])]
+          .sort((a, b) => a - b)
+          .map(n => [n, (seen[n] || '').length > (had[n] || '').length * 2 ? seen[n] : had[n] || ''])
+        const blank = !all.some(([, t]) => t.trim()) // 글자가 없는 사진은 문서에 넣을 수 있어 받는다
+        if (blank && isPdf) throw Object.assign(new WorkError('읽을 수 있는 글자를 찾지 못했습니다.'), {broken: true})
+        text =
+          SCANNED +
+          (blank
+            ? EMPTY_PHOTO
+            : all
+                .map(
+                  ([n, t]) =>
+                    (isPdf || all.length > 1 ? `## ${n}쪽\n\n` : '') +
+                    (t || '(이 쪽은 글자가 없거나 읽지 못했다. 원본을 확인해야 한다.)')
+                )
+                .join('\n\n'))
+      } else text = paged(text, pages)
+      return text
+    }
+    // 읽는 데 오래 걸리는 PDF와 사진은 내용마다 한 번만 읽는다. 넣을 때 읽은 것을 확인하고 보낼 때 다시 쓴다. 실명이
+    // 들었으므로 메모리에만 둔다. 일이 읽는 것(run)은 멈출 수 있어야 하므로 확인 창끼리만 읽는 중인 것을 함께 기다린다.
+    async _once(file, run, read) {
+      const key = hash(file)
+      const all = (this.readings ??= new Map())
+      const busy = (this.reading ??= new Map())
+      // 그쪽이 읽지 못했으면 기다리던 하나가 다시 읽는다
+      while (!run && !all.has(key) && busy.has(key)) await busy.get(key).catch(() => {})
+      if (!all.has(key)) {
+        const reading = read()
+        if (!run) busy.set(key, reading)
+        try {
+          all.set(key, await reading)
+        } finally {
+          if (busy.get(key) === reading) busy.delete(key)
+        }
+      }
+      const found = all.get(key)
+      all.delete(key) // 가장 오래 쓰지 않은 것부터 버린다
+      all.set(key, found)
+      if (all.size > 20) all.delete(all.keys().next().value)
+      return found
     }
     // 가리지 못하는 자료도 이름은 가려서 놓는다. 이름만 같은 빈 글 파일을 가리개에 넣고, 가린 이름으로 원본을
     // 놓는다(_lay).
@@ -217,15 +244,9 @@ module.exports = Base =>
           : ` 원본은 ${SOURCES}/${name}에 있어 vision_analyze로 다시 볼 수 있다.`)
       )
     }
-    // 사진에서 읽은 글과 글자의 자리. 넣을 때 읽은 것을 보낼 때 다시 쓴다. 실명이 들었으므로 메모리에만 둔다.
+    // 사진에서 읽은 글과 글자의 자리
     async _readPhoto(file, run) {
-      const key = hash(file)
-      const all = (this.photoRead ??= new Map())
-      const {seen} = all.get(key) || (await document({do: 'photo', path: file}, run))
-      all.delete(key)
-      all.set(key, {seen})
-      if (all.size > 20) all.delete(all.keys().next().value)
-      return seen
+      return (await this._once(file, run, () => document({do: 'photo', path: file}, run))).seen
     }
     // AI가 볼 그림을 folder에 만든다. 보호를 켠 일에서는 읽은 이름과 번호의 자리에 글에서와 같은 표시([학생1])를 적는다.
     // 가리지 못하면 그림을 만들지 않는다.
@@ -341,12 +362,14 @@ module.exports = Base =>
       // 껐어도 켰을 때 알아 둔 이름은 켠 일에서 계속 가린다
       return {
         hide: [...new Set(hide)],
-        free: [...new Set([...(work.free || []), ...this._unnamed(work)])],
+        free: work.free || [],
+        titles: this._unnamed(work),
         known: others.filter(w => w.protect || w.tagged).map(w => w.id)
       }
     }
     // 교사가 이름이 아니라고 답한 말 가운데 자료의 이름에 있는 것. 메인의 글에는 자료의 이름이 다시 실려 이름을 한 번 더
     // 찾는다.
+    // 자료의 이름 칸이나 "성명:" 뒤에 그 말이 있으면 사람이므로 가리개가 풀지 않는다(privacy.py의 _signed).
     // 자료 속의 말("한결같은")에 한 답은 다시 묻지 않는 데만 쓴다. 풀어 두면 나중에 받은 명단의 이름 칸에 있는 "한결"도
     // 나간다. 명단에 있는 이름과 같은 말도 풀지 않는다.
     _unnamed(work) {
@@ -405,7 +428,7 @@ module.exports = Base =>
     }
     // 수업을 바꿀 자리. 모든 교사의 시간표를 이 PC에서 견주고, 나온 교사 이름은 보호를 켠 일이면 가명으로 준다.
     async _swap(work, ask) {
-      if (work.bare) throw new WorkError('적어 둔 글만 보내기로 한 예약 일이라 시간표를 보지 않는다.')
+      if (work.bare) throw new WorkError('"함께 보기"를 끈 예약 일이라 시간표를 보지 않는다.')
       if (
         !Number.isInteger(ask.period) ||
         ask.period < 0 ||
@@ -471,7 +494,7 @@ module.exports = Base =>
         id,
         text,
         hide: [...known.hide, ...hide],
-        free: [...known.free, ...free],
+        free: [...known.free, ...known.titles, ...free],
         known: [...known.known, ...this._sharedScopes(work || {protect: true})],
         at: seen?.scope,
         draft: seen?.draft

@@ -11,19 +11,24 @@ import {visit} from './works.mjs'
 import {KIND} from './attach.mjs'
 import {shut} from './agents.mjs'
 
+// 좁은 창에서는 메뉴 화면이 목록 자리까지 쓴다. 찾기는 찾은 것을 목록에 보이므로 덮지 않는다
+const covered = () => narrow.matches && Boolean(document.querySelector('.room[open]:not(#findroom)'))
 export function drawSide(now) {
   const open = ui.side ?? (widened(now) ? '' : 'history')
   const room = document.querySelector('.room[open]')
+  const seen = Boolean(open) && !covered()
   $('side').hidden = !open
   document.body.classList.toggle('listing', Boolean(ui.side)) // 좁은 창의 교무수첩에서도 목록을 보인다(pad.css)
   for (const button of document.querySelectorAll('[data-side]')) {
-    button.setAttribute('aria-expanded', !room && button.dataset.side === open)
+    const on = button.dataset.side === 'history' ? seen : !room && button.dataset.side === open
+    button.setAttribute('aria-expanded', on)
     $(button.dataset.side).hidden = button.dataset.side !== open
   }
+  $('shield').setAttribute('aria-expanded', !room && open === 'privacy')
   $('prefs').setAttribute('aria-expanded', room === $('settings'))
   drawWaits()
-  placeFace(open && !ui.joining && !(room && narrow.matches))
-  $('close').textContent = '목록으로'
+  placeFace(seen && !ui.joining)
+  $('close').textContent = '목록'
   $('protect').disabled = sending()
   if (now) $('protect').checked = now.shieldNext ?? now.protect // shieldNext: 지금 하는 말이 끝나면 바꾸기로 한 것
   const on = now ? now.protect : $('protect').checked
@@ -39,6 +44,7 @@ export function drawSide(now) {
         ? '끄면 다음 말부터 이 대화와 자료를 이름 그대로 보냅니다.'
         : '켜면 앞에서 나눈 말과 자료를 다시 가려 새 대화로 잇습니다. 이미 나간 말은 되돌릴 수 없습니다.'
   $('shield').textContent = on ? '보호 켜짐' : '보호 꺼짐'
+  $('shield').title = on ? '개인정보 보호 켜짐' : '개인정보 보호 꺼짐'
   $('shield').classList.toggle('off', !on)
   // 이 PC에서 프로그램을 돌리는 플러그인이 켜져 있으면 보호를 켠 일에서도 그 사실을 늘 알린다. 설정의 플러그인 칸에서는
   // 일과 상관없이 보인다
@@ -175,45 +181,36 @@ function drawWaits() {
   const list = ui.held
   const n = waiting()
   const button = document.querySelector('[data-side=waits]')
-  tell(button, n ? `기다림 ${n}` : '기다림')
+  tell(button, n ? `확인 ${n}` : '확인')
   button.hidden = !n && $('waits').hidden
   // 메뉴 화면을 연 동안에는 누르면 그 화면을 닫고 목록을 보인다
-  document.querySelector('[data-side=history]').textContent = $('side').hidden
-    ? '목록'
-    : $('history').hidden
-      ? '목록으로'
-      : document.querySelector('.room[open]')
-        ? '목록'
-        : '목록 접기'
+  const historyButton = document.querySelector('[data-side=history]')
+  historyButton.textContent = $('side').hidden || covered() ? '목록' : '목록 접기'
+  historyButton.title = historyButton.textContent === '목록 접기' ? '왼쪽 바 접기' : '왼쪽 바 펼치기'
+  historyButton.ariaLabel = historyButton.title
   if ($('waits').hidden) return
   $('waits').lastElementChild.replaceChildren(
     ...(list.length
-      ? list.flatMap(({w, asks, rules, failed, late, plan}) => [
-          el('button', nameIn(w), {type: 'button', className: 'go', title: '이 일 열기', onclick: () => visit(w.id)}),
-          ...(w.protect === false ? [el('p', '개인정보 보호를 끈 일입니다. 답은 그대로 보냅니다.')] : []),
-          ...(failed ? [el('p', `${w.fail?.short || '끝내지 못함'}. 열어서 볼 수 있습니다.`)] : []),
-          ...(w.question
-            ? [
-                questionBox(w, () => {
-                  visit(w.id)
-                  if (ui.side === 'waits') shut(true)
-                })
-              ]
-            : []),
-          ...permitBox(w),
-          ...(plan
-            ? [
-                planBox(w, () => {
-                  visit(w.id)
-                  if (ui.side === 'waits') shut(true)
-                })
-              ]
-            : []),
-          ...askBox(w.id, asks, latest(w)?.differ, true),
-          ...ruleBox(rules),
-          ...lateBox(late)
-        ])
-      : [el('p', '지금은 없습니다. 정할 것이나 저장하거나 바꿀지 묻는 것이 생기면 여기에 모입니다.')])
+      ? list.map(({w, asks, rules, failed, late, plan}) => {
+          const card = el('div', '', {className: 'wait-card'})
+          const goWork = () => {
+            visit(w.id)
+            if (ui.side === 'waits') shut(true)
+          }
+          card.append(
+            el('button', nameIn(w), {type: 'button', className: 'go', title: '이 일 열기', onclick: goWork}),
+            ...(w.protect === false ? [el('p', '개인정보 보호를 끈 일입니다. 답은 그대로 보냅니다.')] : []),
+            ...(failed ? [el('p', `${w.fail?.short || '끝내지 못함'}. 열어서 볼 수 있습니다.`)] : []),
+            ...(w.question ? [questionBox(w, goWork)] : []),
+            ...permitBox(w),
+            ...(plan ? [planBox(w, goWork)] : []),
+            ...askBox(w.id, asks, latest(w)?.differ, true),
+            ...ruleBox(rules),
+            ...lateBox(late)
+          )
+          return card
+        })
+      : [el('p', '지금은 확인할 일이 없습니다. 선택이나 승인이 필요한 일이 생기면 여기에 모입니다.')])
   )
 }
 // 맨 위 "지금 하는 일"을 누르면 하는 일마다 한 것, 하는 것, 다음 할 일을 편다.

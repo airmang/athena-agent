@@ -1,4 +1,4 @@
-// 가운데에 여는 방의 틀, 스킬, 에이전트, 배운 것
+// 가운데에 여는 방의 틀, 스킬, 에이전트, 기억한 것
 import {ui} from './state.mjs'
 import {rich} from '../rich.mjs'
 import {grouped} from '../skills.mjs'
@@ -107,7 +107,7 @@ export const shut = all => {
   ).focus()
   ui.from = null
 }
-// 스킬. 처음부터 든 것은 묶음으로, 교사와 만들거나 받은 것은 맨 위에 보인다. 끄기와 내보내기는 배운 것에서 한다.
+// 스킬. 처음부터 든 것은 묶음으로, 교사와 만들거나 받은 것은 맨 위에 보인다. 끄기와 내보내기는 기억한 것에서 한다.
 // 에이전트의 글(role-)은 에이전트 화면에서 본다.
 export const skillGroups = (list, learned) => [
   ...((learned = learned.filter(s => !s.text.startsWith('role-'))).length
@@ -515,7 +515,7 @@ function drawFaceRow(seat, name) {
   )
   return row
 }
-export const rewriting = new Map() // 배운 것을 고쳐 쓰다 만 글(항목마다). 다른 줄을 보거나 화면을 닫아도 남는다
+export const rewriting = new Map() // 기억한 것을 고쳐 쓰다 만 글(항목마다). 다른 줄을 보거나 화면을 닫아도 남는다
 // 쓰는 사이 AI가 스킬을 고쳐도 쓴 글을 찾는다
 const rewriteKey = item => (item.kind === 'skill' ? 'skill/' + item.id : learnedKey(item))
 const learnedKey = item => [item.kind, item.id, item.text, item.mark, item.off].join('/')

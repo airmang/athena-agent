@@ -413,7 +413,7 @@ def fill(source_path: str, target_path: str, roster_path: str, list_id: str = ""
         raise EditError("한글(.hwpx)과 엑셀(.xlsx) 문서에서만 명단을 채울 수 있습니다.")
     people, _ = load(roster_path, list_id)
     if not people:
-        raise EditError('등록된 학생 명단이 없습니다. 왼쪽 "업무"의 학생 명단에서 먼저 넣어 주세요.')
+        raise EditError('등록된 학생 명단이 없습니다. 왼쪽 "교무수첩"의 학생 명단에서 먼저 넣어 주세요.')
     edit._new_target(source, target)
     # 번호 칸이 없는 명단은 학번의 끝이 번호다. 모두 읽힐 때만 쓴다. 섞이면 차례로 준 번호와 겹친다
     if not any(p.get("no") for p in people):

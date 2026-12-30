@@ -1,4 +1,4 @@
-// 다른 PC로 옮기기. 맡긴 일, 학교 양식, 배운 것, 설정을 파일 하나로 내보내고 새 PC에서 가져온다.
+// 다른 PC로 옮기기. 맡긴 일, 학교 양식, 기억한 것, 설정을 파일 하나로 내보내고 새 PC에서 가져온다.
 // 파일에는 실제 이름이 든 이름표와 자료가 있어 교사가 정한 암호로 잠근다. AI 로그인은 넣지 않는다.
 const crypto = require('node:crypto')
 const fs = require('node:fs')
@@ -6,6 +6,7 @@ const path = require('node:path')
 const {Readable} = require('node:stream')
 const {pipeline} = require('node:stream/promises')
 const {WorkError, document, keep, now, SOURCES, RESULTS, VERSIONS} = require('./document.cjs')
+const {DRAWN, settled} = require('./drawn.cjs')
 
 const MARK = 'ATHENA-MOVE-1\n'
 const TAG = 16
@@ -15,7 +16,7 @@ const OLD = '.옮기기 전'
 const NONE = '.없던 것'
 const STALE = '.사본 비울 것'
 // 옮기는 것: 일, 프로젝트와 그 지침, 학교 양식, 학사일정(학교와 인증키), 업무분장, 맡은 일과 마감, 메모, 수업 메모, 예약한
-// 일(꺼진 채로), 배운 것(기억과 스킬, 꺼 둔 것, 확인한 기록), 교사가 고친 말투와 태도, 캐릭터의 이름과 그림, 목록에서
+// 일(꺼진 채로), 기억한 것(기억과 스킬, 꺼 둔 것, 확인한 기록), 교사가 고친 말투와 태도, 캐릭터의 이름과 그림, 목록에서
 // 고정하거나 보관한 것.
 // 옮기지 않는 것: AI 로그인과 고른 AI, 연결한 서비스(키가 들어 있고 프로그램은 PC마다 자리가 다르다), 학교 AI 주소와
 // 시간표 폴더(PC와 학교 망마다 달라 새 PC에서 다시 정한다), 화면 설정과 사본 폴더, 지운 것, 엔진의 대화 기록, AI가 보던
@@ -70,7 +71,7 @@ function idle(works) {
     throw new WorkError('하는 중인 일이 끝나거나 멈춘 뒤에 옮길 수 있습니다.')
 }
 
-function* files(dir, rel) {
+function* files(dir, rel, skip) {
   // 읽지 못하는 폴더는 담을 때 파일처럼 걸린다
   let inside
   try {
@@ -79,7 +80,7 @@ function* files(dir, rel) {
     return yield [rel, dir]
   }
   for (const entry of inside) {
-    if (entry.name === '__pycache__' || entry.name.endsWith('.tmp')) continue
+    if (entry.name === '__pycache__' || entry.name === skip || entry.name.endsWith('.tmp')) continue
     if (entry.isDirectory()) yield* files(path.join(dir, entry.name), `${rel}/${entry.name}`)
     else if (entry.isFile()) yield [`${rel}/${entry.name}`, path.join(dir, entry.name)]
   }
@@ -91,7 +92,7 @@ function* all(works, exported) {
     if (rel === 'engine/SOUL.md' && !works.hermes.soulText().mine) continue
     if (rel === 'data/가리개/scopes') yield* files(exported, rel)
     else if (rel === 'works') {
-      for (const id of fs.readdirSync(at)) if (opened(works, id)) yield* files(path.join(at, id), `${rel}/${id}`)
+      for (const id of fs.readdirSync(at)) if (opened(works, id)) yield* files(path.join(at, id), `${rel}/${id}`, DRAWN)
     } // 지우는 중이거나 읽지 못해 열지 못한 일은 두고 간다(unread)
     else if (fs.statSync(at, {throwIfNoEntry: false})?.isDirectory()) yield* files(at, rel)
     else if (fs.existsSync(at)) yield [rel, at]
@@ -357,10 +358,11 @@ async function unpack(works, file, password, version) {
 }
 const drop = works => rm(path.join(works.root, '..', STAGE))
 
-// 풀어 둔 것으로 이 PC의 일, 학교 양식, 학사일정, 배운 것을 바꾼다. 이 PC에 있던 것은 새것이 다 놓인 뒤에 지운다.
+// 풀어 둔 것으로 이 PC의 일, 학교 양식, 학사일정, 기억한 것을 바꾼다. 이 PC에 있던 것은 새것이 다 놓인 뒤에 지운다.
 // 바꾸지 못하면 있던 것으로 되돌리고 못 바꾼 자리를 돌려준다. 끝나면 앱을 다시 켜야 한다.
 async function apply(works, {stage, looks, memos}) {
   try {
+    await settled()
     idle(works)
     // 옛 PC의 AI 대화와 가명 사본은 여기에 없다. 다음 말부터 지난 대화를 간추려 잇고 사본은 새로 놓는다. 하나라도 읽지
     // 못하면 아무것도 바꾸지 않는다.

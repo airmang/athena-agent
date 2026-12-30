@@ -35,6 +35,7 @@ export function drawFiles() {
   // 한 파일에 다 들어 있으면 그 파일 이름 옆에 같은 수가 보인다
   $('asking').hidden = !asking.length || out.files.some((_, n) => within(n) === asking.length)
   tell($('asking'), `확인할 이름 ${asking.length}개 · 보기`) // 알리기만 하고 보내기는 막지 않는다
+  $('delicate').hidden = Boolean(send) || !out?.sensitive
   $('awaiting').hidden = !send?.waiting
   if (send?.waiting)
     $('awaiting').replaceChildren(
@@ -53,23 +54,31 @@ export function drawFiles() {
   const asks = list => asking.filter(q => out.files.length === 1 || list.some(f => f.text?.includes(q.word))).length
   const state = (list, name) => {
     const n = out && asks(list)
-    const label = job.error
-      ? '살피지 못함 · 다시 살피기'
-      : !out
-        ? '살피는 중'
-        : `${hidden(out, list)} · ${n ? `확인할 말 ${n}개` : '확인'}`
-    return el('button', label, {
-      type: 'button',
-      disabled: !out && !job.error,
-      title: job.error?.message || name,
-      onclick: () => {
-        if (job.error) {
+    if (!out && !job.error) return el('span', '살피는 중', {className: 'mask-status'})
+    if (job.error)
+      return el('button', '살피지 못함 · 다시 살피기', {
+        type: 'button',
+        className: 'mask-review',
+        title: job.error.message || name,
+        onclick: () => {
           notice(job.error.message, true)
           discard(seat)
           draw()
-        } else openCheck(false, out.files.indexOf(list[0]), !n) // 확인할 말은 맨 위에 모여 있다
-      }
-    })
+        }
+      })
+    const row = document.createDocumentFragment()
+    const label = n ? `확인할 말 ${n}개 보기` : '보낼 글 확인'
+    row.append(
+      el('span', hidden(out, list), {className: 'mask-status'}),
+      el('button', label, {
+        type: 'button',
+        className: 'mask-review',
+        ariaLabel: `${name} ${label}`,
+        title: '보낼 글을 보고 더 가리거나 풀 수 있습니다',
+        onclick: () => openCheck(false, out.files.indexOf(list[0]), !n) // 확인할 말은 맨 위에 모여 있다
+      })
+    )
+    return row
   }
   const drop = (name, gone) =>
     el('button', '×', {
@@ -206,6 +215,19 @@ function leftovers(out, most = 10) {
       }
   return list.length > most ? [...list.slice(0, most), `이 밖에 ${list.length - most}곳`] : list
 }
+// 가린 말이 처음 나온 곳의 둘레 글. 이름인지 가늠하게 그 말만 실제 말로 보인다
+function around(out, {real, fake}) {
+  for (const {text = ''} of out.files) {
+    const at = text.indexOf(fake)
+    if (at < 0) continue
+    const end = at + fake.length
+    // 끝에서 잘린 다른 표시는 뺀다
+    const before = text.slice(Math.max(0, at - 15), at).replace(/^[^[\]]*\]/, '')
+    const after = text.slice(end, end + 15).replace(/\[[^\]]*$/, '')
+    return `${before}${real}${after}`.replace(/\s+/g, ' ').trim()
+  }
+  return ''
+}
 // 예약과 공통 자료는 이 창에서 확정한다. 일반 자료는 이미 살핀 값을 펴서 본다.
 export function review(
   ask,
@@ -263,8 +285,7 @@ export function review(
     const clear = () => {
       box.querySelector('.seen').replaceChildren()
       box.querySelector('table').replaceChildren()
-      box.querySelector('.unsure').replaceChildren()
-      box.querySelector('.unsure').hidden = true
+      box.querySelector('.doubt').hidden = true
       box.querySelector('.historic').hidden = true
       box.querySelector('.find').value = ''
     }
@@ -292,15 +313,13 @@ export function review(
     const asked = new Map()
     let found = new Set()
     let splits = []
-    let doubted = new Set()
     const left = () =>
       [...asked.keys()].filter(word => found.has(word) && !hide.includes(word) && !ignored.includes(word))
     const openSplits = () => splits.filter(q => !ignored.includes(q.key || q.word))
-    // 이름이 아니라고 한 말. loose: 노란 상자에도 있어 거기서도 푸는 말
-    const dismiss = (words, loose = []) => {
+    // 이름이 아니라고 한 말. 물음만 거두고, 다른 자리에서 이미 가린 같은 말은 풀지 않는다
+    const dismiss = words => {
       ignored.push(...words)
-      free.push(...loose)
-      if (!loose.length && (later.has(seat) || !checks.get(seat)?.out)) {
+      if (later.has(seat) || !checks.get(seat)?.out) {
         saveDrafts()
         drawFiles()
         drawQuestions()
@@ -424,8 +443,8 @@ export function review(
       list.replaceChildren(
         ...(open.length
           ? [
-              el('h3', '혹시 이름인가요?'),
-              el('p', '답하지 않고 보내셔도 됩니다. 답하지 않은 말은 가리지 않고 보냅니다.'),
+              el('h3', `아직 가리지 않은 말 ${open.length}개`),
+              el('p', '이름이면 가려 주세요. 그대로 두면 가리지 않고 보냅니다.'),
               ...(open.length > 1 ? [bulk] : []),
               ...rows.map(({word, context}) => {
                 const row = el('div')
@@ -439,12 +458,7 @@ export function review(
                 row.append(
                   line,
                   ...(open.includes(word)
-                    ? [
-                        button('가리기', () => addWords([word])),
-                        button('이름 아님', () =>
-                          dismiss([word], doubted.has(word) && !free.includes(word) ? [word] : [])
-                        )
-                      ]
+                    ? [button('가리기', () => addWords([word])), button('이름 아님', () => dismiss([word]))]
                     : [el('em', hide.includes(word) ? '가리기로 함' : '이름 아님으로 둠')])
                 )
                 return row
@@ -586,10 +600,9 @@ export function review(
           ? `${keep}에 넣어 둡니다. 원래 글은 이 PC에만 두고 앞으로 맡기는 일마다 아래처럼 이름과 연락처를 가린 사본을 그 일의 AI가 봅니다. 개인정보 보호를 끈 일에는 원래 글을 그대로 보냅니다. [학생1] 같은 표시는 일마다 달라질 수 있습니다.`
           : scheduled
             ? `예약한 시간에 ${out.ai}에 보냅니다. 그때는 다시 확인하지 않습니다.${bound ? ' 붙인 자료는 그때 들어 있는 파일의 이름과 연락처를 찾아 가려서 보냅니다. 자동으로 찾는 것이라 놓칠 수 있고, 사진이나 읽지 못하는 형식은 가리지 못한 채 보내고 답에서 알립니다.' : ''}`
-            : `받는 곳: ${out.ai}. 아래처럼 보냅니다.`) +
+            : `${out.ai}에 보낼 글입니다. ${total ? '찾은 이름과 번호는 [학생1]처럼 가렸습니다.' : '글에서 가린 것은 없습니다.'}`) +
         (out.sensitive ? ' 상담, 학교폭력, 건강처럼 민감한 내용이 있습니다.' : '')
       const going = scheduled ? '하신 말' : '자료 ' + out.files.length + '개'
-      doubted = new Set(out.pairs.filter(p => p.unsure).map(p => p.real))
       if (own) {
         const words = out.questions || []
         for (const q of words) if (!q.split) asked.set(q.word, q)
@@ -598,41 +611,53 @@ export function review(
         drawQuestions()
         drawHistoric(out.pairs)
       }
-      box.querySelector('.count').textContent =
-        (counted
-          ? `${going}에서 ${total}개를 가려 ${keep ? '넣어 둡니다' : '보냅니다'}: ${counted}.`
-          : `${going}에서 가린 것이 없습니다. 이름이나 연락처가 그대로 보이면 아래에 적어 주세요.`) +
-        (unsure.size ? ` 이름인지 확실하지 않은 ${unsure.size}개는 노랗게 표시했습니다.` : '')
+      const count = box.querySelector('.count')
+      count.textContent = own
+        ? counted && `가린 것: ${counted}.`
+        : (counted
+            ? `${going}에서 ${total}개를 가려 ${keep ? '넣어 둡니다' : '보냅니다'}: ${counted}.`
+            : `${going}에서 가린 것이 없습니다. 이름이나 연락처가 그대로 보이면 아래에 적어 주세요.`) +
+          (unsure.size ? ` 이름인지 확실하지 않은 ${unsure.size}개는 노랗게 표시했습니다.` : '')
       if (own && out.remaining?.length)
-        box
-          .querySelector('.count')
-          .append(
-            ' “' + out.remaining.join('”, “') + '”을 가리지 못한 곳이 있습니다. 자료를 확인해 주세요.',
-            ...leftovers(out).flatMap(line => [el('br'), el('small', line)])
-          )
+        count.append(
+          ' “' + out.remaining.join('”, “') + '”을 가리지 못한 곳이 있습니다. 자료를 확인해 주세요.',
+          ...leftovers(out).flatMap(line => [el('br'), el('small', line)])
+        )
       const yellow = p => p.unsure && !(own && p.historic) // 역사 인물 묶음에 있는 이름은 거기서 고른다
       // 애매한 것은 접지 않고 먼저 보인다. 이름이 아니면 여기서 바로 풀 수 있다
-      box.querySelector('.unsure').replaceChildren(
-        ...out.pairs.filter(yellow).map(p => {
+      const doubts = out.pairs.filter(yellow)
+      const list = el('ul', '', {className: 'unsure', ariaLabel: '이름인지 확실하지 않은 말'})
+      list.append(
+        ...doubts.map(p => {
           const item = el('li')
-          item.append(
-            `${p.real} → `,
-            el('mark', p.fake, {className: 'unsure'}),
-            ...(keep
-              ? []
-              : [
-                  el('button', '이름 아님, 그대로 두기', {
-                    type: 'button',
-                    onclick: () => {
-                      release(p.real)
-                    }
-                  })
-                ])
-          )
+          const line = el('span')
+          line.append(`${p.real} → `, el('mark', p.fake, {className: 'unsure'}))
+          if (own) line.append(el('small', around(out, p)))
+          item.append(line)
+          if (!keep)
+            item.append(
+              el('button', own ? '가리지 않기' : '이름 아님, 그대로 두기', {
+                type: 'button',
+                onclick: () => {
+                  release(p.real)
+                }
+              })
+            )
           return item
         })
       )
-      box.querySelector('.unsure').hidden = !out.pairs.some(yellow)
+      box
+        .querySelector('.doubt')
+        .replaceChildren(
+          ...(own
+            ? [
+                el('h3', `이미 가린 말 ${doubts.length}개`),
+                el('p', '이름이 아니면 풀어 주세요. 그대로 두면 가려서 보냅니다.')
+              ]
+            : []),
+          list
+        )
+      box.querySelector('.doubt').hidden = !doubts.length
       box.querySelector('.seen').replaceChildren(
         ...(scheduled ? [el('h3', '하신 말'), marked(out.text, true)] : []),
         ...out.files.flatMap((f, n) => {
@@ -697,7 +722,7 @@ export function review(
         !box.querySelector('.questions').contains(document.activeElement) &&
         !box.querySelector('.historic').contains(document.activeElement)
       )
-        box.querySelector('.go').focus({preventScroll: true})
+        box.querySelector(own ? '.back-to-input' : '.go').focus({preventScroll: true})
     }
     box.querySelector('.find').oninput = () => {
       const word = box.querySelector('.find').value.trim()
@@ -734,7 +759,7 @@ export function review(
       event.preventDefault()
       const input = box.querySelector('form input')
       const word = input.value.trim()
-      if (!word) return box.querySelector('.go').focus()
+      if (!word) return box.querySelector(own ? '.back-to-input' : '.go').focus()
       if (word.length < 2) return notice('두 글자 이상으로 적어 주세요.')
       input.value = ''
       if (saidNow(ABSENT)) hush()
@@ -742,10 +767,14 @@ export function review(
       addWords([word])
     }
     box.querySelector('.back').onclick = () => done(null)
+    const backToInput = box.querySelector('.back-to-input')
+    backToInput.hidden = !own
+    backToInput.onclick = () => box.querySelector('.go').click()
     // 입력 칸에서 누르고 있던 Enter로는 보내지 않는다
-    box.querySelector('.go').onkeydown = event => {
-      if (event.repeat) event.preventDefault()
-    }
+    for (const go of [box.querySelector('.go'), backToInput])
+      go.onkeydown = event => {
+        if (event.repeat) event.preventDefault()
+      }
     box.querySelector('.go').onclick = () => {
       // 적어 두고 아직 누르지 않은 말까지 살핀 뒤 닫거나 확정한다. 적은 말 없이 닫으려면 Esc를 누른다.
       if (box.querySelector('form input').value.trim()) {
@@ -773,6 +802,11 @@ export function review(
     if (own) {
       box.querySelector('.back').hidden = true
       const seen = box.querySelector('.seen')
+      box.querySelector('.miss').textContent =
+        '실제 이름이나 연락처가 남아 있으면 더 가려 주세요. 확인하지 않고 보내셔도 됩니다.'
+      box.querySelector('.to').after(box.querySelector('.miss'))
+      seen.before(box.querySelector('form'))
+      box.querySelector('.saved').hidden = box.querySelector('.how').hidden = false
       const button = box.querySelector('.hide')
       seen.onmouseup = seen.onkeyup = () => {
         const selection = getSelection()

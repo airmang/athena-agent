@@ -2,14 +2,21 @@
 const $ = id => document.getElementById(id)
 const sizes = {0.9: '작게', 1: '보통', 1.1: '크게', 1.25: '더 크게', 1.5: '가장 크게'}
 const modeNames = {light: '밝게 (기본)', dark: '어둡게', system: '시스템 설정 따르기'}
-const themeNames = {inkgold: '먹과 금 (기본)', oxblood: '옥스블러드', clay: '아테네 토기', aubergine: '깊은 자색'}
+const themeNames = {
+  inkgold: '먹과 금',
+  blue: '청색',
+  oxblood: '옥스블러드',
+  clay: '아테네 토기',
+  aubergine: '깊은 자색'
+}
 const fontNames = {
-  hahmlet: '함렛 + Pretendard (기본)',
+  sans: 'Pretendard (기본)',
+  nanumround: '나눔스퀘어라운드',
+  hahmlet: '함렛 + Pretendard',
   maruburi: '마루 부리 + Pretendard',
   gowun: '고운 바탕 + Pretendard',
   notoserif: '본명조 + Pretendard',
-  songmyung: '송명 + IBM Plex Sans KR',
-  sans: 'Pretendard 단일'
+  songmyung: '송명 + IBM Plex Sans KR'
 }
 
 export function prefs(call) {
@@ -21,7 +28,7 @@ export function prefs(call) {
         : now.mode === 'dark' || (now.mode === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
     document.documentElement.dataset.mode = dark ? 'dark' : 'light'
     document.documentElement.dataset.theme = now.theme || 'inkgold'
-    document.documentElement.dataset.font = now.font || 'hahmlet'
+    document.documentElement.dataset.font = now.font || 'sans'
     for (const field of fields) {
       const value = now[field.dataset.pref]
       if (field.type === 'checkbox') field.checked = value === true
@@ -43,7 +50,7 @@ export function prefs(call) {
     }
     fill('mode-pick', now.modes, modeNames, now.mode || 'light')
     fill('theme-pick', now.themes, themeNames, now.theme || 'inkgold')
-    fill('font-pick', now.fonts, fontNames, now.font || 'hahmlet')
+    fill('font-pick', now.fonts, fontNames, now.font || 'sans')
     const zoomBox = $('zoom-pick') || $('font').querySelector('select[data-pref="zoom"]')
     if (zoomBox)
       zoomBox.replaceChildren(

@@ -23,6 +23,7 @@ EXTENSIONS = (
     "athena/underline",
     "athena/swap",
     "athena/free",
+    "athena/titles",
     "athena/text",
 )
 
@@ -176,6 +177,9 @@ class Athena(Guard):
             return {}
         if method == "athena/local-status" and scope in self.status:
             return self.status[scope]
+        if method == "athena/titles":  # 바로 다음 mask에서 풀되, 이름 칸과 이름표 뒤의 같은 말은 가린다
+            self.titles[scope] = [privacy.compose(word) for word in p["words"]]
+            return {}
         if method == "athena/free":  # 교사가 묻는 상자에서 이 일에서만 풀겠다고 누른 이름
             book = privacy.Book(self.book(scope))
             marks = p["marks"]

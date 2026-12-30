@@ -3,7 +3,21 @@ import {ui} from './state.mjs'
 import {dayKey, nudges} from '../today.mjs'
 import {examples} from '../skills.mjs'
 import {$, el} from './dom.mjs'
-import {sends, work, down, standIn, chosen, settled, chosenAi, worker, MAIN, when, call, quiet} from './base.mjs'
+import {
+  newcomer,
+  sends,
+  work,
+  down,
+  standIn,
+  chosen,
+  settled,
+  chosenAi,
+  worker,
+  MAIN,
+  when,
+  call,
+  quiet
+} from './base.mjs'
 import {draw} from './draw.mjs'
 import {jot, SETUP} from './verify.mjs'
 import {enter} from './agents.mjs'
@@ -33,7 +47,7 @@ export function drawNudge() {
     box.hidden = true
     delete box.dataset.key
   }
-  if (ui.current !== MAIN || $('first').hidden) return gone()
+  if (ui.current !== MAIN || $('first').hidden || newcomer()) return gone()
   if (!ui.known) return learn()
   const shut = JSON.parse(localStorage.getItem('nudgeShut') || '[]')
   const {setup, duty, event} = nudges(ui.known, shut)
@@ -96,7 +110,7 @@ export const openly = say => (say.endsWith(' ') ? `${say}…` : say) // 뒤를 �
 export function drawHints() {
   $('hints').dataset.day = dayKey(new Date())
   $('hints').replaceChildren(
-    el('h2', '예를 들면'),
+    el('h2', '예시'),
     ...examples().map(({name, say}) => {
       const row = el('button', '', {type: 'button', onclick: () => jot(say)})
       row.append(el('b', name), el('span', openly(say)))

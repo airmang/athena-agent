@@ -269,7 +269,7 @@ export function start() {
       $('notices').hidden = !have
     })
   )
-  // 새 버전이 나오면 왼쪽 메뉴 줄의 "업무" 위에 "업데이트"가 보인다. 스토어에서 받은 앱에만 있다
+  // 새 버전이 나오면 왼쪽 메뉴 줄의 "더 보기" 위에 "업데이트"가 보인다. 스토어에서 받은 앱에만 있다
   const openStore = why =>
     call('openStore').then(opened => {
       if (opened)

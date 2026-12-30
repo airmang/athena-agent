@@ -308,6 +308,7 @@ const items = gather(
     fonts: '글꼴 IBM Plex Sans KR',
     'fonts/pretendard': '글꼴 Pretendard',
     'fonts/hahmlet': '글꼴 Hahmlet',
+    'fonts/nanumsquareround': '글꼴 NanumSquareRound',
     'fonts/maruburi': '글꼴 MaruBuri',
     'fonts/gowunbatang': '글꼴 Gowun Batang',
     'fonts/notoserifkr': '글꼴 Noto Serif KR',

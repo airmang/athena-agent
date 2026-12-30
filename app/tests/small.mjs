@@ -213,8 +213,8 @@ try {
     await page.evaluate(() => {
       document.getElementById('top').style.paddingRight = ''
     })
-    await page.click('#rail [data-side=privacy]')
-    await page.click('#rail [data-side=privacy]')
+    await page.click('#shield')
+    await page.click('#shield')
     const shutAgain = await page.isHidden('#side')
     check('접어 둔 채 보호를 열었다 닫으면 다시 접힌다', () => assert.equal(shutAgain, true))
     await page.click('#top [data-side=history]')
@@ -226,7 +226,7 @@ try {
     check('찾기를 열고 닫아도 목록이 움직이지 않는다', () => assert.equal(now2, was))
     await page.click('#foldmenu')
     now = await look()
-    check('학교 업무를 펴면 끝까지 보인다', () =>
+    check('더 보기를 펴면 끝까지 보인다', () =>
       assert.ok(
         now.menu.high > 0 && now.menu.top >= 0 && now.menu.bottom <= now.high,
         `${now.menu.top}~${now.menu.bottom}`
@@ -421,6 +421,7 @@ try {
         await page.waitForSelector('.check.own:not([aria-busy])')
       }
       await page.click('#new')
+      if ((await page.getAttribute('#put', 'aria-expanded')) !== 'true') await page.click('#put')
       await page.click('#attach')
       await page.waitForSelector('#files button')
       await page.fill('#input', '알림장을 써 줘')
