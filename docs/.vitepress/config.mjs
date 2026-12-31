@@ -5,7 +5,7 @@ import {defineConfig} from 'vitepress'
 export default defineConfig({
   lang: 'ko-KR',
   title: '아테나 에이전트',
-  description: '학생 개인정보는 PC에서 가리고, 학교 일은 AI에게 맡기는 교사용 에이전트',
+  description: '학교에서 쓰는 안전한 에이전트. 학생 이름과 연락처는 PC에서 가려 AI에 보냅니다',
   cleanUrls: true,
   lastUpdated: true,
   srcExclude: ['README.md'],
@@ -28,6 +28,7 @@ export default defineConfig({
           {text: '소개', link: '/소개'},
           {text: '시작하기', link: '/시작하기'},
           {text: '화면 둘러보기', link: '/화면'},
+          {text: '달라진 점', link: '/달라진-점'},
           {text: '자주 묻는 것', link: '/자주-묻는-것'},
           {text: '로드맵', link: '/로드맵'}
         ]
