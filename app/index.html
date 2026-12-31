@@ -10,6 +10,15 @@
 <link rel="stylesheet" href="inbox.css">
 <link rel="stylesheet" href="pad.css">
 <link rel="stylesheet" href="remote.css">
+<link rel="stylesheet" href="themes/poseidon.css">
+<link rel="stylesheet" href="themes/pinkmatcha.css">
+<link rel="stylesheet" href="themes/almondolive.css">
+<link rel="stylesheet" href="themes/softgray.css">
+<link rel="stylesheet" href="themes/tangerine.css">
+<link rel="stylesheet" href="themes/monochrome.css">
+<link rel="stylesheet" href="themes/pastel.css">
+<link rel="stylesheet" href="themes/bluebutter.css">
+<link rel="stylesheet" href="themes/spring.css">
 </head>
 <body>
 <nav id="rail" aria-label="메뉴">
@@ -74,11 +83,11 @@
     <div id="padhead"><h1>교무수첩</h1><nav id="padtabs" aria-label="교무수첩"><button id="term" type="button" title="할 일과 마감">할 일</button><button id="memos" type="button" title="적어 두고 찾아봅니다">메모</button><button id="clock" type="button" title="컴시간알리미가 이 PC에 받아 둔 시간표">시간표</button><button id="year" type="button" title="나이스에 올라온 우리 학교 일정">학사일정</button><button id="names" type="button" title="넣어 둔 이름은 보호를 켠 일에서 늘 가려 보냅니다">학생 명단</button><button id="charges" type="button" title="학교에서 나눠 맡은 업무">업무분장</button></nav><button id="float" type="button" aria-label="작은 창으로 띄우기" title="작은 창으로 띄우기 · 한글이나 다른 프로그램을 쓰면서 보고 적습니다">작은 창으로 띄우기</button></div>
     <div class="duties"><form class="add"><textarea id="duty" rows="1" aria-label="할 일" placeholder="할 일을 적어 주세요 (예: 금요일까지 안내문 만들기)" required></textarea><button class="until" type="button" title="마감으로 보지 않고 글에 남기기" hidden></button><input id="due" type="date" max="9999-12-31" aria-label="마감 날짜" title="마감 날짜"><button aria-label="적기" title="적기 (Enter)">적기</button><p class="again" hidden><label>되풀이 <select id="repeat"><option value="">안 함</option><option value="daily">매일</option><option value="weekly">매주</option><option value="monthly">매월</option><option value="monthend">매월 마지막 날</option></select></label><label>마감날 알림 <input id="alarm" type="time"></label></p></form>
       <div class="list"></div></div>
-    <div class="memos" hidden><div class="over"><form class="add"><textarea id="memo" rows="1" aria-label="메모" placeholder="+ 메모를 적고 Ctrl+Enter를 누르세요" required></textarea><button>적기</button></form><input type="search" aria-label="메모에서 찾기" placeholder="메모에서 찾기" title="메모에서 찾기"></div>
+    <div class="memos" hidden><div class="over"><form class="add"><textarea id="memo" rows="1" aria-label="메모" placeholder="+ 메모를 적고 Enter를 누르세요 (줄바꿈: Shift+Enter)" required></textarea><button>적기</button></form><input type="search" aria-label="메모에서 찾기" placeholder="메모에서 찾기" title="메모에서 찾기"></div>
       <div class="list"></div></div>
     <div class="charge" hidden>
-      <form><button type="button" class="table">업무분장표에서 고르기</button><input type="search" aria-label="업무분장표에서 찾기" placeholder="이름이나 부서로 찾기" hidden><div class="rows" hidden></div><div class="charge-box"><label for="charge" class="sr-only">업무분장</label><textarea id="charge" rows="2" maxlength="4000" placeholder="학교에서 나눠 맡은 업무를 적어 두면, 물으셨을 때 아테나가 보고 답합니다.&#10;직접 적거나 위의 '업무분장표에서 고르기'로 내 업무만 불러올 수 있습니다."></textarea><div class="row"><button title="적어 두기" aria-label="적어 두기">적어 두기</button><button type="button" class="quiet" title="그만두기" aria-label="그만두기">그만두기</button></div></div></form>
-      <div class="charge-saved" hidden><p></p><span class="charge-acts"><button type="button" class="start" title="수정" aria-label="업무분장 수정">고치기</button><button type="button" class="clear" title="빼기" aria-label="업무분장 비우기">빼기</button></span></div></div>
+      <form><button type="button" class="table">업무분장표에서 고르기</button><input type="search" aria-label="업무분장표에서 찾기" placeholder="이름이나 부서로 찾기" hidden><div class="rows" hidden></div><div class="charge-box"><label for="charge" class="sr-only">업무분장</label><textarea id="charge" rows="2" maxlength="4000" placeholder="맡은 업무를 적고 Enter를 누르면 아래에 카드로 추가됩니다. (줄바꿈: Shift+Enter)&#10;위의 '업무분장표에서 고르기'로 내 업무만 불러올 수도 있습니다."></textarea><div class="row"><button title="추가 (Enter)" aria-label="적어 두기">적어 두기</button><button type="button" class="quiet" title="입력 비우기" aria-label="그만두기">그만두기</button></div></div></form>
+      <div class="charge-saved" hidden></div></div>
   </section>
   <section id="remote" aria-label="에이전트" hidden>
     <aside><div class="row"><button id="airnew" type="button">+ 새 대화</button><button id="airfold" type="button">목록 접기</button></div><input id="airfind" type="search" aria-label="대화 찾기" placeholder="찾기"><div id="airlist"></div></aside>

@@ -149,8 +149,8 @@ function rawBox(raw) {
 function looks() {
   const box = el('div', '', {className: 'looks'})
   for (const [theme, name] of [
-    ['inkgold', '먹과 금'],
-    ['blue', '청색']
+    ['inkgold', '아테나'],
+    ['blue', '에게해']
   ]) {
     const card = el('button', '', {type: 'button'})
     Object.assign(card.dataset, {theme, mode: document.documentElement.dataset.mode})

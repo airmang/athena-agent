@@ -313,6 +313,7 @@ const items = gather(
     'fonts/gowunbatang': '글꼴 Gowun Batang',
     'fonts/notoserifkr': '글꼴 Noto Serif KR',
     'fonts/songmyung': '글꼴 Song Myung',
+    'fonts/elice': '글꼴 엘리스 디지털 배움체',
     'hermes/claude-subscription-directsdk-experimental': '헤르메스 확장 claude-subscription-directsdk'
   }
 )

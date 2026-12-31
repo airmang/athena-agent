@@ -110,9 +110,9 @@ $('duty').onkeydown = event => {
   if (!event.repeat) entry.requestSubmit()
 }
 $('memo').onkeydown = event => {
-  if (event.key !== 'Enter' || !event.ctrlKey || event.isComposing) return
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
   event.preventDefault()
-  memoEntry.requestSubmit()
+  if (!event.repeat) memoEntry.requestSubmit()
 }
 for (const id in parts) $(id).onclick = () => turn(id)
 $('pin').onclick = () => quiet(float.top({on: $('pin').ariaPressed !== 'true'}).then(load))

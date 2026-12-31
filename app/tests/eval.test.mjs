@@ -409,36 +409,31 @@ test('세 번 중 몇 번 붙었는지와 모두 붙은 과제(pass^3)를 센다
   assert.equal(allPassed([r('가', 1), r('가', 2), r('가', 3)], {times: 3, names: ['가']}), true)
 })
 
-test('스킬 과제는 22개 스킬을 하나씩 보고, 자료가 모두 있다', () => {
-  assert.deepEqual(
-    Object.values(SKILLS)
-      .map(t => t.skill)
-      .sort(),
-    [
-      'after-school',
-      'assessment',
-      'assessment-plan',
-      'award-batch',
-      'business-trip',
-      'class-roster',
-      'compare-documents',
-      'counseling',
-      'exam',
-      'field-trip',
-      'form',
-      'gian',
-      'home-letter',
-      'hwpx-school',
-      'meeting-minutes',
-      'pseudonymize',
-      'renew-document',
-      'report',
-      'school-safety',
-      'school-violence',
-      'teacher-rights',
-      'worksheet'
-    ]
-  )
+test('스킬 과제는 22개 스킬을 모두 보고, 자료가 모두 있다', () => {
+  assert.deepEqual([...new Set(Object.values(SKILLS).map(t => t.skill))].sort(), [
+    'after-school',
+    'assessment',
+    'assessment-plan',
+    'award-batch',
+    'business-trip',
+    'class-roster',
+    'compare-documents',
+    'counseling',
+    'exam',
+    'field-trip',
+    'form',
+    'gian',
+    'home-letter',
+    'hwpx-school',
+    'meeting-minutes',
+    'pseudonymize',
+    'renew-document',
+    'report',
+    'school-safety',
+    'school-violence',
+    'teacher-rights',
+    'worksheet'
+  ])
   // 평가계획 양식은 실제 서식이라 저장소에 넣지 않는다(README)
   for (const task of Object.values(SKILLS))
     for (const [, give] of task.say)

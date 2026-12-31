@@ -36,6 +36,39 @@ def test_세특을_점검하고_확인한_학생만_내보낸다(tmp_path):
     assert [row[1].value for row in load_workbook(tmp_path / "확인.xlsx").active] == ["이름", "이서연"]
 
 
+def test_다른_학생과_같은_표현을_모두_찾아_누구와_같은지_알린다():
+    long = "자료를 여러 관점에서 견주어 자신의 말로 차분히 설명함"
+    short = "모둠의 의견을 끝까지 듣고 정리해 발표함"
+    rows = setuk.check(
+        _made(
+            ["20401", "이서연", f"{long}. 그래프를 그림. {short}.", "강", "활동지", ""],
+            ["20402", "김도윤", f"먼저 {long.replace('관점에서 ', '관점에서,  ')}.", "중", "메모", ""],
+            ["20403", "박하준", f"{short}.", "중", "메모", ""],
+            ["20403", "박하준", f"{short}..", "중", "메모", ""],
+        )
+    )["rows"]
+    assert rows[0]["same"] == [
+        {"text": long, "who": ["20402 김도윤"]},
+        {"text": short, "who": ["20403 박하준"]},
+    ]
+    assert rows[0]["issues"] == [f"{setuk.SAME}: {long}"]
+    # 문서에 적힌 글자 그대로라 화면이 제자리에 표시한다. 같은 학생의 다른 줄은 다른 학생이 아니다
+    assert rows[1]["same"][0]["text"] in rows[1]["세특"] and rows[3]["same"] == [
+        {"text": short, "who": ["20401 이서연"]}
+    ]
+
+
+def test_겹친_자리가_학생마다_다르면_따로_알리고_밑줄은_이어서_보인다():
+    first, last = "자료를 여러 관점에서 견주어 자신의 말로", "관점에서 견주어 자신의 말로 차분히 설명함"
+    whole = "자료를 여러 관점에서 견주어 자신의 말로 차분히 설명함"
+    text = f"😀 {whole}. 기초{first}만 씀. 또 {first}."
+    rows = [["1", "가", text], ["2", "나", first], ["3", "다", last]]
+    row = setuk.check(_made(*([*r, "중", "메모", ""] for r in rows)))["rows"][0]
+    assert row["same"] == [{"text": first, "who": ["2 나"]}, {"text": last, "who": ["3 다"]}]
+    assert "".join(part for part, _ in row["parts"]) == text
+    assert [part for part, on in row["parts"] if on] == [first, " 차분히 설명함", first]
+
+
 def test_내보낼_파일이_엑셀에서_열려_있으면_닫으라고_알린다(tmp_path, monkeypatch):
     def locked(*_):
         raise PermissionError(13, "Access is denied")

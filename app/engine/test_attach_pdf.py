@@ -4,10 +4,14 @@ import ast
 from pathlib import Path
 import sys
 
+import pytest
+
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "aegis/attach"))
 import pdf
 from room import Room
+
+PACKAGE = Path(__file__).resolve().parents[2] / "aegis/package/make.py"
 
 
 def make(path, pages, image=False):
@@ -208,10 +212,11 @@ def test_guard_tells_where_a_name_was_cut(tmp_path):
     assert not [w for w in ("203", "204", "하늘", "윤<", "솔", "슬", "박도", "민준", "서연") if w in text]
 
 
+@pytest.mark.skipif(not PACKAGE.exists(), reason="공개 소스에는 공개 가리개 폴더가 없다")
 def test_엔진에_더한_것은_공개_가리개에도_담을지_정한다():
     """가리는 일은 아테나와 공개 가리개가 함께 쓴다. 한쪽에만 들어간 채 새 판이 나가지 않게 한다."""
     engine = Path(__file__).parent
-    source = (engine.parents[1] / "aegis/package/make.py").read_text(encoding="utf-8")
+    source = PACKAGE.read_text(encoding="utf-8")
     told = {
         node.targets[0].id: ast.literal_eval(node.value)
         for node in ast.parse(source).body

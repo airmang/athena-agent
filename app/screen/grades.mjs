@@ -156,6 +156,7 @@ export function toStudents({id, name}) {
   next?.focus()
   ;(next || box)?.scrollIntoView({block: 'center'})
 }
+const few = who => who.slice(0, 3).join(', ') + (who.length > 3 ? ` 외 ${who.length - 3}명` : '')
 // 학생 한 명의 근거 원문과 세특 초안을 오른쪽 넓은 교정지(#setukview)에 2단 나란히 놓는다.
 export function drawSetukView(now, rows, check, again) {
   const view = $('setukview')
@@ -164,7 +165,13 @@ export function drawSetukView(now, rows, check, again) {
   document.body.classList.toggle('setuk-open', on)
   if (!on) return view.replaceChildren()
   const r = rows[card.at]
-  const found = [...(r.issues || []), r['검토할 점']].filter(Boolean)
+  const same = r.same || []
+  // 같은 표현은 가장 긴 것 하나만 적은 점검 글 대신 모두 누구와 같은지 적는다
+  const found = [
+    ...(r.issues || []).filter(t => !same.length || !t.startsWith('다른 학생과 같은 표현')),
+    r['검토할 점'],
+    ...same.map(o => `${few(o.who)} 학생과 같은 표현: ${o.text}`)
+  ].filter(Boolean)
   const move = (label, name, step, other) =>
     el('button', label, {
       type: 'button',
@@ -215,7 +222,12 @@ export function drawSetukView(now, rows, check, again) {
       ? found.map(t => el('p', t, {className: 'issue'}))
       : [el('p', '걸린 항목이 없습니다.', {className: 'ok'})])
   )
-  sheet.append(meta, el('p', r['세특'] || '초안이 아직 없습니다.', {className: 'setuk-draft'}), notes)
+  const draft = el('p', '', {className: 'setuk-draft'})
+  // parts: 다른 학생과 같은 곳을 나눈 초안. 그 자리에 밑줄을 친다
+  draft.append(
+    ...(r.parts?.map(([text, on]) => (on ? el('mark', text) : text)) || [r['세특'] || '초안이 아직 없습니다.'])
+  )
+  sheet.append(meta, draft, notes)
   proof.append(ev, sheet)
   wrap.append(top, proof)
   view.replaceChildren(wrap)

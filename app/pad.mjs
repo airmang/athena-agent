@@ -20,15 +20,11 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
   let shown = FEW
   let aim = '' // 찾기에서 고른 것. 그려지면 그리로 간다
   let aimed = false
-  let charging = false
-  // 업무분장에 쓰다 만 글. 더 적던 글과 고치던 글을 따로 든다. 고치던 글은 저장하면 적어 둔 것을 모두 바꾼다
-  let draft
-  let revised
+  let draft // 업무분장에 새로 적다 만 글
+  let revise = null // 업무분장에서 고치던 항목 {at: 몇 번째 카드, was: 고치기 전 글, text: 쓰던 글}
 
   const load = async () => {
     const next = await call('pad')
-    if (charging && now.charge != null && next.charge !== now.charge)
-      notice('업무분장이 바뀌었습니다. 쓰시던 글을 적으면 방금 바뀐 것이 사라집니다.', true)
     now = next
     follow()
     refound()
@@ -154,9 +150,9 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
       if (event.key === 'Escape') {
         event.stopPropagation()
         end()
-      } else if (event.key === 'Enter' && event.ctrlKey) {
+      } else if (event.key === 'Enter' && !event.shiftKey && event.target.tagName !== 'BUTTON') {
         event.preventDefault()
-        keep()
+        if (!event.repeat) keep()
       }
     }
     return made
@@ -345,6 +341,12 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
     const p = n => String(n).padStart(2, '0')
     return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`
   }
+  const dropMemo = m =>
+    change(
+      call('dropMemo', {id: m.id}).then(() =>
+        notice(`지웠습니다: ${m.text.slice(0, 40)}`, false, () => quiet(fresh(call('undrop', {id: m.id}))), '되돌리기')
+      )
+    )
   function memoRow(m) {
     const row = el('div', '', {className: 'memo'})
     row.dataset.id = m.id
@@ -358,7 +360,8 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
         button('고치기', m.text, () => amend('memo', m), '수정'),
         button(m.pin ? '고정 풀기' : '고정', m.text, () => change(call('keepMemo', {id: m.id, pin: !m.pin}))),
         button('할 일로', m.text, () => toDuty(m), '할 일로 이동'),
-        button('맡기기', m.text, () => hand({text: m.text}), '일 시작하기')
+        button('맡기기', m.text, () => hand({text: m.text}), '일 시작하기'),
+        button('지우기', m.text, () => dropMemo(m), '삭제')
       )
     )
     return row
@@ -512,29 +515,154 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
   }
   adding(memoEntry, () => call('keepMemo', {text: $('memo').value}))
   $('memo').onkeydown = event => {
-    if (event.key !== 'Enter' || !event.ctrlKey || event.isComposing) return
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
     event.preventDefault()
-    memoEntry.requestSubmit()
+    if (!event.repeat) memoEntry.requestSubmit()
   }
 
-  // 업무분장. 교사가 적은 글 그대로 보이고, 고치는 동안에는 다시 그려도 쓰던 글을 건드리지 않는다.
+  // 업무분장. 입력할 때마다 항목별 카드로 아래에 쌓이고, 항목마다 따로 고치거나 지울 수 있다.
   const write = charge.querySelector('form')
-  const [save, stop] = write.querySelectorAll('.row button')
+  const [, stop] = write.querySelectorAll('.row button')
   const [table, seek, rows] = ['.table', '[type=search]', '.rows'].map(s => write.querySelector(s))
   const savedBox = charge.querySelector('.charge-saved')
-  const [start, clearCharge] = ['.start', '.clear'].map(s => savedBox.querySelector(s))
+  let seen // 카드를 그릴 때 본 것. 같으면 다시 그리지 않아 쓰던 글의 커서와 한글 조합이 끊기지 않는다
+  const split = text =>
+    (text || '')
+      .split(/\n{2,}/)
+      .map(s => s.trim())
+      .filter(Boolean)
+  // 카드는 보이는 차례(at)로 가리킨다. 보고 있던 업무분장을 함께 보내, 그 사이 바뀌었으면 적지 않고 다시 보여 준다
+  const reload = error => load().then(() => Promise.reject(error))
+  let saving = false
+  const saveCharge = (change, fields, done) => {
+    if (saving) return
+    const was = now.charge
+    if (was == null) return notice('업무분장을 불러오는 중입니다. 잠시 뒤에 다시 눌러 주세요.', true)
+    const value = change(split(was)).join('\n\n')
+    if (value.length > 4000) return notice('업무분장은 4000자까지 적을 수 있습니다.', true)
+    saving = true
+    const saved = () => {
+      now.charge = value
+      done(value)
+      return load()
+    }
+    quiet(
+      holding(fields, call('keepCharge', {text: value, seen: was}).then(saved, reload)).finally(() => (saving = false))
+    )
+  }
+  const swap = (at, text) => items => (at < 0 ? [...items, ...split(text)] : items.toSpliced(at, 1, ...split(text)))
+  // 고치던 글이 있으면 먼저 끝내게 한다
+  const unfinished = () => {
+    if (!revise || revise.text === revise.was) return false
+    notice('고치던 업무분장을 먼저 저장하거나 그만두세요.', true)
+    savedBox.querySelector('textarea')?.focus()
+    return true
+  }
+  const dropCharge = (at, was, fields = []) =>
+    saveCharge(swap(at, ''), fields, value => {
+      revise = null
+      drafted()
+      notice(
+        `지웠습니다: ${was.slice(0, 40)}`,
+        false,
+        () => {
+          if (saving) return notice('저장하는 중이라 되돌리지 않았습니다.', true)
+          if (!unfinished()) quiet(call('backCharge', value).then(load, reload))
+        },
+        '되돌리기'
+      )
+    })
+  function endRevise() {
+    revise = null
+    drafted()
+    drawCharge()
+    $('charge').focus()
+  }
+  function chargeForm() {
+    const area = el('textarea', '', {rows: 2, maxLength: 4000, ariaLabel: '업무분장 수정', value: revise.text})
+    const keep = () => {
+      if (area.value.trim() === revise.was) return endRevise() // 고친 것이 없다
+      if (!area.value.trim()) return revise.at < 0 ? endRevise() : dropCharge(revise.at, revise.was, [area])
+      saveCharge(swap(revise.at, area.value), [area], () => {
+        revise = null
+        drafted()
+      })
+    }
+    const form = el('form', '', {className: 'charge-edit'})
+    const row = el('div', '', {className: 'row'})
+    area.oninput = () => {
+      revise.text = area.value
+      drafted()
+    }
+    form.onsubmit = event => {
+      event.preventDefault()
+      if (!area.readOnly) keep()
+    }
+    form.onkeydown = event => {
+      if (event.isComposing) return
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        endRevise()
+      } else if (event.key === 'Enter' && !event.shiftKey && event.target === area) {
+        event.preventDefault()
+        if (!event.repeat) form.requestSubmit()
+      }
+    }
+    row.append(
+      el('button', '저장', {title: '저장 (Enter)'}),
+      el('button', '그만두기', {type: 'button', className: 'quiet', onclick: endRevise, title: '취소 (Esc)'})
+    )
+    form.append(area, row)
+    return form
+  }
+  function chargeRow(was, at) {
+    const acts = el('span', '', {className: 'charge-acts'})
+    const act = (text, className, title, go) =>
+      el('button', text, {
+        type: 'button',
+        className,
+        title,
+        ariaLabel: `${was.slice(0, 40)} ${title}`,
+        onclick: () => saving || unfinished() || go()
+      })
+    acts.append(
+      act('고치기', 'start', '수정', () => {
+        revise = {at, was, text: was}
+        drawCharge()
+        savedBox.querySelector('textarea').focus()
+      }),
+      act('빼기', 'clear', '삭제', () => dropCharge(at, was))
+    )
+    return [el('p', was), acts]
+  }
   function drawCharge() {
     write.hidden = false
-    stop.hidden = !charging && !draft
-    savedBox.hidden = !now.charge || charging
-    savedBox.querySelector('p').textContent = now.charge || ''
-    const next = (charging ? revised : draft) ?? ''
-    if ($('charge').value !== next) $('charge').value = next // 같은 글을 다시 넣으면 한글 조합과 커서가 끊긴다
+    stop.hidden = !draft
+    if ($('charge').value !== (draft ?? '')) $('charge').value = draft ?? '' // 같은 글을 다시 넣으면 한글 조합과 커서가 끊긴다
+    if (now.charge == null) return // 아직 읽지 않았다
+    const items = split(now.charge)
+    // 고치는 사이에 다른 일이 바꿨으면 같은 글을 찾고, 없거나 여럿이면 쓰던 글을 맨 뒤에 둔다
+    if (revise && items[revise.at] !== revise.was) {
+      const same = items.indexOf(revise.was)
+      revise.at = same === items.lastIndexOf(revise.was) ? same : -1
+    }
+    const lost = revise?.at === -1
+    savedBox.hidden = !items.length && !lost
+    const next = JSON.stringify([items, revise?.at])
+    if (next === seen) return
+    seen = next
+    const typing = savedBox.querySelector('textarea') === document.activeElement
+    savedBox.replaceChildren(
+      ...[...items, ...(lost ? [revise.was] : [])].map((was, at) => {
+        const card = el('div', '', {className: 'charge-item'})
+        card.append(...(at === (lost ? items.length : revise?.at) ? [chargeForm()] : chargeRow(was, at)))
+        return card
+      })
+    )
+    if (typing) savedBox.querySelector('textarea')?.focus()
   }
   const close = () => {
-    if (charging) revised = undefined
-    else draft = undefined
-    charging = false
+    draft = undefined
     drafted()
     seek.hidden = rows.hidden = true
     rows.replaceChildren()
@@ -542,53 +670,21 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
     drawCharge()
     $('charge').focus()
   }
-  start.onclick = () => {
-    charging = true
-    revised = now.charge
-    drawCharge()
-    $('charge').focus()
-  }
-  clearCharge.onclick = () => {
-    if (clearCharge.disabled) return
-    notice('적어 둔 업무분장을 모두 뺍니다. 되돌릴 수 없습니다.', true, dropCharge, '빼기')
-  }
-  function dropCharge() {
-    clearCharge.disabled = true
-    quiet(
-      holding([clearCharge], call('keepCharge', ''))
-        .then(() => {
-          now.charge = ''
-          return load()
-        })
-        .finally(() => {
-          clearCharge.disabled = false
-        })
-    )
-  }
   write.onsubmit = event => {
     event.preventDefault()
-    if (save.disabled) return
-    const nextText = $('charge').value.trim()
-    if (!nextText && !charging) return $('charge').focus()
-    const value = charging ? nextText : [now.charge, nextText].filter(Boolean).join('\n')
-    if (value.length > 4000) return notice('업무분장은 4000자까지 적을 수 있습니다.', true)
-    save.disabled = true
-    quiet(
-      holding([$('charge')], call('keepCharge', value))
-        .then(() => {
-          now.charge = value
-          close()
-          return load()
-        })
-        .finally(() => {
-          save.disabled = false
-        })
-    )
+    if ($('charge').readOnly) return
+    const text = $('charge').value.trim()
+    if (!text) return $('charge').focus()
+    saveCharge(items => [...items, text], [$('charge')], close)
+  }
+  $('charge').onkeydown = event => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
+    event.preventDefault()
+    if (!event.repeat) write.requestSubmit()
   }
   $('charge').oninput = () => {
-    if (charging) revised = $('charge').value
-    else draft = $('charge').value
-    stop.hidden = !charging && !draft
+    draft = $('charge').value
+    stop.hidden = !draft
     drafted()
   }
   stop.onclick = close
@@ -599,7 +695,7 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
     quiet(
       call('readCharge')
         .then(list => {
-          if (!list || charge.hidden) return // 읽는 동안 다른 탭으로 갔다
+          if (!list || tab !== 'charge') return // 읽는 동안 다른 탭으로 갔다
           // 목록이 길어 돌아가기는 위에 둔다
           rows.replaceChildren(
             ...list.map(({place, name, text}) => {
@@ -666,7 +762,7 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
       repeat: $('repeat').value,
       alarm: $('alarm').value,
       memo: $('memo').value,
-      charge: revised === now.charge ? undefined : revised,
+      charge: revise && revise.text !== revise.was ? [revise.at, revise.was, revise.text] : undefined,
       charged: draft,
       edit: edit?.changed() ? [edit.kind, edit.id, edit.was, edit.values()] : left
     }),
@@ -677,9 +773,11 @@ export function notebook({call, quiet, el, notice, day, when, hand, open, drafte
       $('due').dispatchEvent(new Event('change', {bubbles: true})) // 날짜가 있는 모양으로 바뀐다(datepicker.mjs)
       showUntil()
       $('memo').value ||= kept.memo || ''
-      draft ??= kept.charged
-      revised ??= kept.charge
-      charging = revised != null
+      if (Array.isArray(kept.charge)) {
+        const [at, was, text] = kept.charge
+        revise ??= {at, was, text}
+        draft ??= kept.charged
+      } else draft ??= [kept.charged, kept.charge].filter(Boolean).join('\n\n') || undefined // 앞 버전은 고치던 글을 통째로 적어 두었다
       left = kept.edit
     },
     // Ctrl+K에서 찾은 것

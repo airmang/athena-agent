@@ -54,6 +54,7 @@ function seed() {
   put('home/설정.json', {share: false, told: true, agreed: ['chatgpt'], close: 'quit', summon: false, quick: false})
   put('home/맡은 일.json', [
     {id: 'show-1', text: '강사비 정산', due: date(-1), done: ''},
+    {id: 'show-0', text: '오후 3시까지 교실 칠판 작성하기', due: date(0), done: ''},
     {id: 'show-2', text: '학부모 상담주간 결과 보고', due: date(1), done: ''},
     {id: 'show-3', text: '기자재 대장 정리', due: '', done: ''}
   ])
@@ -75,7 +76,14 @@ function seed() {
   work('main', '메인 대화', {
     messages: [
       {who: 'teacher', text: '올해는 2학년 3반 담임이고 정보부 일을 맡았어.'},
-      {who: 'agent', text: '네, 맡으신 일을 기억해 두었습니다. 급한 일부터 말씀해 주세요.'}
+      {who: 'agent', text: '네, 맡으신 일을 기억해 두었습니다. 급한 일부터 말씀해 주세요.'},
+      {who: 'teacher', text: '과학의 날 운영 계획 초안도 따로 맡겨 줘.'},
+      {who: 'agent', text: '과학의 날 운영 계획 작업을 따로 맡겼습니다.'},
+      {
+        who: 'work',
+        work: '50000001',
+        text: '운영 계획을 한글 문서로 만들었습니다. 어느 부분을 어떻게 바꿀지 말씀해 주세요.'
+      }
     ]
   })
   work('50000001', '과학의 날 운영 계획', {

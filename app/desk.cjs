@@ -23,25 +23,55 @@ const aside = require('./aside.cjs')
 const float = require('./float.cjs')
 
 const ZOOMS = [0.9, 1, 1.1, 1.25, 1.5]
-const THEMES = ['inkgold', 'blue', 'oxblood', 'clay', 'aubergine']
+const THEMES = [
+  'inkgold',
+  'blue',
+  'poseidon',
+  'pinkmatcha',
+  'almondolive',
+  'softgray',
+  'tangerine',
+  'monochrome',
+  'pastel',
+  'bluebutter',
+  'spring',
+  'oxblood',
+  'aubergine'
+]
 const MODES = ['light', 'dark', 'system']
 const OVERLAY = {
   light: {
     inkgold: {color: '#fcfbf8', symbolColor: '#1c1b19'},
+    poseidon: {color: '#ffffff', symbolColor: '#142744'},
     blue: {color: '#ffffff', symbolColor: '#19232b'},
+    pinkmatcha: {color: '#ffffff', symbolColor: '#302e2b'},
+    almondolive: {color: '#fbf9f4', symbolColor: '#362724'},
+    softgray: {color: '#ffffff', symbolColor: '#161616'},
+    tangerine: {color: '#ffffff', symbolColor: '#39291f'},
+    monochrome: {color: '#ffffff', symbolColor: '#161616'},
+    pastel: {color: '#ffffff', symbolColor: '#363247'},
+    bluebutter: {color: '#ffffff', symbolColor: '#432f2e'},
+    spring: {color: '#ffffff', symbolColor: '#193525'},
     oxblood: {color: '#fcfbfa', symbolColor: '#1d1719'},
-    clay: {color: '#fcfaf6', symbolColor: '#1f1a17'},
     aubergine: {color: '#fcfbfd', symbolColor: '#1a171f'}
   },
   dark: {
     inkgold: {color: '#1a1917', symbolColor: '#f0ede6'},
+    poseidon: {color: '#0d1729', symbolColor: '#eff5ff'},
     blue: {color: '#1a242c', symbolColor: '#eef4f8'},
+    pinkmatcha: {color: '#211f21', symbolColor: '#faf6f3'},
+    almondolive: {color: '#201e19', symbolColor: '#f1eee6'},
+    softgray: {color: '#141414', symbolColor: '#fafafa'},
+    tangerine: {color: '#211c19', symbolColor: '#fff7eb'},
+    monochrome: {color: '#141414', symbolColor: '#fafafa'},
+    pastel: {color: '#201f29', symbolColor: '#f7f3f8'},
+    bluebutter: {color: '#211e20', symbolColor: '#fff7e8'},
+    spring: {color: '#111e17', symbolColor: '#f0faed'},
     oxblood: {color: '#1c1518', symbolColor: '#f2eaec'},
-    clay: {color: '#1d1815', symbolColor: '#f2ece6'},
     aubergine: {color: '#1a1720', symbolColor: '#eeeaf5'}
   }
 }
-const FONTS = ['sans', 'nanumround', 'hahmlet', 'maruburi', 'gowun', 'notoserif', 'songmyung']
+const FONTS = ['sans', 'elice', 'nanumround', 'hahmlet', 'maruburi', 'gowun', 'notoserif', 'songmyung']
 // close: 창을 닫을 때 'tray'(켜 둠)나 'quit'(끝냄). ''이면 아직 고르지 않았다.
 // 다른 프로그램을 쓰다가 아테나를 부르는 단축키의 처음 값. 설정에서 바꾼다
 const KEYS = {summon: 'Control+Alt+A', quick: 'Control+Alt+Space'}
@@ -727,6 +757,7 @@ module.exports = {
       Object.assign(prefs, {share: false, told: true})
       write('설정.json', prefs)
     })
+    if (kept?.theme === 'clay') kept.theme = 'inkgold' // 없앤 테마
     for (const [name, value] of Object.entries(kept || {}))
       if (Object.hasOwn(VALID, name) && VALID[name](value)) prefs[name] = value
     // 앞에 켰던 판과 다르면 새 판으로 바뀐 것이다. 처음 깐 것은 알리지 않는다.

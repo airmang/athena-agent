@@ -6,10 +6,10 @@
 body:has(> #work > #remote:not([hidden])) { & #side, & #side + .grip { visibility: hidden; } & #form { display: none; } & #top { grid-column: 1 / 3; } & #top > [data-side=history] { visibility: hidden; } }
 body:has(> #work > #remote:not([hidden])):not(:has(> .room[open])) #work { grid-column: 1 / 3; }
 .board:not(.result) #work:has(> #remote:not([hidden])) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-#remote { position: relative; display: grid; grid-template-columns: min(var(--air, 264px), 45%) minmax(0, 1fr); gap: 0 32px; min-height: 0; padding: 0 0 12px; }
+#remote { position: relative; display: grid; grid-template-columns: min(var(--air, 264px), max(45%, 100% - 320px)) minmax(0, 1fr); gap: 0 32px; min-height: 0; padding: 0 0 12px; }
 #remote[hidden] { display: none; }
 /* 문서가 있으면 대화 목록은 접고 문서 칸을 옆에 편다. "대화 목록"을 누르면 대화 자리에 목록이 온다 */
-.far.result #work { grid-template: minmax(0, 1fr) / min(var(--talk, 400px), 50%) minmax(0, 1fr); } .far.result #paper { grid-area: 1 / 2; }
+.far.result #work { grid-template: minmax(0, 1fr) / min(var(--talk, 400px), max(50%, 100% - 320px)) minmax(0, 1fr); } .far.result #paper { grid-area: 1 / 2; }
 .far.result #remote { grid-template-columns: minmax(0, 1fr); } .far.result #remote:not(.listing) > aside, .far.result #remote.listing > .chat { display: none; } .far.result #remote > aside { padding-right: 0; border-right: 0; }
 body:not(.far.result) #remote:not(.folded) #airlists { display: none; }
 #remote > .grip { grid-area: 1 / 2; inset: 0 auto 0 -38px; } .far.result #remote > .grip { display: none; }

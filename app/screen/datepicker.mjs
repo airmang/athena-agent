@@ -234,4 +234,214 @@ export function start() {
   window.addEventListener('resize', () => {
     if (!pop.hidden) place()
   })
+
+  // <input type="time">도 앱의 글씨체와 색을 쓰는 시간 선택 팝업으로 통일한다.
+  const tpop = document.createElement('div')
+  tpop.className = 'time-pop'
+  tpop.setAttribute('role', 'dialog')
+  tpop.setAttribute('aria-label', '시각 선택')
+  tpop.hidden = true
+  let ttarget = null
+  let curAmPm = 'am'
+  let curHour12 = 9
+  let curMin = 0
+
+  const parseTime = value => {
+    const m = /^(\d{2}):(\d{2})$/.exec(value || '')
+    if (!m) return null
+    const h = Number(m[1])
+    const min = Number(m[2])
+    return h >= 0 && h <= 23 && min >= 0 && min <= 59 ? [h, min] : null
+  }
+  const to24 = (ampm, h12) => (ampm === 'pm' ? (h12 === 12 ? 12 : h12 + 12) : h12 === 12 ? 0 : h12)
+  const closeTime = (refocus = false) => {
+    if (tpop.hidden) return
+    const prev = ttarget
+    tpop.hidden = true
+    tpop.remove()
+    ttarget = null
+    if (refocus && prev?.isConnected) prev.focus()
+  }
+  const placeTime = () => {
+    if (!ttarget) return
+    const rect = ttarget.getBoundingClientRect()
+    const width = tpop.offsetWidth
+    const height = tpop.offsetHeight
+    const left = Math.max(8, Math.min(rect.right - width, innerWidth - width - 8))
+    const below = rect.bottom + 6
+    const top = below + height <= innerHeight - 8 ? below : Math.max(8, rect.top - height - 6)
+    tpop.style.left = `${left}px`
+    tpop.style.top = `${top}px`
+  }
+  const emitTime = (value, done = false) => {
+    if (!ttarget) return
+    ttarget.value = value
+    ttarget.dispatchEvent(new Event('input', {bubbles: true}))
+    ttarget.dispatchEvent(new Event('change', {bubbles: true}))
+    if (done) closeTime(true)
+  }
+  const renderTime = () => {
+    const ampmBar = document.createElement('div')
+    ampmBar.className = 'tp-ampm'
+    for (const [key, label] of [
+      ['am', '오전'],
+      ['pm', '오후']
+    ]) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.textContent = label
+      b.setAttribute('aria-pressed', String(curAmPm === key))
+      b.onclick = () => {
+        curAmPm = key
+        emitTime(`${pad2(to24(curAmPm, curHour12))}:${pad2(curMin)}`)
+        renderTime()
+      }
+      ampmBar.append(b)
+    }
+
+    const cols = document.createElement('div')
+    cols.className = 'tp-cols'
+
+    const hCol = document.createElement('div')
+    hCol.className = 'tp-col'
+    const hHead = document.createElement('span')
+    hHead.textContent = '시'
+    hCol.append(hHead)
+    for (const h12 of [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.textContent = `${h12}시`
+      if (h12 === curHour12) b.classList.add('is-selected')
+      b.onclick = () => {
+        curHour12 = h12
+        emitTime(`${pad2(to24(curAmPm, curHour12))}:${pad2(curMin)}`)
+        renderTime()
+      }
+      hCol.append(b)
+    }
+
+    const mCol = document.createElement('div')
+    mCol.className = 'tp-col'
+    const mHead = document.createElement('span')
+    mHead.textContent = '분'
+    mCol.append(mHead)
+    const mins = Array.from({length: 12}, (_, i) => i * 5)
+    if (!mins.includes(curMin)) {
+      mins.push(curMin)
+      mins.sort((a, b) => a - b)
+    }
+    for (const m of mins) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.textContent = `${pad2(m)}분`
+      if (m === curMin) b.classList.add('is-selected')
+      b.onclick = () => {
+        curMin = m
+        emitTime(`${pad2(to24(curAmPm, curHour12))}:${pad2(curMin)}`, true)
+      }
+      mCol.append(b)
+    }
+    cols.append(hCol, mCol)
+
+    const foot = document.createElement('div')
+    foot.className = 'tp-foot'
+    const clearBtn = document.createElement('button')
+    clearBtn.type = 'button'
+    clearBtn.textContent = '삭제'
+    clearBtn.onclick = () => emitTime('', true)
+    const nowBtn = document.createElement('button')
+    nowBtn.type = 'button'
+    nowBtn.textContent = '지금'
+    nowBtn.onclick = () => {
+      const now = new Date()
+      emitTime(`${pad2(now.getHours())}:${pad2(now.getMinutes())}`, true)
+    }
+    foot.append(clearBtn, nowBtn)
+
+    // 다시 그려도 글쇠로 고르던 줄에 초점을 둔다
+    const line = ['.tp-ampm', '.tp-col', '.tp-col + .tp-col'].findLast(s =>
+      tpop.querySelector(s)?.contains(document.activeElement)
+    )
+    tpop.replaceChildren(ampmBar, cols, foot)
+    if (line) tpop.querySelector(`${line} :is(.is-selected, [aria-pressed=true])`)?.focus()
+    placeTime()
+    hCol.querySelector('.is-selected')?.scrollIntoView({block: 'center'})
+    mCol.querySelector('.is-selected')?.scrollIntoView({block: 'center'})
+  }
+  const readTime = ([h24, m]) => {
+    curAmPm = h24 >= 12 ? 'pm' : 'am'
+    curHour12 = h24 % 12 || 12
+    curMin = m
+  }
+  const openTime = input => {
+    if (ttarget === input && !tpop.hidden) return closeTime()
+    close()
+    ttarget = input
+    readTime(parseTime(input.value) || [new Date().getHours(), Math.floor(new Date().getMinutes() / 5) * 5])
+    const host = input.closest('dialog[open], [popover]:popover-open') || document.body
+    host.append(tpop)
+    tpop.hidden = false
+    renderTime()
+  }
+
+  document.addEventListener(
+    'click',
+    event => {
+      const input = event.target.closest('input[type="time"]')
+      if (!input || input.disabled || input.readOnly) return
+      if (event.detail > 0) {
+        event.preventDefault()
+        openTime(input)
+      }
+    },
+    true
+  )
+  // 열어 둔 채 글쇠로 고친 시각을 창에도 맞춘다
+  document.addEventListener('input', event => {
+    const typed = !tpop.hidden && event.target === ttarget && parseTime(ttarget.value)
+    if (!typed) return
+    readTime(typed)
+    renderTime()
+  })
+  // 글쇠로 다른 칸에 가면 닫는다
+  document.addEventListener('focusin', event => {
+    if (!tpop.hidden && event.target !== ttarget && !tpop.contains(event.target)) closeTime()
+  })
+  document.addEventListener(
+    'keydown',
+    event => {
+      if (event.key === 'Escape' && !event.isComposing && !tpop.hidden) {
+        event.preventDefault()
+        event.stopPropagation()
+        closeTime(true)
+        return
+      }
+      const asked = event.key === ' ' || (event.altKey && event.key === 'ArrowDown')
+      if (asked && !event.isComposing && document.activeElement?.matches('input[type="time"]')) {
+        event.preventDefault()
+        openTime(document.activeElement)
+        tpop.querySelector('.tp-col .is-selected')?.focus()
+      }
+    },
+    true
+  )
+  document.addEventListener(
+    'pointerdown',
+    event => {
+      if (tpop.hidden) return
+      if (tpop.contains(event.target) || event.target === ttarget) return
+      closeTime()
+    },
+    true
+  )
+  document.addEventListener(
+    'scroll',
+    event => {
+      if (!tpop.hidden && !tpop.contains(event.target)) closeTime()
+    },
+    true
+  )
+  window.addEventListener('resize', () => {
+    if (!tpop.hidden) placeTime()
+  })
 }

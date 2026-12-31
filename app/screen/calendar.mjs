@@ -6,18 +6,106 @@ import {when, call, quiet} from './base.mjs'
 import {roomRow, enter} from './agents.mjs'
 import {loadBoard, pad} from './board.mjs'
 
+let bellPicker = null
+let bellFor = null
+const pad2 = n => String(n).padStart(2, '0')
+const closeBellPicker = (refocus = false) => {
+  if (refocus) bellFor?.btn.focus()
+  if (bellPicker) bellPicker.hidden = true
+  if (bellFor) bellFor.btn.setAttribute('aria-expanded', 'false')
+  bellFor = null
+}
+function openBellPicker(input, btn, byKey) {
+  const box = $('bells')
+  if (bellFor?.input === input && bellPicker && !bellPicker.hidden) return closeBellPicker()
+  if (!bellPicker) {
+    bellPicker = el('div', '', {className: 'bell-picker', role: 'dialog', ariaLabel: '시각 선택', hidden: true})
+    box.append(bellPicker)
+  }
+  closeBellPicker()
+  bellFor = {input, btn}
+  btn.setAttribute('aria-expanded', 'true')
+  let [curH, curM] = (input.value || '08:50').split(':')
+  // 빈 칸이면 고른 것으로 보이는 시각에서 바꾼다
+  const setTime = (h = curH, m = curM) => {
+    ;[curH, curM] = [h, m]
+    input.value = `${h}:${m}`
+    input.dispatchEvent(new Event('input', {bubbles: true}))
+  }
+  const hourCol = el('div', '', {className: 'bell-col'})
+  hourCol.append(el('b', '시'))
+  const hours = [
+    ...Array.from({length: 16}, (_, i) => pad2(i + 7)),
+    ...Array.from({length: 7}, (_, i) => pad2(i)),
+    '23'
+  ]
+  for (const h of hours) {
+    const b = el('button', `${h}시`, {
+      type: 'button',
+      onclick: () => {
+        setTime(h)
+        for (const x of hourCol.querySelectorAll('button')) x.setAttribute('aria-selected', String(x === b))
+      }
+    })
+    b.setAttribute('aria-selected', String(h === curH))
+    hourCol.append(b)
+  }
+  const minCol = el('div', '', {className: 'bell-col'})
+  minCol.append(el('b', '분'))
+  const mins = Array.from({length: 12}, (_, i) => pad2(i * 5))
+  if (curM && !mins.includes(curM)) (mins.push(curM), mins.sort())
+  for (const m of mins) {
+    const b = el('button', `${m}분`, {
+      type: 'button',
+      onclick: () => {
+        setTime(undefined, m)
+        closeBellPicker(true)
+      }
+    })
+    b.setAttribute('aria-selected', String(m === curM))
+    minCol.append(b)
+  }
+  bellPicker.replaceChildren(hourCol, minCol)
+  bellPicker.hidden = false
+  const r = btn.getBoundingClientRect()
+  const w = bellPicker.offsetWidth || 152
+  const h = bellPicker.offsetHeight || 224
+  const left = Math.max(12, Math.min(window.innerWidth - w - 12, r.right - w))
+  const top = r.bottom + 6 + h > window.innerHeight - 12 ? Math.max(12, r.top - h - 6) : r.bottom + 6
+  bellPicker.style.left = `${left}px`
+  bellPicker.style.top = `${top}px`
+  if (byKey) hourCol.querySelector('[aria-selected=true]').focus()
+  hourCol.querySelector('[aria-selected=true]')?.scrollIntoView({block: 'center'})
+  minCol.querySelector('[aria-selected=true]')?.scrollIntoView({block: 'center'})
+}
+
 // 교시 시각. 받아 둔 시간표의 교시 수만큼 칸을 보인다.
 export function drawBells() {
   const box = $('bells')
+  closeBellPicker()
   const {starts} = bellsOf(ui.desk?.bells)
   const length = lessonLength(ui.desk?.bells, ui.desk?.year?.school)
   const most = Math.max(7, ...(ui.desk?.clock?.weeks || []).map(w => w.periods || 0))
   box.querySelector('.list').replaceChildren(
     ...Array.from({length: Math.min(8, most)}, (_, k) => {
       const label = el('label', `${k + 1}교시`)
+      const wrap = el('span', '', {className: 'bell-time'})
       const input = el('input', '', {type: 'time', value: starts[k] || ''})
       if (starts.some(Boolean)) input.dataset.own = starts[k] ? '' : 'blank'
-      label.append(input)
+      const clockBtn = el('button', '시각 고르기', {
+        type: 'button',
+        className: 'bell-clock',
+        title: '시각 고르기',
+        ariaLabel: `${k + 1}교시 시각 고르기`,
+        ariaExpanded: 'false',
+        onclick: event => {
+          event.preventDefault()
+          event.stopPropagation()
+          openBellPicker(input, clockBtn, event.detail === 0)
+        }
+      })
+      wrap.append(input, clockBtn)
+      label.append(wrap)
       return label
     })
   )
@@ -250,7 +338,25 @@ export function start() {
       if (cells[k].value !== value) cells[k].value = value
     })
   }
-  $('bells').querySelector('.shut').onclick = () => $('bells').close()
+  $('bells').querySelector('.shut').onclick = () => {
+    closeBellPicker()
+    $('bells').close()
+  }
+  $('bells').addEventListener('close', () => closeBellPicker())
+  // Esc는 고르는 창만 닫고 적던 시각은 남긴다. 글쇠로 다른 칸에 가도 닫는다
+  $('bells').addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.isComposing || !bellFor) return
+    event.preventDefault()
+    event.stopPropagation()
+    closeBellPicker(true)
+  })
+  $('bells').addEventListener('focusin', event => {
+    if (bellFor && event.target !== bellFor.btn && !bellPicker.contains(event.target)) closeBellPicker()
+  })
+  $('bells').addEventListener('pointerdown', event => {
+    if (bellPicker && !bellPicker.hidden && !bellPicker.contains(event.target) && !event.target.closest('.bell-clock'))
+      closeBellPicker()
+  })
   $('bells').querySelector('form').onsubmit = event => {
     event.preventDefault()
     const list = [...$('bells').querySelectorAll('input')].map(input => input.value)

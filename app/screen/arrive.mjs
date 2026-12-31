@@ -193,7 +193,7 @@ async function renew() {
 let renewing = 0
 let soon = 0
 // 영역 사이 경계. 정한 넓이는 이 PC에 기억한다. 보이는 넓이는 창에 맞춰 style.css가 더 줄인다.
-const grips = {side: [200, 480], talk: [240, 560], list: [240, 560], air: [200, 480], board: [280, 760]}
+const grips = {side: [160, 1400], talk: [200, 2400], list: [200, 2400], air: [160, 1400], board: [200, 2400]}
 function setWidth(name, value) {
   const [min, max] = grips[name]
   const width = value != null && Math.round(Math.min(max, Math.max(min, value)))

@@ -77,7 +77,21 @@ const PREFS = {
   mode: ['화면 밝기', {light: '밝게', dark: '어둡게', system: '시스템 설정 따르기'}],
   theme: [
     '색 테마',
-    {inkgold: '먹과 금', blue: '청색', oxblood: '옥스블러드', clay: '아테네 토기', aubergine: '깊은 자색'}
+    {
+      inkgold: '아테나',
+      blue: '에게해',
+      poseidon: '포세이돈',
+      pinkmatcha: '장미 정원',
+      almondolive: '올리브 숲',
+      softgray: '대리석',
+      tangerine: '아폴론의 햇살',
+      monochrome: '흑요석',
+      pastel: '이리스의 무지개',
+      bluebutter: '산토리니',
+      spring: '페르세포네의 봄',
+      oxblood: '석류',
+      aubergine: '자수정'
+    }
   ],
   font: [
     '글씨체',
@@ -88,7 +102,8 @@ const PREFS = {
       gowun: '고운 바탕',
       notoserif: '본명조',
       songmyung: '송명',
-      sans: 'Pretendard'
+      sans: 'Pretendard',
+      elice: '엘리스 디지털 배움체'
     }
   ],
   zoom: ['글자 크기', {0.9: '90%', 1: '100%', 1.1: '110%', 1.25: '125%', 1.5: '150%'}],
@@ -1146,7 +1161,7 @@ const ITEMS = {
   },
   아바타: {
     nameless: true,
-    how: 'seat(자리)와 name(부를 이름, 12자까지, 비우면 처음 이름). 교사가 둔 에이전트는 이름이 하나라 에이전트의 이름이 바뀌고 비울 수 없다. 기본 캐릭터로 바꾸려면 seat와 look(투구, 부엉이, 올리브, 세 방울, 넣어 둔 그림으로 돌아가려면 내 그림). 넣은 그림을 지우려면 seat와 clear: true. 새 그림과 사람 이름은 교사가 넣어야 하니 화면 열기의 looks로 연다.',
+    how: 'seat(자리)와 name(부를 이름, 12자까지, 비우면 처음 이름). 교사가 둔 에이전트는 이름이 하나라 에이전트의 이름이 바뀌고 비울 수 없다. 기본 캐릭터로 바꾸려면 seat와 look(투구, 부엉이, 올리브, 세 방울, 마시멜로, 아테나, 식빵, 제우스, 차우차우, 버터, 펭귄. 넣어 둔 그림으로 돌아가려면 내 그림). 넣은 그림을 지우려면 seat와 clear: true. 새 그림과 사람 이름은 교사가 넣어야 하니 화면 열기의 looks로 연다.',
     read: works =>
       app(works)
         .faces.list()

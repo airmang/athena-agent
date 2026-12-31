@@ -7,6 +7,15 @@
 <title>아테나 교무수첩</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="pad.css">
+<link rel="stylesheet" href="themes/poseidon.css">
+<link rel="stylesheet" href="themes/pinkmatcha.css">
+<link rel="stylesheet" href="themes/almondolive.css">
+<link rel="stylesheet" href="themes/softgray.css">
+<link rel="stylesheet" href="themes/tangerine.css">
+<link rel="stylesheet" href="themes/monochrome.css">
+<link rel="stylesheet" href="themes/pastel.css">
+<link rel="stylesheet" href="themes/bluebutter.css">
+<link rel="stylesheet" href="themes/spring.css">
 <style>
 body { display: flex; flex-direction: column; padding: 10px 14px 12px; }
 #padhead { gap: 4px 14px; margin-bottom: 10px; } #padhead > :nth-child(2) { margin-left: auto; }
@@ -15,7 +24,7 @@ body { display: flex; flex-direction: column; padding: 10px 14px 12px; }
 #pad .add { flex: none; flex-wrap: wrap; padding: 4px 6px 4px 11px; } #pad .add > textarea { flex-basis: 60%; } #pad .add button { padding: 0 11px; }
 #pad .list { flex: 1; min-height: 0; margin: 0; overflow: auto; } #pad .list h2 { margin-top: 14px; }
 #pad .duty { grid-template-columns: auto minmax(0, 1fr); min-height: 38px; padding: 5px 2px; gap: 0 10px; } #pad .duty > span { font-size: 14px; overflow-wrap: anywhere; } #pad .duty > small { grid-area: 2 / 2; font-size: 12.5px; }
-#pad .memo > p { cursor: auto; user-select: text; }
+#pad .memo > p { cursor: auto; user-select: text; } :root #pad .memos .list { columns: auto; margin: 10px 0 0; } :root #pad .memo { min-height: 0; }
 #said { display: flex; gap: 12px; flex: none; margin: 8px 0 0; color: var(--soft); font-size: 13px; } #said:empty { display: none; } #said.fail { color: var(--fail); } #said button { min-height: 0; padding: 0; border: 0; text-decoration: underline; text-underline-offset: .3em; }
 </style>
 </head>
@@ -23,7 +32,7 @@ body { display: flex; flex-direction: column; padding: 10px 14px 12px; }
 <div id="padhead"><nav id="padtabs" aria-label="교무수첩"><button id="term" type="button">할 일</button><button id="memos" type="button">메모</button></nav><button id="pin" type="button" title="다른 창을 눌러도 가려지지 않게 둡니다">항상 위</button><button id="large" type="button" title="고치거나 맡기려면 큰 창에서 엽니다">큰 창에서 열기</button></div>
 <main id="pad">
   <div class="duties"><form class="add"><textarea id="duty" rows="1" aria-label="할 일" placeholder="+ 할 일" title="금요일까지처럼 적으면 마감으로 알아듣습니다" required></textarea><button class="until" type="button" title="마감으로 보지 않고 글에 남기기" hidden></button><button>적기</button></form><div class="list"></div></div>
-  <div class="memos" hidden><form class="add"><textarea id="memo" rows="1" aria-label="메모" placeholder="+ 메모 (Ctrl+Enter로 적기)" required></textarea><button>적기</button></form><div class="list"></div></div>
+  <div class="memos" hidden><form class="add"><textarea id="memo" rows="1" aria-label="메모" placeholder="+ 메모 (Enter로 적기, 줄바꿈: Shift+Enter)" required></textarea><button>적기</button></form><div class="list"></div></div>
 </main>
 <p id="said" role="status"></p>
 <script type="module" src="float.mjs"></script>

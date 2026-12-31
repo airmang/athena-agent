@@ -158,16 +158,28 @@ function drawTimetable() {
 export function lessonCell(week, d, n, period, weeks = clock.weeks) {
   // weeks: 옮겨 간 자리를 찾을 받아 둔 모든 주
   const lesson = week.lessons.find(l => l.day === n + 1 && l.period === period)
-  const cell = el('td', lesson?.subject, {className: dayKey(d) === dayKey(new Date()) ? 'today' : ''})
-  if (lesson) cell.append(el('small', lesson.class))
+  const cell = el('td', '', {className: dayKey(d) === dayKey(new Date()) ? 'today' : ''})
+  if (lesson) {
+    cell.append(el('span', lesson.subject, {className: 'lesson-name'}), el('small', lesson.class))
+  }
   if (lesson?.gone) {
     const to = movedTo(d, lesson, weeks)
     cell.classList.add('gone')
-    cell.append(el('small', to ? `${to[0]}월 ${to[1]}일 ${to[2]}교시로` : '빠짐'))
+    cell.append(
+      el('small', to ? `→ ${to[0]}/${to[1]} ${to[2]}교시` : '빠짐', {
+        className: 'lesson-note',
+        title: to ? `${to[0]}월 ${to[1]}일 ${to[2]}교시로 이동` : '수업 빠짐'
+      })
+    )
   }
   if (lesson?.from) {
     cell.classList.add('moved')
-    cell.append(el('small', `${lesson.from[0]}월 ${lesson.from[1]}일 ${lesson.from[2]}교시에서`))
+    cell.append(
+      el('small', `← ${lesson.from[0]}/${lesson.from[1]} ${lesson.from[2]}교시`, {
+        className: 'lesson-note',
+        title: `${lesson.from[0]}월 ${lesson.from[1]}일 ${lesson.from[2]}교시에서 이동`
+      })
+    )
   }
   if (!lesson && period > week.hours[n]) cell.classList.add('closed')
   return cell

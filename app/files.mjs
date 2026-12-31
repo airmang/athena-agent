@@ -698,20 +698,34 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
                 : [])
             ]
         : []),
-      ...(one && f.dir ? [button('들어가기', () => enter(f))] : []),
-      ...(one && !f.dir && f.kind ? [button('열기', () => enter(f), {title: '기본 프로그램으로 엽니다'})] : []),
+      ...(one && f.dir
+        ? [button('들어가기', () => enter(f), {className: 'act-icon act-enter', title: '폴더 열기'})]
+        : []),
+      ...(one && !f.dir && f.kind
+        ? [button('열기', () => enter(f), {className: 'act-icon act-open', title: '기본 프로그램으로 열기'})]
+        : []),
       ...(one && f.path !== MADE && !f.gone
-        ? [button('탐색기에서 보기', () => quiet(call('fileShow', {path: f.path})))]
+        ? [
+            button('탐색기에서 보기', () => quiet(call('fileShow', {path: f.path})), {
+              className: 'act-icon act-show',
+              title: '탐색기에서 보기'
+            })
+          ]
         : []),
       ...(one && f.made?.saved
         ? [
             button('저장한 곳 열기', () => quiet(call('savedAt', {id: f.made.id, name: f.made.name})), {
-              title: '"다른 곳에 저장"으로 둔 파일을 탐색기에서 봅니다'
+              className: 'act-icon act-saved',
+              title: '저장한 곳 탐색기에서 보기'
             })
           ]
         : []),
-      ...(one && mine ? [button('이름 바꾸기', rename, {title: 'F2'})] : []),
-      ...(f && mine ? [button('휴지통으로', trash, {title: 'Delete'})] : []),
+      ...(one && mine
+        ? [button('이름 바꾸기', rename, {className: 'act-icon act-rename', title: '이름 바꾸기 (F2)'})]
+        : []),
+      ...(f && mine
+        ? [button('휴지통으로', trash, {className: 'act-icon act-trash', title: '휴지통으로 (Delete)'})]
+        : []),
       ...(one && f.root && f.path !== MADE
         ? [
             button(
@@ -724,7 +738,7 @@ export function filing({call, quiet, el, notice, ask, open, here, put, frame, pa
                     return load(true)
                   })
                 ),
-              {title: '폴더와 파일은 그대로 남습니다'}
+              {className: 'act-icon act-drop', title: '이 목록에서 빼기 (폴더와 파일은 그대로 남습니다)'}
             )
           ]
         : [])

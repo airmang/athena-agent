@@ -123,6 +123,43 @@ function finish(d, event) {
     })
   )
 }
+// 오늘과 내일 바뀐 수업. 시간표 위에 접을 수 있게 두고, 접어 두면 다음에도 접힌 채 수만 보인다. 바뀐 것이 없으면 자리도
+// 없다. 맡기기는 바뀐 것을 입력칸에 적어만 둔다.
+function movesBox(weeks, days, now, iconLink) {
+  const near = [0, 1].map(k => {
+    const d = new Date(now)
+    d.setDate(d.getDate() + k)
+    return [d.getMonth() + 1, d.getDate()].join()
+  })
+  const rows = []
+  for (const week of weeks)
+    for (const l of week.lessons.filter(l => l.gone || l.from)) {
+      const d = new Date(`${week.monday}T00:00`)
+      d.setDate(d.getDate() + l.day - 1)
+      const n = days(dayKey(d))
+      const to = l.gone && movedTo(d, l, weeks)
+      // 오늘이나 내일로 옮겨 간 수업은 옮겨 온 쪽에서 한 번만 보인다
+      if (n < 0 || n > 1 || (to && near.includes(to.slice(0, 2).join()))) continue
+      const what = `${['오늘', '내일'][n]} ${l.period}교시 ${l.class} ${l.subject}`.trim()
+      const how = to
+        ? `${to[0]}월 ${to[1]}일 ${to[2]}교시로 옮겨 감`
+        : l.gone
+          ? '빠짐'
+          : `${l.from[0]}월 ${l.from[1]}일 ${l.from[2]}교시에서 옮겨 옴`
+      const button = iconLink('맡기기', 'icon-hand', () => handOver({text: `${what} 수업 ${how}.`}), '일 시작하기')
+      button.ariaLabel = `${what} 맡기기`
+      const row = el('div')
+      row.append(el('b', what), el('small', how), button)
+      rows.push(row)
+    }
+  if (!rows.length) return []
+  const box = el('details', '', {className: 'moves', open: !localStorage.getItem('movesShut')})
+  const top = el('summary', `오늘·내일 바뀐 수업 ${rows.length}개`)
+  top.dataset.at = 'moves'
+  box.append(top, ...rows)
+  box.ontoggle = () => localStorage.setItem('movesShut', box.open ? '' : '1')
+  return [box]
+}
 export function drawBoard() {
   const box = $('board')
   const now = new Date()
@@ -190,7 +227,8 @@ export function drawBoard() {
   const weekend = new Date(monday)
   weekend.setDate(weekend.getDate() + 5)
   title.classList.toggle('far', Boolean(at.timed && at.next && !(week?.known && at.next.day < dayKey(weekend))))
-  const weekBox = [head]
+  const days = key => Math.round((new Date(`${key}T00:00`) - new Date(now).setHours(0, 0, 0, 0)) / 864e5)
+  const weekBox = [head, ...(ready ? movesBox(clock.weeks, days, now, iconLink) : [])]
   if (week?.known) {
     const dates = [0, 1, 2, 3, 4].map(n => {
       const d = new Date(monday)
@@ -282,7 +320,6 @@ export function drawBoard() {
   )
   // 챙길 것: 선생님을 기다리는 것은 그 일로, 마감이 사흘 안인 맡은 일은 맡기기로, 오늘 예약한 일은 결과로 잇는다.
   const care = []
-  const days = key => Math.round((new Date(`${key}T00:00`) - new Date(now).setHours(0, 0, 0, 0)) / 864e5)
   const dues = pick => {
     for (const d of (ui.desk?.duties || [])
       .filter(d => !d.done && d.due && (days(d.due) <= 3 || d.due <= wrap.until) && pick(d))
@@ -294,7 +331,7 @@ export function drawBoard() {
           d.text,
           `할 일 · ${dateText(d.due)}`,
           [
-            link('끝냄', event => finish(d, event)),
+            iconLink('완료', 'icon-check', event => finish(d, event), '완료 처리'),
             iconLink('맡기기', 'icon-hand', () => handOver(d), '일 시작하기'),
             ...wrap.acts(d)
           ],
@@ -312,12 +349,17 @@ export function drawBoard() {
           '할 일 대기',
           nameIn(w),
           todo,
-          link('열어 보기', () => {
-            if (w.id === MAIN) {
-              lookIn('waits')
-              draw()
-            } else choose(w.id)
-          }),
+          iconLink(
+            '열기',
+            'icon-open',
+            () => {
+              if (w.id === MAIN) {
+                lookIn('waits')
+                draw()
+              } else choose(w.id)
+            },
+            '열기'
+          ),
           Boolean(h.failed)
         )
       )
@@ -335,41 +377,11 @@ export function drawBoard() {
         '새 답',
         nameIn(w),
         day(w.updated),
-        link('열어 보기', () => choose(w.id)),
+        iconLink('열기', 'icon-open', () => choose(w.id), '열기'),
         w.state === 'failed'
       )
     )
   }
-  // 오늘과 내일 바뀐 수업. 맡기기는 바뀐 것을 입력칸에 적어만 둔다.
-  const near = [0, 1].map(k => {
-    const d = new Date(now)
-    d.setDate(d.getDate() + k)
-    return [d.getMonth() + 1, d.getDate()].join()
-  })
-  if (ready)
-    for (const week of clock.weeks)
-      for (const l of week.lessons.filter(l => l.gone || l.from)) {
-        const d = new Date(`${week.monday}T00:00`)
-        d.setDate(d.getDate() + l.day - 1)
-        const n = days(dayKey(d))
-        const to = l.gone && movedTo(d, l, clock.weeks)
-        // 오늘이나 내일로 옮겨 간 수업은 옮겨 온 쪽에서 한 번만 보인다
-        if (n < 0 || n > 1 || (to && near.includes(to.slice(0, 2).join()))) continue
-        const what = `${['오늘', '내일'][n]} ${l.period}교시 ${l.class} ${l.subject}`.trim()
-        const how = to
-          ? `${to[0]}월 ${to[1]}일 ${to[2]}교시로 옮겨 감`
-          : l.gone
-            ? '빠짐'
-            : `${l.from[0]}월 ${l.from[1]}일 ${l.from[2]}교시에서 옮겨 옴`
-        care.push(
-          row(
-            '바뀐 수업',
-            what,
-            how,
-            iconLink('맡기기', 'icon-hand', () => handOver({text: `${what} 수업 ${how}.`}), '일 시작하기')
-          )
-        )
-      }
   dues(d => days(d.due) > 0)
   const later = (ui.desk?.duties || []).filter(
     d => !d.done && d.due && days(d.due) > 3 && !(d.due <= wrap.until)
@@ -395,7 +407,7 @@ export function drawBoard() {
         '이어서 하기',
         last.title,
         `${day(last.updated)} 마지막으로 본 일`,
-        link('열기', () => choose(last.id))
+        iconLink('열기', 'icon-open', () => choose(last.id), '열기')
       )
     )
   const careList = el('div')
@@ -478,7 +490,8 @@ export function drawBoard() {
   // 급한 것이 첫 화면에 들게 챙길 것을 일정 앞에 둔다. 마감을 적는 동안에는 글자를 놓치지 않게 다시 그리지 않는다
   if (!dueForm.contains(document.activeElement))
     aside.replaceChildren(...cares, ...yearly, ...(past.length ? [pastHead, pastBox] : []))
-  if (focused) [...box.querySelectorAll('button')].find(b => b.dataset.at === focused)?.focus()
+  if (focused)
+    [...box.querySelectorAll('button, summary')].find(b => b.dataset.at === focused)?.focus({preventScroll: true})
 }
 // 켜 둔 동안 30초마다 다시 그린다. 날이 바뀌면 왼쪽 목록과 열어 둔 시간표, 학사일정도 오늘에 맞춘다. 날이
 // 바뀌었거나 5분이 지났으면 시간표와 일정을 새로 읽는다(알리미가 시간표를 새로 받았을 수 있다).

@@ -883,33 +883,50 @@ class School {
     const file = path.join(this.data, '업무분장.txt')
     return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
   }
-  // from은 대화로 적은 일의 번호로, 맡은 일의 from과 같게 쓴다. 파일에는 그 번호 아래에, 그 대화가 적기 전부터 있던
-  // 줄을 적어 둔다. 그 줄에는 from이 없다. 교사가 화면에서 고치면 파일은 그대로 둔다.
-  chargeRows() {
+  // 누가 적었는지. from은 대화로 적은 일들의 번호(맡은 일의 from과 같다), lines는 줄마다 적은 일이고 교사가 적은 줄은 ''이다.
+  // 앞서 적은 일은 모두 지울 때까지 남긴다. 교사가 고치던 옛 글을 뒤늦게 저장해도 켠 일에서 온 것일 수 있음을 알아야 한다.
+  chargeFrom() {
     const file = path.join(this.data, '업무분장 적은 일.txt')
-    const [from, ...own] = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n') : ['']
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
+  }
+  // 앞 판은 첫 줄에 적은 일 하나를, 그 아래에 교사가 적은 줄을 두었다
+  #chargeMarks() {
+    const kept = this.chargeFrom()
+    if (kept.startsWith('{')) return JSON.parse(kept)
+    const [from, ...own] = kept.split('\n')
+    return {from: from ? [from] : [], lines: own.map(text => [text, ''])}
+  }
+  // 적은 일을 모르는 줄은 교사가 화면에서 고친 것일 수 있어, 적은 일 모두의 것으로 본다
+  chargeRows() {
+    const {from, lines} = this.#chargeMarks()
+    const known = new Map(lines)
     return this.charge()
       .split('\n')
       .filter(line => line.trim())
-      .map(text => ({text, from: own.includes(text) ? '' : from}))
+      .map(text => ({text, from: known.get(text) ?? (from.length ? from : '')}))
   }
+  // from이 없으면(undefined) 교사가 화면에서 적은 것이라 누가 적었는지는 그대로 둔다
   keepCharge(text, from) {
     const file = path.join(this.data, '업무분장.txt')
+    const marks = path.join(this.data, '업무분장 적은 일.txt')
     const clean = String(text).replace(/\r\n?/g, '\n').trim()
     if (clean.length > 4000) throw new WorkError('업무분장은 4,000자까지 적을 수 있습니다.')
     // 글보다 먼저 적는다
-    if (from)
-      keep(
-        path.join(this.data, '업무분장 적은 일.txt'),
-        [
-          from,
-          ...this.chargeRows()
-            .filter(row => !row.from)
-            .map(row => row.text)
-        ].join('\n')
-      )
+    if (from !== undefined) {
+      const lines = new Map(this.chargeRows().map(row => [row.text, row.from]))
+      for (const line of clean.split('\n')) if (line.trim() && !lines.has(line)) lines.set(line, from)
+      const all = [...new Set([...this.#chargeMarks().from, from])].filter(Boolean)
+      if (all.length) keep(marks, JSON.stringify({from: all, lines: [...lines]}))
+    }
     keep(file, clean)
-    if (from === '' || !clean) fs.rmSync(path.join(this.data, '업무분장 적은 일.txt'), {force: true})
+    if (!clean) fs.rmSync(marks, {force: true})
+  }
+  // 업무분장을 앞의 모습으로 되돌린다. 누가 적었는지(chargeFrom)도 함께 되돌려, 보호를 켠 일에서 적은 글이 교사의 글로
+  // 바뀌지 않게 한다. 글보다 먼저 적는다
+  backCharge({text, from}) {
+    if (from) keep(path.join(this.data, '업무분장 적은 일.txt'), from)
+    this.keepCharge(text)
+    if (!from) fs.rmSync(path.join(this.data, '업무분장 적은 일.txt'), {force: true})
   }
   // 업무분장표 파일의 줄들. 교사가 고를 때까지 화면에만 보이고 저장하지 않는다.
   async readCharge(file) {

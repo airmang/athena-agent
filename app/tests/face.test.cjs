@@ -74,7 +74,14 @@ test('기본 캐릭터는 자리마다 골라 쓰고, 처음에는 아테나만 
       ['helmet', '투구', 48],
       ['owl', '부엉이', 48],
       ['olive', '올리브', 48],
-      ['drops', '세 방울', 48]
+      ['drops', '세 방울', 48],
+      ['marshmallow', '마시멜로', 48],
+      ['goddess', '아테나', 48],
+      ['bread', '식빵', 48],
+      ['zeus', '제우스', 48],
+      ['chow', '차우차우', 48],
+      ['butter', '버터', 48],
+      ['penguin', '펭귄', 48]
     ]
   )
   assert.deepEqual(
@@ -82,6 +89,24 @@ test('기본 캐릭터는 자리마다 골라 쓰고, 처음에는 아테나만 
     ['helmet', '', '', '']
   )
   assert.deepEqual(Object.keys(me().poses), ['rest', 'work', 'ask', 'done'])
+  for (const id of ['owl', 'goddess', 'bread', 'zeus', 'marshmallow', 'chow', 'butter', 'penguin']) {
+    faces.pick('docs', id)
+    const poses = at('docs').poses
+    assert.deepEqual(Object.keys(poses), ['rest', 'work', 'ask', 'done'])
+    assert.deepEqual(
+      Object.values(poses).map(p => p.n),
+      Array(4).fill(48)
+    )
+    assert.deepEqual(
+      Object.values(poses).map(p => p.ms),
+      id === 'bread'
+        ? [105, 95, 100, 85]
+        : ['marshmallow', 'goddess', 'zeus', 'chow', 'butter', 'penguin'].includes(id)
+          ? [115, 105, 110, 95]
+          : [80, 50, 65, 40]
+    )
+    assert.equal(new Set(Object.values(poses).map(p => p.src)).size, 4)
+  }
   faces.pick('docs', 'owl')
   assert.equal(at('docs').pick, 'owl')
   assert.ok(at('docs').poses.ask)
@@ -191,7 +216,8 @@ test('내장 글꼴 라이선스가 모두 공개 프로그램 고지에 담긴�
     'fonts/maruburi': 'MaruBuri',
     'fonts/gowunbatang': 'Gowun Batang',
     'fonts/notoserifkr': 'Noto Serif KR',
-    'fonts/songmyung': 'Song Myung'
+    'fonts/songmyung': 'Song Myung',
+    'fonts/elice': 'Elice Digital Baeum'
   }
   const items = gather([path.join(__dirname, '..', 'fonts')], named)
   const bare = items.filter(i => !i.texts.length)

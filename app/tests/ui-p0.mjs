@@ -318,7 +318,8 @@ try {
     document.getElementById('mypages').append(row)
     const pad = parseFloat(getComputedStyle(row).paddingLeft)
     row.remove()
-    table.innerHTML = '<tr><td class="gone">정보<small>2-3</small><small>빠짐</small></td></tr>'
+    table.innerHTML =
+      '<tr><td class="gone"><span class="lesson-name">정보</span><small>2-3</small><small class="lesson-note">빠짐</small></td></tr>'
     const struck = ['board', 'timetable'].map(id => {
       const box = document.getElementById(id)
       box.append(table)
@@ -496,16 +497,113 @@ try {
     assert.equal(seen.length, 1)
     assert.deepEqual(kept, ['교육정보부 부장\n홈페이지 관리, 정보보안', '작성 중인 할 일'])
   })
-  // 더 적던 글이 있어도 고치는 칸에는 적어 둔 것이 나온다. 섞이면 저장할 때 적어 둔 것이 사라진다
+  // 새로 적던 글과 고치던 글은 따로다. 다른 탭에 다녀와도, 그 사이 업무분장이 바뀌어도 둘 다 남는다
   const written = () => page.inputValue('#charge')
   await page.fill('#charge', '도서관 담당')
   await page.click('#pad .charge-saved .start')
-  const revising = await written()
-  await page.click('#pad .charge .row button:nth-of-type(2)')
-  const adding = await written()
+  const area = page.locator('#pad .charge-edit textarea')
+  const revising = [await area.inputValue(), await written()]
+  await area.fill('정보보안')
+  await page.click('#memos')
+  await page.evaluate(was => agent.do('keepCharge', {text: `방송 담당\n\n${was}`}), kept[0])
+  await page.click('#charges')
+  await page.waitForFunction(() => document.querySelectorAll('#pad .charge-item').length === 2)
+  const back = [await area.inputValue(), await written()]
+  await area.press('Enter')
+  await area.waitFor({state: 'detached'})
+  const cards = await page.locator('#pad .charge-item p').allTextContents()
   await page.fill('#charge', '')
   check('4b. 더 적던 업무분장이 적어 둔 것을 덮지 않는다', () =>
-    assert.deepEqual([revising, adding], ['교육정보부 부장\n홈페이지 관리, 정보보안', '도서관 담당'])
+    assert.deepEqual(
+      [revising, back, cards],
+      [
+        ['교육정보부 부장\n홈페이지 관리, 정보보안', '도서관 담당'],
+        ['정보보안', '도서관 담당'],
+        ['방송 담당', '정보보안']
+      ]
+    )
+  )
+  // 글이 같은 카드가 있어도 누른 것만 바뀌고, 저장하는 사이에 누른 것은 받지 않아 고친 것을 덮지 않는다
+  const list = page.locator('#pad .charge-item')
+  const put4 = async (...items) => {
+    await page.evaluate(text => agent.do('keepCharge', {text}), items.join('\n\n'))
+    await page.click('#memos')
+    await page.click('#charges')
+    await page.waitForFunction(
+      text => [...document.querySelectorAll('#pad .charge-item p')].map(p => p.textContent).join() === text,
+      items.join()
+    )
+  }
+  const now4 = () => page.evaluate(async () => (await agent.do('pad')).charge.split('\n\n'))
+  await put4('가', '나', '가')
+  await list.nth(2).locator('.start').click()
+  await list.nth(2).locator('textarea').fill('다')
+  await list.nth(2).locator('textarea').press('Enter')
+  await area.waitFor({state: 'detached'})
+  const twin = await now4()
+  await list.nth(0).locator('.start').click()
+  await area.fill('라')
+  await page.evaluate(() => {
+    document.querySelector('#pad .charge-edit').requestSubmit()
+    document.querySelectorAll('#pad .charge-item')[1].querySelector('.clear').click()
+  })
+  await page.waitForFunction(() => document.querySelectorAll('#pad .charge-item p').length === 3)
+  const both = await now4()
+  // 비우고 저장하면 지우고, 되돌릴 수 있다
+  await list.nth(0).locator('.start').click()
+  await area.fill(' ')
+  await area.press('Enter')
+  await page.waitForFunction(() => document.querySelectorAll('#pad .charge-item').length === 2)
+  const wiped = await now4()
+  await page.click('#notice button:has-text("되돌리기")')
+  await page.waitForFunction(() => document.querySelectorAll('#pad .charge-item').length === 3)
+  const returned = await now4()
+  // 고친 것 없이 저장해도 앞에서 지운 것을 되돌릴 수 있다
+  await list.nth(0).locator('.clear').click()
+  await page.waitForFunction(() => document.querySelectorAll('#pad .charge-item').length === 2)
+  await list.nth(0).locator('.start').click()
+  await area.press('Enter')
+  await area.waitFor({state: 'detached'})
+  await page.click('#notice button:has-text("되돌리기")')
+  await page.waitForFunction(() => document.querySelectorAll('#pad .charge-item').length === 3)
+  // 화면이 보고 있던 것과 다르면 덮지 않는다
+  const stale = await page.evaluate(() =>
+    agent.do('keepCharge', {text: '덮은 것', seen: '옛 화면'}).then(() => '', String)
+  )
+  const safe = await now4()
+  // 고치던 카드의 자리를 알 수 없으면 짐작하지 않고 맨 뒤에 둔다
+  await put4('가', '나', '가')
+  await list.nth(2).locator('.start').click()
+  await area.fill('다')
+  await page.evaluate(() => agent.do('keepCharge', {text: '새 글\n\n가\n\n나\n\n가'}))
+  await area.press('Enter')
+  await page.waitForFunction(() => document.querySelectorAll('#pad .charge-item').length === 5)
+  await area.press('Enter')
+  await area.waitFor({state: 'detached'})
+  const kept4 = await now4()
+  await put4('라', '나', '다')
+  // 지운 뒤에 다른 일이 적었으면 섞어 되돌리지 않는다
+  await list.nth(0).locator('.clear').click()
+  await page.waitForFunction(() => document.querySelectorAll('#pad .charge-item').length === 2)
+  await page.evaluate(() => agent.do('keepCharge', {text: '새로 적은 것'}))
+  await page.click('#notice button:has-text("되돌리기")')
+  await page.waitForFunction(() => /되돌리지 못했습니다/.test(document.getElementById('notice').textContent))
+  const apart = await now4()
+  check('4b. 다른 일이 바꾼 업무분장을 화면이 덮지 않는다', () => {
+    assert.match(stale, /그 사이 업무분장이 바뀌어/)
+    assert.deepEqual(
+      [safe, kept4],
+      [
+        ['라', '나', '다'],
+        ['새 글', '가', '나', '가', '다']
+      ]
+    )
+  })
+  check('4b. 업무분장 카드는 누른 것만 바뀌고 지운 것을 되돌린다', () =>
+    assert.deepEqual(
+      [twin, both, wiped, returned, apart],
+      [['가', '나', '다'], ['라', '나', '다'], ['나', '다'], ['라', '나', '다'], ['새로 적은 것']]
+    )
   )
   await page.click('#main')
 

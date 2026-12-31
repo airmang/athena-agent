@@ -22,6 +22,7 @@ HEAD = ["학번", "이름", "세특", "근거 수준", "근거", "검토할 점"
 DRAFT = ("세특", "행동특성 및 종합의견", "특기사항")
 # 창체의 시트 이름과 나이스 "영역 구분" 값
 PARTS = {"자율·자치": "자율·자치", "자율": "자율·자치", "동아리": "동아리", "진로": "진로"}
+SAME = "다른 학생과 같은 표현이 있습니다"  # 뒤에 가장 긴 표현을 붙인다. 화면과 내 도구 견본이 이 글로 찾는다
 GUIDE_YEAR = "2026"  # 제목에 빠졌을 때 쓰는 앱 내장 세특 기재요령 학년도
 BAN = [
     "대회",
@@ -112,9 +113,42 @@ def read(data) -> dict | None:
     return found
 
 
-def _grams(text: str) -> set[str]:
-    words = re.sub(r"[^\w\s]", " ", text).split()
-    return {" ".join(words[i : i + 6]) for i in range(len(words) - 5)}
+def _grams(text: str) -> list[tuple[str, int, int]]:
+    """여섯 어절씩 (말, 시작, 끝)으로. 문장부호와 띄어 쓴 너비는 보지 않는다."""
+    words = list(re.finditer(r"\w+", text))
+    return [
+        (" ".join(w[0] for w in words[i : i + 6]), words[i].start(), words[i + 5].end()) for i in range(len(words) - 5)
+    ]
+
+
+def _same(row: dict, places: dict[str, dict]) -> tuple[list[dict], list[list]]:
+    """다른 학생과 같은 표현 [{text, who}]와, 겹치는 곳을 나눈 초안 [[글, 겹치는지]]. 이어지는 여섯 어절은 학생마다 따로
+    한 표현으로 잇고, 같은 자리에서 겹친 학생끼리 묶는다."""
+    text, runs, live = row["세특"], [], {}  # live: 바로 앞 어절에서 시작한 여섯 어절도 겹친 학생의 자리
+    for gram, start, end in _grams(text):
+        now = {}
+        for key, name in places[gram].items():
+            if key != _who(row):
+                now[key] = live.get(key) or {"start": start, "name": name}
+                if key not in live:
+                    runs.append(now[key])
+                now[key]["end"] = end
+        live = now
+    found, parts, at = {}, [], 0
+    for run in sorted(runs, key=lambda r: (r["start"], r["end"])):
+        who = found.setdefault(text[run["start"] : run["end"]], [])
+        if run["name"] not in who:
+            who.append(run["name"])
+        if run["end"] > at:  # 앞 구간과 포개진 만큼은 이미 담았다
+            start = max(at, run["start"])
+            parts += [[text[at:start], False], [text[start : run["end"]], True]]
+            at = run["end"]
+    parts.append([text[at:], False])
+    return [{"text": t, "who": who} for t, who in found.items()], [p for p in parts if p[0]]
+
+
+def _who(row: dict):
+    return (row["학번"], row.get("이름")) if row.get("학번") else id(row)
 
 
 def check(data) -> dict | None:
@@ -127,14 +161,10 @@ def check(data) -> dict | None:
 
 
 def _judge(rows: list[dict]) -> None:
-    shared = collections.Counter(
-        gram
-        for _, gram in {
-            ((row.get("학번"), row.get("이름")) if row.get("학번") else id(row), gram)
-            for row in rows
-            for gram in _grams(row["세특"])
-        }
-    )
+    places = collections.defaultdict(dict)  # 여섯 어절이 나온 학생들
+    for row in rows:
+        for gram, *_ in _grams(row["세특"]):
+            places[gram][_who(row)] = " ".join(filter(None, [row.get("학번"), row.get("이름")])) or "이름 없는 줄"
     for row in rows:
         text = row["세특"]
         row["bytes"] = len(text.encode("utf-8"))
@@ -153,8 +183,10 @@ def _judge(rows: list[dict]) -> None:
         ):
             if words:
                 row["issues"].append(f"{label}: {', '.join(dict.fromkeys(words))}")
-        if same := [gram for gram in _grams(text) if shared[gram] > 1]:
-            row["issues"].append(f"다른 학생과 같은 표현이 있습니다: {min(same)}")
+        same, parts = _same(row, places)
+        if same:
+            row["same"], row["parts"] = same, parts
+            row["issues"].append(f"{SAME}: {max((o['text'] for o in same), key=len)}")
 
 
 COLUMNS = {

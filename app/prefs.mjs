@@ -3,14 +3,23 @@ const $ = id => document.getElementById(id)
 const sizes = {0.9: '작게', 1: '보통', 1.1: '크게', 1.25: '더 크게', 1.5: '가장 크게'}
 const modeNames = {light: '밝게 (기본)', dark: '어둡게', system: '시스템 설정 따르기'}
 const themeNames = {
-  inkgold: '먹과 금',
-  blue: '청색',
-  oxblood: '옥스블러드',
-  clay: '아테네 토기',
-  aubergine: '깊은 자색'
+  inkgold: '아테나',
+  blue: '에게해',
+  poseidon: '포세이돈',
+  pinkmatcha: '장미 정원',
+  almondolive: '올리브 숲',
+  softgray: '대리석',
+  tangerine: '아폴론의 햇살',
+  monochrome: '흑요석',
+  pastel: '이리스의 무지개',
+  bluebutter: '산토리니',
+  spring: '페르세포네의 봄',
+  oxblood: '석류',
+  aubergine: '자수정'
 }
 const fontNames = {
   sans: 'Pretendard (기본)',
+  elice: '엘리스 디지털 배움체',
   nanumround: '나눔스퀘어라운드',
   hahmlet: '함렛 + Pretendard',
   maruburi: '마루 부리 + Pretendard',
@@ -50,7 +59,28 @@ export function prefs(call) {
     }
     fill('mode-pick', now.modes, modeNames, now.mode || 'light')
     fill('theme-pick', now.themes, themeNames, now.theme || 'inkgold')
-    fill('font-pick', now.fonts, fontNames, now.font || 'sans')
+    const fontBox = $('font-pick')
+    if (fontBox) {
+      const currentFont = now.font in fontNames ? now.font : 'sans'
+      fontBox.replaceChildren(
+        ...(now.fonts || [])
+          .filter(f => f in fontNames)
+          .map(v => {
+            const opt = document.createElement('option')
+            opt.value = v
+            opt.selected = v === currentFont
+            const label = fontNames[v] || v
+            const plus = label.indexOf(' + ')
+            if (plus > 0) {
+              const sub = document.createElement('span')
+              sub.className = 'font-sub'
+              sub.textContent = label.slice(plus)
+              opt.append(label.slice(0, plus), sub)
+            } else opt.textContent = label
+            return opt
+          })
+      )
+    }
     const zoomBox = $('zoom-pick') || $('font').querySelector('select[data-pref="zoom"]')
     if (zoomBox)
       zoomBox.replaceChildren(

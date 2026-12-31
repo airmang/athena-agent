@@ -1894,7 +1894,7 @@ try {
       await wait(50)
       assert.deepEqual(await page.locator('#messages .go').allTextContents(), [
         '첫째 멈춤 · 멈췄습니다 열기',
-        '둘째 끝남 · 했습니다 열기'
+        '둘째 완료 · 했습니다 열기'
       ])
     }
   )
@@ -1966,7 +1966,7 @@ try {
       assert.deepEqual((await rows.allTextContents()).slice(-3), [
         '첫째 하는 중 · 표 만드는 중 열기',
         '둘째 차례를 기다리는 중 열기',
-        '둘째 끝남 · 했습니다 열기'
+        '둘째 완료 · 했습니다 열기'
       ])
       await page.keyboard.press('Control+f')
       await page.fill('#seekword', '둘째')
@@ -2960,7 +2960,7 @@ try {
       assert.equal(await page.isVisible('.due'), false)
       assert.equal(await rig(() => document.activeElement.className), 'adddue')
       assert.match(await page.innerText('.later'), /1개/)
-      await page.dblclick('.acts button:has-text("끝냄")')
+      await page.dblclick('.acts button:has-text("완료")')
       await wait(50)
       assert.match(await page.innerText('#notice'), /정산[\s\S]*되돌리기/)
       assert.deepEqual(
@@ -3005,6 +3005,89 @@ try {
   )
 
   await scene(
+    '바뀐 수업은 챙길 것이 아니라 시간표 위에 보이고, 접으면 다시 그려도 접혀 있다',
+    {
+      works: works(),
+      replies: {
+        fileInbox: {list: [], none: true},
+        today: {
+          clock: {
+            found: true,
+            teacher: '김가온',
+            teachers: ['김가온'],
+            at,
+            weeks: [
+              {
+                monday: '2026-12-21',
+                known: true,
+                periods: 6,
+                hours: [6, 6, 6, 6, 6],
+                lessons: [
+                  {day: 1, period: 2, subject: '정보', class: '2-3', from: [12, 23, 4]},
+                  {day: 2, period: 3, subject: '정보', class: '2-5', gone: true},
+                  {day: 4, period: 1, subject: '정보', class: '2-1', gone: true}
+                ]
+              }
+            ]
+          },
+          duties: [],
+          year: null,
+          bells: null
+        }
+      }
+    },
+    async ({page, wait}) => {
+      await page.clock.setFixedTime(new Date('2026-12-21T09:00:00'))
+      await page.click('#today')
+      await page.waitForSelector('#board .week .moves')
+      assert.deepEqual(await page.locator('#board .moves > div').allInnerTexts(), [
+        '오늘 2교시 2-3 정보\n12월 23일 4교시에서 옮겨 옴\n맡기기',
+        '내일 3교시 2-5 정보\n빠짐\n맡기기'
+      ])
+      assert.doesNotMatch(await page.innerText('#board .aside'), /바뀐 수업|2-3|2-5/)
+      assert.deepEqual(
+        await page.locator('#board .week > *').evaluateAll(list => list.slice(0, 3).map(e => e.localName)),
+        ['h2', 'details', 'table']
+      )
+      await page.click('#board .moves summary')
+      await wait(50)
+      // 앱을 다시 켜도 접혀 있다
+      await page.clock.install({time: new Date('2026-12-21T09:00:00')})
+      await page.reload()
+      await page.click('#today')
+      await page.clock.runFor(200)
+      const top = page.locator('#board .moves summary')
+      assert.equal(await page.locator('#board .moves').getAttribute('open'), null)
+      assert.equal(await top.innerText(), '오늘·내일 바뀐 수업 2개')
+      // 30초마다 다시 그려도 접힘과 초점과 굴린 자리가 그대로다
+      await page.setViewportSize({width: 900, height: 480})
+      await top.focus()
+      const before = await page.evaluate(() => {
+        const box = document.getElementById('board')
+        box.scrollTop = box.scrollHeight
+        window.wasMoves = box.querySelector('.moves')
+        return [
+          box.scrollTop,
+          box.querySelector('.moves summary').getBoundingClientRect().bottom < box.getBoundingClientRect().top
+        ]
+      })
+      assert.equal(before[1], true, '제목이 화면 밖에 있어야 한다')
+      await page.clock.runFor(31_000)
+      assert.deepEqual(
+        await page.evaluate(() => {
+          const box = document.getElementById('board')
+          const now = box.querySelector('.moves')
+          return [now !== window.wasMoves, now.open, document.activeElement === now.firstChild, box.scrollTop]
+        }),
+        [true, false, true, before[0]]
+      )
+      await page.click('#board .moves summary')
+      await page.click('#board .moves > div >> nth=0 >> button')
+      assert.match(await page.inputValue('#input'), /오늘 2교시 2-3 정보 수업 12월 23일 4교시에서 옮겨 옴\./)
+    }
+  )
+
+  await scene(
     '오늘 화면은 예약한 일이 한 답을 아직 열어 보지 않았으면 끝났다고 하지 않고 새 답이라고 알린다',
     {
       works: [
@@ -3035,7 +3118,7 @@ try {
   )
 
   await scene(
-    '퇴근 전에는 맡은 일에 끝냄과 맡기기와 내일로가 하나씩 있고, 시간표가 없어도 자리가 겹치지 않는다',
+    '퇴근 전에는 맡은 일에 완료와 맡기기와 내일로가 하나씩 있고, 시간표가 없어도 자리가 겹치지 않는다',
     {
       works: works(),
       replies: {
@@ -3062,8 +3145,8 @@ try {
           .locator('#board .aside .acts')
           .evaluateAll(list => list.map(a => [...a.children].map(b => b.textContent))),
         [
-          ['끝냄', '맡기기', '내일로'],
-          ['끝냄', '맡기기']
+          ['완료', '맡기기', '내일로'],
+          ['완료', '맡기기']
         ]
       )
       const boxes = await rig(() =>
@@ -5545,7 +5628,17 @@ try {
           title: '세특',
           rows: [
             student(1, {limit: 750, year: 2026}),
-            student(2, {근거: '', noEvidence: true, issues: ['근거가 없습니다.']})
+            student(2, {근거: '', noEvidence: true, issues: ['근거가 없습니다.']}),
+            student(3, {
+              세특: '먼저 자료를 견줌. 끝으로 자료를 견줌.',
+              issues: ['다른 학생과 같은 표현이 있습니다: 자료를 견줌'],
+              same: [{text: '자료를 견줌', who: ['1 가', '2 나', '4 라', '5 마']}],
+              parts: [
+                ['먼저 ', false],
+                ['자료를 견줌', true],
+                ['. 끝으로 자료를 견줌.', false]
+              ]
+            })
           ]
         }
       }
@@ -5569,7 +5662,15 @@ try {
       assert.equal(await press('이전 학생').isDisabled(), true)
       await press('다음 학생').click()
       assert.match(await text('.setuk-card'), /학생2.*근거가 비어 있습니다.*근거가 없습니다/s)
-      assert.deepEqual([await press('확인').isDisabled(), await press('다음 학생').isDisabled()], [true, true])
+      assert.deepEqual([await press('확인').isDisabled(), await press('다음 학생').isDisabled()], [true, false])
+      await press('다음 학생').click()
+      assert.deepEqual(await card.locator('mark').allTextContents(), ['자료를 견줌'])
+      assert.equal(await text('.setuk-draft'), '먼저 자료를 견줌. 끝으로 자료를 견줌.')
+      assert.deepEqual(await card.locator('.issue').allTextContents(), [
+        '1 가, 2 나, 4 라 외 1명 학생과 같은 표현: 자료를 견줌'
+      ])
+      assert.equal(await press('다음 학생').isDisabled(), true)
+      await press('이전 학생').click()
       await press('이전 학생').click()
       assert.match(await text('.setuk-card h3'), /학생1/)
     }
@@ -8276,6 +8377,81 @@ try {
           return top >= box.top && top < box.top + 60
         })
       )
+    }
+  )
+  await scene(
+    '교시 시각을 고르는 창은 보이는 대로 적고, 글쇠로 고친 시각을 따르며, Esc는 그 창만 닫는다',
+    {
+      works: works(),
+      replies: {
+        beta: {told: true},
+        today: {
+          clock: {found: true, teacher: '가', teachers: ['가'], weeks: []},
+          duties: [],
+          year: null,
+          bells: {starts: [], length: 50}
+        }
+      }
+    },
+    async ({page, rig}) => {
+      const first = page.locator('#bells input >> nth=0')
+      const clock = page.locator('.bell-clock >> nth=0')
+      await page.click('#today')
+      await page.click('#board h2 button:text-is("교시 시각")')
+      // 빈 칸에서 시만 고르면 고른 것으로 보이는 50분이 함께 적힌다
+      await clock.click()
+      await page.click('.bell-picker button:text-is("09시")')
+      assert.equal(await first.inputValue(), '09:50')
+      await page.keyboard.press('Escape')
+      assert.deepEqual(
+        [await page.isVisible('.bell-picker'), await page.isVisible('#bells'), await first.inputValue()],
+        [false, true, '09:50']
+      )
+      // 칸을 눌러 연 창은 글쇠로 고친 시각에서 이어 고른다
+      await first.click()
+      await first.fill('10:50')
+      await page.click('.tp-col button:text-is("15분")')
+      assert.equal(await first.inputValue(), '10:15')
+      // 두 창이 함께 열리지 않는다
+      await first.press('Alt+ArrowDown')
+      assert.equal(await rig(() => document.activeElement.textContent), '10시')
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Enter')
+      assert.deepEqual(
+        [await first.inputValue(), await rig(() => document.activeElement.textContent)],
+        ['11:15', '11시']
+      )
+      await clock.focus()
+      await clock.press('Enter')
+      assert.deepEqual([await page.isVisible('.time-pop'), await page.isVisible('.bell-picker')], [false, true])
+      assert.equal(await rig(() => document.activeElement.textContent), '11시')
+    }
+  )
+  await scene(
+    '업무분장을 고치던 글만 있어도 적어 두고, 앞 버전이 남긴 두 글을 모두 되살린다',
+    {works: works(), replies: {pad: {duties: [], memos: [], charge: '가\n\n나', year: null, names: []}}},
+    async ({page, rig, wait}) => {
+      await page.click('#notebook')
+      await page.click('#charges')
+      await page.locator('#pad .charge-item .start').nth(1).click()
+      await page.fill('.charge-edit textarea', '다')
+      await wait(700)
+      const kept = await rig(() => JSON.parse(window.rig.drafts.find(([seat]) => seat === 'forms')[1].text).charge)
+      assert.deepEqual(kept, [1, '나', '다'])
+      const reopen = async forms => {
+        await rig(
+          text => sessionStorage.setItem('drafts', JSON.stringify([['forms', {text, files: []}]])),
+          JSON.stringify(forms)
+        )
+        await page.reload()
+        await page.click('#notebook')
+        await page.click('#charges')
+        await wait(200)
+      }
+      await reopen({charge: kept, charged: '라'})
+      assert.deepEqual([await page.inputValue('.charge-edit textarea'), await page.inputValue('#charge')], ['다', '라'])
+      await reopen({charge: '고치던 것', charged: '더 적던 것'})
+      assert.equal(await page.inputValue('#charge'), '더 적던 것\n\n고치던 것')
     }
   )
   await scene(

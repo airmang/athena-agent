@@ -737,6 +737,42 @@ test('보호를 켠 일에서 적은 업무분장과 수업 메모도 끈 일의
   works.answer = read('고친 뒤')
   await works.start('보여 줘', [], {protect: false}).done
   assert.doesNotMatch(out['고친 뒤'], /김민준/)
+  // 모두 지웠다가 되돌려도 켠 일에서 온 것이다
+  const before = {text: works.school.charge(), from: works.school.chargeFrom()}
+  works.school.keepCharge('')
+  assert.equal(works.school.chargeFrom(), '')
+  works.school.backCharge(before)
+  works.answer = read('되돌린 뒤')
+  await works.start('보여 줘', [], {protect: false}).done
+  assert.doesNotMatch(out['되돌린 뒤'], /김민준/)
+  // 끈 일이 통째로 바꾼 뒤에 교사가 고치던 카드를 저장해도, 켠 일에서 온 글은 끈 일에 보이지 않는다
+  works.school.keepCharge('')
+  works.school.keepCharge('김민준 상담', 'main')
+  works.answer = async () => '네.'
+  const plain = works.start('업무분장을 바꿔 줘', [], {protect: false})
+  await plain.done
+  works.school.keepCharge('방송 담당', plain.work.id)
+  works.school.keepCharge('방송 담당\n\n김민준 상담 일지')
+  works.answer = read('바꾼 뒤')
+  await works.start('보여 줘', [], {protect: false}).done
+  assert.match(out['바꾼 뒤'], /방송 담당/)
+  assert.doesNotMatch(out['바꾼 뒤'], /김민준/)
+  // 교사가 적은 줄이라도, 지운 뒤에 켠 일이 다시 적으면 켠 일에서 온 것이다
+  works.school.keepCharge('')
+  works.school.keepCharge('김민준 상담')
+  works.school.keepCharge('방송 담당', 'main')
+  works.school.keepCharge('김민준 상담', 'main')
+  assert.deepEqual(
+    works.school.chargeRows().map(row => row.from),
+    ['main']
+  )
+  works.school.keepCharge('방송 담당\n\n김민준 상담 일지')
+  // 앞 판이 적어 둔 것(첫 줄은 적은 일, 그 아래는 교사가 적은 줄)도 읽는다
+  fs.writeFileSync(path.join(works.school.data, '업무분장 적은 일.txt'), 'main\n방송 담당')
+  assert.deepEqual(
+    works.school.chargeRows().map(row => row.from),
+    ['', ['main']]
+  )
   works.school.keepCharge('')
   works.school.keepCharge('김민준과 방송')
   works.answer = read('새로')

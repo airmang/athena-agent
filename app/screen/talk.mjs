@@ -404,7 +404,7 @@ function errandRow(m, gist) {
             ? '이름을 물음'
             : m.state === 'unsent'
               ? '말을 전하지 못함'
-              : kept[m.state] || '끝남'
+              : kept[m.state] || '완료'
   const row = el('button', '', {type: 'button', className: 'go errand', onclick: () => choose(m.work)})
   row.append(el('b', on?.title || ''), ' ', el('span', [state, gist].filter(Boolean).join(' · ')), ' ', el('u', '열기'))
   return row
@@ -859,32 +859,57 @@ export function drawMessages(now) {
               : []),
             // 고치기: 줄에서 빼 입력 칸에 다시 놓는다. 고쳐 보내면 다시 줄 끝에 선다.
             ...(held
-              ? [el('button', '입력칸에 다시 넣기', {type: 'button', className: 'link', onclick: toInput})]
+              ? [
+                  el('button', '입력칸에 다시 넣기', {
+                    type: 'button',
+                    className: 'link queue-action queue-edit',
+                    title: '입력칸에 다시 넣기',
+                    ariaLabel: '입력칸에 다시 넣기',
+                    onclick: toInput
+                  })
+                ]
               : !spots
-                ? [el('button', '고치기', {type: 'button', className: 'link', onclick: toInput})]
+                ? [
+                    el('button', '고치기', {
+                      type: 'button',
+                      className: 'link queue-action queue-edit',
+                      title: '고치기 · 줄에서 빼 입력칸에 다시 넣습니다',
+                      ariaLabel: '고치기',
+                      onclick: toInput
+                    })
+                  ]
                 : []),
             ...(now.state === 'working' && !held && !why && !given.length && !along.length && !spots && !lent.length
               ? [
                   el('button', soon ? '끝난 뒤에 전하기' : '지금 전하기', {
                     type: 'button',
-                    className: 'link',
+                    className: `link queue-action ${soon ? 'queue-later' : 'queue-now'}`,
                     title: soon
-                      ? '하는 일에 끼워 넣지 않고 끝난 뒤에 전합니다'
-                      : '하는 일을 멈추지 않고 이 말을 전합니다',
+                      ? '끝난 뒤에 전하기 · 하는 일에 끼워 넣지 않고 끝난 뒤에 전합니다'
+                      : '지금 전하기 · 하는 일을 멈추지 않고 이 말을 전합니다',
+                    ariaLabel: soon ? '끝난 뒤에 전하기' : '지금 전하기',
                     onclick: () => quiet(call('hurry', {id: now.id, n, text, on: !soon}))
                   })
                 ]
               : []),
-            el('button', '빼기', {type: 'button', className: 'link', onclick: () => quiet(out())}),
+            el('button', '빼기', {
+              type: 'button',
+              className: 'link queue-action queue-remove',
+              title: '빼기 · 기다리는 줄에서 지웁니다',
+              ariaLabel: '빼기',
+              onclick: () => quiet(out())
+            }),
             ...(n === 0 && !held
               ? [
                   el('button', now.paused ? '다시 전하기' : now.state === 'working' ? '잠시 멈추기' : '지금 보내기', {
                     type: 'button',
-                    className: 'link',
-                    title:
-                      now.paused || now.state !== 'working'
-                        ? '기다리는 말을 차례로 전합니다'
-                        : '일이 끝나도 이 말들을 전하지 않고 기다립니다',
+                    className: `link queue-action ${now.paused ? 'queue-resume' : now.state === 'working' ? 'queue-pause' : 'queue-send'}`,
+                    title: now.paused
+                      ? '다시 전하기 · 기다리는 말을 차례로 전합니다'
+                      : now.state === 'working'
+                        ? '잠시 멈추기 · 일이 끝나도 이 말들을 전하지 않고 기다립니다'
+                        : '지금 보내기 · 기다리는 말을 차례로 전합니다',
+                    ariaLabel: now.paused ? '다시 전하기' : now.state === 'working' ? '잠시 멈추기' : '지금 보내기',
                     onclick: () => quiet(call('holdQueue', {id: now.id, on: now.state === 'working' && !now.paused}))
                   })
                 ]

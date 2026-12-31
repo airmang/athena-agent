@@ -185,6 +185,7 @@ module.exports = function commandsOf({
     return out
   }
   let dropped = {} // 마지막에 지운 할 일이나 메모
+  let recharged = {} // 업무분장을 바꾸기 전과 바꾼 뒤
   const padMemos = () => {
     try {
       return {memos: memos.read(works.school.data)}
@@ -947,7 +948,27 @@ module.exports = function commandsOf({
       })
       return file ? works.school.readCharge(file) : null
     },
-    keepCharge: text => writing(() => works.school.keepCharge(text)),
+    // seen은 화면이 보고 있던 업무분장. 그 사이 바뀌었으면 덮지 않는다
+    keepCharge: ({text, seen}) =>
+      writing(() => {
+        const {school} = works
+        const now = () => ({text: school.charge(), from: school.chargeFrom()})
+        const was = now()
+        if (seen != null && seen !== was.text)
+          throw new WorkError('그 사이 업무분장이 바뀌어 다시 불러왔습니다. 확인하고 한 번 더 눌러 주세요.')
+        if (text === was.text) return
+        school.keepCharge(text)
+        recharged = {was, left: now()}
+      }),
+    // 지운 뒤로 아무것도 바뀌지 않았을 때만 앞의 모습으로 되돌린다. 그 사이 다른 일이 적은 것과 섞지 않는다
+    backCharge: text =>
+      writing(() => {
+        const {school} = works
+        const {was, left} = recharged
+        if (left?.text !== text || school.charge() !== text || school.chargeFrom() !== left.from)
+          throw new WorkError('지운 뒤에 업무분장이 바뀌어 되돌리지 못했습니다.')
+        school.backCharge(was)
+      }),
     addDuties: list => writing(() => works.school.addDuties(list)),
     keepDuty: duty => writing(() => works.school.keepDuty(duty)),
     // 묻지 않고 지우고, 지운 것은 알림의 "되돌리기"를 위해 앱을 끌 때까지 들고 있는다.

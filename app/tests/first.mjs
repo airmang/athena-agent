@@ -17,7 +17,7 @@ const at = new Date().toISOString()
 put('engine/config.yaml', 'plugins:\n  enabled: [school-guard]\nmodel: {}\n')
 put('engine/auth.json', {credential_pool: {'openai-codex': [{id: 'fake'}]}})
 // 사용 기록을 보내지 않는다
-put('home/설정.json', {share: false, told: true, theme: 'clay', font: 'maruburi', mode: 'dark'})
+put('home/설정.json', {share: false, told: true, theme: 'oxblood', font: 'maruburi', mode: 'dark'})
 put('home/works/00000001/work.json', {
   id: '00000001',
   session: null,
@@ -67,7 +67,7 @@ const watch = () => {
   }
   requestAnimationFrame(look)
 }
-const whole = {mode: 'dark', theme: 'clay', font: 'maruburi', today: true, works: true, face: true}
+const whole = {mode: 'dark', theme: 'oxblood', font: 'maruburi', today: true, works: true, face: true}
 try {
   const page = await app.firstWindow()
   page.setDefaultTimeout(15_000)
@@ -98,8 +98,8 @@ try {
   first.setDefaultTimeout(15_000)
   const asks = said => first.waitForFunction(s => document.querySelector('#connect h1')?.textContent.includes(s), said)
   await asks('화면 색')
-  assert.deepEqual(await first.locator('#connect .looks button').allTextContents(), ['먹과 금', '청색'])
-  await first.click('#connect .looks button:has-text("청색")')
+  assert.deepEqual(await first.locator('#connect .looks button').allTextContents(), ['아테나', '에게해'])
+  await first.click('#connect .looks button:has-text("에게해")')
   await asks('어느 AI')
   assert.equal(await first.evaluate(() => document.documentElement.dataset.theme), 'blue')
   assert.equal(JSON.parse(fs.readFileSync(path.join(home, '새 집/설정.json'), 'utf8')).theme, 'blue')
